@@ -1,0 +1,517 @@
+package com.educycle.messaging.service;
+
+import com.educycle.account.domain.AppUser;
+import com.educycle.account.repository.AppUserRepository;
+import com.educycle.catalog.domain.Availability;
+import com.educycle.catalog.domain.Item;
+import com.educycle.catalog.domain.ReviewStatus;
+import com.educycle.catalog.repository.ItemRepository;
+import com.educycle.infrastructure.audit.AuditActions;
+import com.educycle.infrastructure.audit.AuditService;
+import com.educycle.infrastructure.common.AuthStatus;
+import com.educycle.infrastructure.common.OrderViewPort;
+import com.educycle.infrastructure.error.BizException;
+import com.educycle.infrastructure.error.ErrorCode;
+import com.educycle.infrastructure.file.FileAttachmentRepository;
+import com.educycle.infrastructure.file.FileObject;
+import com.educycle.infrastructure.file.FileObjectRepository;
+import com.educycle.infrastructure.file.FilePurpose;
+import com.educycle.infrastructure.file.FileService;
+import com.educycle.infrastructure.ratelimit.RateLimitScenario;
+import com.educycle.infrastructure.ratelimit.RateLimiter;
+import com.educycle.infrastructure.web.PageResponse;
+import com.educycle.messaging.domain.ChatMessage;
+import com.educycle.messaging.domain.Conversation;
+import com.educycle.messaging.domain.ConversationRead;
+import com.educycle.messaging.dto.ConversationDto;
+import com.educycle.messaging.dto.MessageDto;
+import com.educycle.messaging.repository.ChatMessageRepository;
+import com.educycle.messaging.repository.ConversationReadRepository;
+import com.educycle.messaging.repository.ConversationRepository;
+import com.educycle.messaging.security.ChatImageFileRule;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 会话与聊天消息（04 §2.1/§2.2）：校验会话成员、持久化消息、未读与补读。
+ * 边界：不通过发送聊天改变订单状态（订单动作必须走 05 的正式流程）。
+ */
+@Service
+public class ConversationService {
+
+    private final ConversationRepository conversationRepository;
+    private final ChatMessageRepository chatMessageRepository;
+    private final ConversationReadRepository conversationReadRepository;
+    private final ItemRepository itemRepository;
+    private final AppUserRepository userRepository;
+    private final FileObjectRepository fileRepository;
+    private final FileAttachmentRepository attachmentRepository;
+    private final FileService fileService;
+    private final OrderViewPort orderViewPort;
+    private final RateLimiter rateLimiter;
+    private final AuditService auditService;
+
+    public ConversationService(ConversationRepository conversationRepository,
+                               ChatMessageRepository chatMessageRepository,
+                               ConversationReadRepository conversationReadRepository,
+                               ItemRepository itemRepository, AppUserRepository userRepository,
+                               FileObjectRepository fileRepository, FileAttachmentRepository attachmentRepository,
+                               FileService fileService, OrderViewPort orderViewPort,
+                               RateLimiter rateLimiter, AuditService auditService) {
+        this.conversationRepository = conversationRepository;
+        this.chatMessageRepository = chatMessageRepository;
+        this.conversationReadRepository = conversationReadRepository;
+        this.itemRepository = itemRepository;
+        this.userRepository = userRepository;
+        this.fileRepository = fileRepository;
+        this.attachmentRepository = attachmentRepository;
+        this.fileService = fileService;
+        this.orderViewPort = orderViewPort;
+        this.rateLimiter = rateLimiter;
+        this.auditService = auditService;
+    }
+
+    // ---------- 学生端（04 §2.1） ----------
+
+    /** 会话列表：按最近一条消息时间倒序，含未读数。 */
+    @Transactional(readOnly = true)
+    public PageResponse<ConversationDto.ListItem> list(long me, Pageable pageable) {
+        Page<ConversationRepository.ConversationRow> rows = conversationRepository.participantPage(me, pageable);
+        Enrichment e = enrich(rows.getContent(), me, false);
+        List<ConversationDto.ListItem> items = new ArrayList<>(rows.getContent().size());
+        for (ConversationRepository.ConversationRow row : rows.getContent()) {
+            items.add(toListItem(row, e, me));
+        }
+        return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
+    }
+
+    /**
+     * 获取或创建会话（04 §2.1）：幂等。
+     * ITEM：商品须 APPROVED 且非 SOLD；ORDER：须为订单参与者（OrderViewPort，05 实现）。
+     */
+    @Transactional
+    public ConversationDto.ListItem getOrCreate(long me, ConversationDto.CreateRequest req) {
+        AppUser user = userRepository.findById(me)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
+        if (user.getAuthStatus() != AuthStatus.VERIFIED) {
+            throw new BizException(ErrorCode.VERIFICATION_REQUIRED, "需完成校园身份认证后创建会话");
+        }
+        String kind = req.kind() == null ? "" : req.kind().trim().toUpperCase(Locale.ROOT);
+        boolean hasItem = req.itemId() != null;
+        boolean hasOrder = req.orderId() != null;
+        if (hasItem == hasOrder) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "itemId 与 orderId 二选一");
+        }
+        Conversation conv;
+        if (Conversation.Kind.ITEM.name().equals(kind)) {
+            if (!hasItem) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "ITEM 会话需 itemId");
+            }
+            Item item = itemRepository.findById(req.itemId())
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
+            // 物主打开自己商品的咨询：已存在则返回原会话（幂等），否则不能与自己创建
+            if (item.getOwnerId().equals(me)) {
+                List<Conversation> existing =
+                        conversationRepository.findItemConversations(Conversation.Kind.ITEM, item.getId(), me);
+                if (existing.isEmpty()) {
+                    throw new BizException(ErrorCode.CONFLICT, "不能与自己创建会话");
+                }
+                if (existing.size() > 1) {
+                    throw new BizException(ErrorCode.CONFLICT, "该商品存在多个咨询，请从会话列表进入");
+                }
+                conv = existing.get(0);
+            } else {
+                long p1 = Math.min(me, item.getOwnerId());
+                long p2 = Math.max(me, item.getOwnerId());
+                // 幂等：会话已存在则直接返回
+                conv = conversationRepository
+                        .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
+                                Conversation.Kind.ITEM, item.getId(), p1, p2)
+                        .orElseGet(() -> {
+                            if (item.getReviewStatus() != ReviewStatus.APPROVED) {
+                                throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
+                            }
+                            if (item.getAvailability() == Availability.SOLD) {
+                                throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品已售出");
+                            }
+                            Conversation c = new Conversation();
+                            c.setKind(Conversation.Kind.ITEM);
+                            c.setItemId(item.getId());
+                            c.setParticipant1Id(p1);
+                            c.setParticipant2Id(p2);
+                            try {
+                                return conversationRepository.saveAndFlush(c);
+                            } catch (DataIntegrityViolationException ex) {
+                                // 并发创建：唯一约束兜底，返回原会话
+                                return conversationRepository
+                                        .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
+                                                Conversation.Kind.ITEM, item.getId(), p1, p2)
+                                        .orElseThrow(() -> ex);
+                            }
+                        });
+            }
+        } else if (Conversation.Kind.ORDER.name().equals(kind)) {
+            if (!hasOrder) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "ORDER 会话需 orderId");
+            }
+            OrderViewPort.OrderSummary order = orderViewPort.findForParticipant(req.orderId(), me)
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在或您不是参与者"));
+            long p1 = Math.min(order.buyerId(), order.ownerId());
+            long p2 = Math.max(order.buyerId(), order.ownerId());
+            conv = conversationRepository.findByKindAndOrderId(Conversation.Kind.ORDER, order.id())
+                    .orElseGet(() -> {
+                        Conversation c = new Conversation();
+                        c.setKind(Conversation.Kind.ORDER);
+                        c.setOrderId(order.id());
+                        c.setParticipant1Id(p1);
+                        c.setParticipant2Id(p2);
+                        try {
+                            return conversationRepository.saveAndFlush(c);
+                        } catch (DataIntegrityViolationException ex) {
+                            return conversationRepository.findByKindAndOrderId(Conversation.Kind.ORDER, order.id())
+                                    .orElseThrow(() -> ex);
+                        }
+                    });
+        } else {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "kind 取值应为 ITEM 或 ORDER");
+        }
+        List<ConversationRepository.ConversationRow> rows =
+                conversationRepository.findRowsById(conv.getId(), me);
+        Enrichment e = enrich(rows, me, false);
+        return toListItem(rows.get(0), e, me);
+    }
+
+    /** 消息查询（04 §2.1）：beforeId 翻历史（倒序页）/ afterId 拉新（正序）/ 缺省最新 limit 条。 */
+    @Transactional(readOnly = true)
+    public MessageDto.MessagePage messages(long me, long conversationId, Long beforeId, Long afterId, int limit) {
+        getParticipantConversation(me, conversationId);
+        if (beforeId != null && afterId != null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "beforeId 与 afterId 互斥");
+        }
+        List<ChatMessage> rows;
+        boolean hasMoreOlder;
+        if (beforeId != null) {
+            rows = chatMessageRepository.findOlder(
+                    conversationId, beforeId, PageRequest.of(0, limit));
+            // 页内最旧一条（倒序页末位）是否还有更早
+            hasMoreOlder = !rows.isEmpty()
+                    && chatMessageRepository.existsOlderThan(conversationId, rows.get(rows.size() - 1).getId());
+            rows = new ArrayList<>(rows);
+            Collections.reverse(rows);
+        } else if (afterId != null) {
+            rows = chatMessageRepository.findNewer(
+                    conversationId, afterId, PageRequest.of(0, limit));
+            hasMoreOlder = false;
+        } else {
+            rows = chatMessageRepository.findLatest(
+                    conversationId, PageRequest.of(0, limit));
+            hasMoreOlder = rows.size() == limit
+                    && chatMessageRepository.existsOlderThan(conversationId, rows.get(rows.size() - 1).getId());
+            rows = new ArrayList<>(rows);
+            Collections.reverse(rows);
+        }
+        List<MessageDto.Message> messages = rows.stream().map(m -> toMessage(m, false)).toList();
+        return new MessageDto.MessagePage(messages, hasMoreOlder);
+    }
+
+    /** 发送结果：created 区分新建（201）与幂等重放（200）。 */
+    public record SendResult(MessageDto.Message message, boolean created) {
+    }
+
+    /**
+     * 发送消息（04 §2.1）：限流 30 条/分钟/用户；clientMsgId 幂等
+     * （重发返回原消息 200，同 key 不同内容 DUPLICATE_CLIENT_KEY）；图片同事务绑定。
+     */
+    @Transactional
+    public SendResult send(long me, long conversationId, MessageDto.SendRequest req) {
+        Conversation conv = getParticipantConversation(me, conversationId);
+        if (conv.getStatus() != Conversation.Status.ACTIVE) {
+            throw new BizException(ErrorCode.CONFLICT, "会话已关闭");
+        }
+        boolean hasText = req.text() != null && !req.text().isBlank();
+        boolean hasFile = req.fileId() != null;
+        if (hasText == hasFile) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "text 与 fileId 二选一");
+        }
+        Long fileId = null;
+        if (hasFile) {
+            FileObject file = fileRepository.findById(req.fileId())
+                    .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "图片文件不存在"));
+            if (!Objects.equals(file.getUploaderId(), me)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "图片必须是本人上传的文件");
+            }
+            if (!FilePurpose.CHAT_IMAGE.name().equals(file.getPurpose())) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "图片必须为 chat_image 用途上传");
+            }
+            fileId = file.getId();
+        }
+        ChatMessage existing = chatMessageRepository
+                .findByConversationIdAndClientMsgId(conversationId, req.clientMsgId())
+                .orElse(null);
+        if (existing != null) {
+            boolean same = existing.getContentType() == (hasFile ? ChatMessage.ContentType.IMAGE : ChatMessage.ContentType.TEXT)
+                    && Objects.equals(existing.getText(), hasFile ? null : req.text().trim())
+                    && Objects.equals(existing.getFileId(), fileId);
+            if (!same) {
+                throw new BizException(ErrorCode.DUPLICATE_CLIENT_KEY, "同一 clientMsgId 内容不一致");
+            }
+            return new SendResult(toMessage(existing, false), false);
+        }
+        rateLimiter.check(RateLimitScenario.MESSAGE_SEND, String.valueOf(me));
+        ChatMessage m = new ChatMessage();
+        m.setConversationId(conversationId);
+        m.setSenderId(me);
+        m.setContentType(hasFile ? ChatMessage.ContentType.IMAGE : ChatMessage.ContentType.TEXT);
+        m.setText(hasFile ? null : req.text().trim());
+        m.setFileId(fileId);
+        m.setClientMsgId(req.clientMsgId());
+        ChatMessage saved = chatMessageRepository.saveAndFlush(m);
+        if (fileId != null) {
+            fileService.bind(fileId, ChatImageFileRule.BUSINESS_TYPE, saved.getId(), 0);
+        }
+        return new SendResult(toMessage(saved, false), true);
+    }
+
+    /** 已读（04 §2.1）：更新 conversation_read 游标（只进不退）。 */
+    @Transactional
+    public void markRead(long me, long conversationId, long messageId) {
+        Conversation conv = getParticipantConversation(me, conversationId);
+        chatMessageRepository.findById(messageId)
+                .filter(m -> m.getConversationId().equals(conversationId))
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "消息不存在"));
+        ConversationRead read = conversationReadRepository
+                .findForUser(conversationId, me).orElse(null);
+        if (read == null) {
+            read = new ConversationRead();
+            read.setId(new ConversationRead.Key(conversationId, me));
+            read.setLastReadMessageId(messageId);
+        } else if (messageId > read.getLastReadMessageId()) {
+            read.setLastReadMessageId(messageId);
+        }
+        conversationReadRepository.save(read);
+    }
+
+    // ---------- 管理端（04 §2.2，REVIEWER 或 ADMIN） ----------
+
+    /** 会话排查列表：kind/participantId 可选过滤。 */
+    @Transactional(readOnly = true)
+    public PageResponse<ConversationDto.AdminListItem> adminList(String kind, Long participantId, Pageable pageable) {
+        if (kind != null && !kind.isBlank()) {
+            try {
+                Conversation.Kind.valueOf(kind.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "kind 取值应为 ITEM 或 ORDER");
+            }
+        }
+        Page<ConversationRepository.ConversationRow> rows =
+                conversationRepository.adminPage(kind, participantId, pageable);
+        Enrichment e = enrich(rows.getContent(), -1L, true);
+        List<ConversationDto.AdminListItem> items = new ArrayList<>(rows.getContent().size());
+        for (ConversationRepository.ConversationRow row : rows.getContent()) {
+            items.add(toAdminListItem(row, e));
+        }
+        return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
+    }
+
+    /** 消息原文（含 HIDDEN）。 */
+    @Transactional(readOnly = true)
+    public MessageDto.MessagePage adminMessages(long conversationId, Long beforeId, int limit) {
+        if (conversationRepository.findById(conversationId).isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        List<ChatMessage> rows = beforeId == null
+                ? chatMessageRepository.findLatest(conversationId, PageRequest.of(0, limit))
+                : chatMessageRepository.findOlder(
+                        conversationId, beforeId, PageRequest.of(0, limit));
+        boolean hasMoreOlder = !rows.isEmpty()
+                && chatMessageRepository.existsOlderThan(conversationId, rows.get(rows.size() - 1).getId());
+        rows = new ArrayList<>(rows);
+        Collections.reverse(rows);
+        List<MessageDto.Message> messages = rows.stream().map(m -> toMessage(m, true)).toList();
+        return new MessageDto.MessagePage(messages, hasMoreOlder);
+    }
+
+    /** 隐藏消息（04 §2.2）：学生端不可见原文；记审计。 */
+    @Transactional
+    public void hideMessage(long messageId, String reason, long adminId) {
+        if (reason == null || reason.isBlank()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "隐藏原因必填");
+        }
+        ChatMessage m = chatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "消息不存在"));
+        if (m.getStatus() == ChatMessage.Status.HIDDEN) {
+            throw new BizException(ErrorCode.CONFLICT, "消息已隐藏");
+        }
+        m.setStatus(ChatMessage.Status.HIDDEN);
+        chatMessageRepository.save(m);
+        auditService.record(adminId, AuditActions.MESSAGE_HIDE, "chat_message", messageId, reason.trim(), null);
+    }
+
+    /** 恢复显示（04 §2.2）：记审计。 */
+    @Transactional
+    public void showMessage(long messageId, long adminId) {
+        ChatMessage m = chatMessageRepository.findById(messageId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "消息不存在"));
+        if (m.getStatus() == ChatMessage.Status.VISIBLE) {
+            throw new BizException(ErrorCode.CONFLICT, "消息已显示");
+        }
+        m.setStatus(ChatMessage.Status.VISIBLE);
+        chatMessageRepository.save(m);
+        auditService.record(adminId, AuditActions.MESSAGE_SHOW, "chat_message", messageId);
+    }
+
+    // ---------- 内部 ----------
+
+    private Conversation getParticipantConversation(long me, long conversationId) {
+        Conversation conv = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "会话不存在"));
+        if (!conv.isParticipant(me)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        return conv;
+    }
+
+    /** 列表富化：批量加载 partner/物主、商品、首图、订单摘要（无 N+1）。 */
+    private Enrichment enrich(List<ConversationRepository.ConversationRow> rows, long viewerId, boolean adminView) {
+        Set<Long> userIds = new HashSet<>();
+        Set<Long> itemIds = new HashSet<>();
+        Set<Long> orderIds = new HashSet<>();
+        for (ConversationRepository.ConversationRow row : rows) {
+            userIds.add(row.getParticipant1Id());
+            userIds.add(row.getParticipant2Id());
+            if (row.getItemId() != null) {
+                itemIds.add(row.getItemId());
+            }
+            if (row.getOrderId() != null) {
+                orderIds.add(row.getOrderId());
+            }
+        }
+        Map<Long, AppUser> users = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            for (AppUser u : userRepository.findAllById(userIds)) {
+                users.put(u.getId(), u);
+            }
+        }
+        Map<Long, Item> items = new HashMap<>();
+        if (!itemIds.isEmpty()) {
+            for (Item i : itemRepository.findAllById(itemIds)) {
+                items.put(i.getId(), i);
+            }
+        }
+        Map<Long, Long> firstImages = firstItemImages(itemIds);
+        Map<Long, OrderViewPort.OrderSummary> orders = new HashMap<>();
+        for (ConversationRepository.ConversationRow row : rows) {
+            Long orderId = row.getOrderId();
+            if (orderId == null || orders.containsKey(orderId)) {
+                continue;
+            }
+            long orderViewer = adminView ? row.getParticipant1Id() : viewerId;
+            orderViewPort.findForParticipant(orderId, orderViewer)
+                    .ifPresent(s -> orders.put(orderId, s));
+        }
+        return new Enrichment(users, items, firstImages, orders);
+    }
+
+    /** 各商品首图（sort=0）。 */
+    private Map<Long, Long> firstItemImages(Collection<Long> itemIds) {
+        if (itemIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Object[]> rows = attachmentRepository.findFileIdsByBusinessTypeAndBusinessIdIn(
+                "item_image", new ArrayList<>(itemIds));
+        Map<Long, Long> first = new HashMap<>();
+        for (Object[] r : rows) {
+            first.putIfAbsent((Long) r[0], (Long) r[1]);
+        }
+        return first;
+    }
+
+    private ConversationDto.ListItem toListItem(ConversationRepository.ConversationRow row, Enrichment e, long viewerId) {
+        long partnerId = row.getParticipant1Id().equals(viewerId)
+                ? row.getParticipant2Id() : row.getParticipant1Id();
+        return new ConversationDto.ListItem(row.getId(), row.getKind(),
+                partner(e, partnerId), itemRef(row.getItemId(), e), orderRef(row.getOrderId(), e),
+                lastMessage(row, true), row.getUnreadCount() == null ? 0L : row.getUnreadCount(), row.getStatus());
+    }
+
+    private ConversationDto.AdminListItem toAdminListItem(ConversationRepository.ConversationRow row, Enrichment e) {
+        return new ConversationDto.AdminListItem(row.getId(), row.getKind(),
+                partner(e, row.getParticipant1Id()), partner(e, row.getParticipant2Id()),
+                itemRef(row.getItemId(), e), orderRef(row.getOrderId(), e),
+                lastMessage(row, true), row.getStatus(), row.getCreatedAt());
+    }
+
+    private ConversationDto.Partner partner(Enrichment e, Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        AppUser u = e.users().get(userId);
+        return u == null ? null : new ConversationDto.Partner(u.getId(), u.getNickname(), u.getAvatarFileId());
+    }
+
+    private ConversationDto.ItemRef itemRef(Long itemId, Enrichment e) {
+        if (itemId == null) {
+            return null;
+        }
+        Item item = e.items().get(itemId);
+        if (item == null) {
+            return null;
+        }
+        return new ConversationDto.ItemRef(item.getId(), item.getTitle(), e.firstImages().get(itemId));
+    }
+
+    private ConversationDto.OrderRef orderRef(Long orderId, Enrichment e) {
+        if (orderId == null) {
+            return null;
+        }
+        OrderViewPort.OrderSummary s = e.orders().get(orderId);
+        return new ConversationDto.OrderRef(orderId,
+                s == null ? null : s.orderNo(),
+                s == null ? null : s.orderType(),
+                s == null ? null : s.stage());
+    }
+
+    /** 最近一条消息；学生端 HIDDEN 消息不暴露原文（前端显示“该消息已被隐藏”）。 */
+    private ConversationDto.LastMessage lastMessage(ConversationRepository.ConversationRow row, boolean hideHiddenContent) {
+        if (row.getLastMessageId() == null) {
+            return null;
+        }
+        boolean hidden = "HIDDEN".equals(row.getLastMessageStatus());
+        boolean mask = hidden && hideHiddenContent;
+        return new ConversationDto.LastMessage(row.getLastMessageId(), row.getLastMessageType(),
+                mask ? null : row.getLastMessageText(),
+                mask ? null : row.getLastMessageFileId(), hidden, row.getLastMessageAt());
+    }
+
+    private MessageDto.Message toMessage(ChatMessage m, boolean includeHiddenContent) {
+        boolean hidden = m.getStatus() == ChatMessage.Status.HIDDEN;
+        boolean mask = hidden && !includeHiddenContent;
+        return new MessageDto.Message(m.getId(), m.getSenderId(), m.getContentType().name(),
+                mask ? null : m.getText(),
+                mask ? null : m.getFileId(),
+                hidden, m.getCreatedAt());
+    }
+
+    /** 列表富化上下文。 */
+    private record Enrichment(
+            Map<Long, AppUser> users,
+            Map<Long, Item> items,
+            Map<Long, Long> firstImages,
+            Map<Long, OrderViewPort.OrderSummary> orders) {
+    }
+}

@@ -1,0 +1,78 @@
+package com.educycle.messaging.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
+
+import java.time.Instant;
+
+/** 会话接口 DTO（04 §2.1/§2.2）。 */
+public final class ConversationDto {
+
+    public record Partner(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String nickname,
+            @JsonSerialize(using = ToStringSerializer.class) Long avatarFileId) {
+    }
+
+    public record ItemRef(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String title,
+            @JsonSerialize(using = ToStringSerializer.class) Long imageFileId) {
+    }
+
+    /** 订单摘要（05 前 orderNo/orderType/stage 为 null）。 */
+    public record OrderRef(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String orderNo,
+            String orderType,
+            String stage) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LastMessage(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String type,
+            String text,
+            @JsonSerialize(using = ToStringSerializer.class) Long fileId,
+            boolean hidden,
+            Instant createdAt) {
+    }
+
+    /** 学生端会话列表项（04 §2.1）。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ListItem(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String kind,
+            Partner partner,
+            ItemRef item,
+            OrderRef order,
+            LastMessage lastMessage,
+            long unreadCount,
+            String status) {
+    }
+
+    /** 后台会话排查列表项（04 §2.2，双参与者）。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AdminListItem(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String kind,
+            Partner participant1,
+            Partner participant2,
+            ItemRef item,
+            OrderRef order,
+            LastMessage lastMessage,
+            String status,
+            Instant createdAt) {
+    }
+
+    /** POST /conversations 获取或创建会话（kind 与 itemId/orderId 匹配，二选一）。 */
+    public record CreateRequest(
+            @jakarta.validation.constraints.NotBlank String kind,
+            @JsonSerialize(using = ToStringSerializer.class) Long itemId,
+            @JsonSerialize(using = ToStringSerializer.class) Long orderId) {
+    }
+
+    private ConversationDto() {
+    }
+}
