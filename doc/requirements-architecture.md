@@ -350,7 +350,8 @@ EduCycle/
 ├── AGENTS.md
 ├── doc/
 │   ├── project.md
-│   └── requirements-architecture.md
+│   ├── requirements-architecture.md
+│   └── backend/                       # 后端设计文档：00 通用 + 各模块一份
 ├── frontend/
 │   ├── apps/
 │   │   ├── student/              # 学生端 H5
