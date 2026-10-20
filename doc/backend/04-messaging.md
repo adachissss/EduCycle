@@ -11,7 +11,7 @@ create table conversation (
     id              bigint generated always as identity primary key,
     kind            varchar(8) not null,
     item_id         bigint references item(id),
-    order_id        bigint references trade_order(id),
+    order_id        bigint,
     participant1_id bigint not null references app_user(id),
     participant2_id bigint not null references app_user(id),
     status          varchar(8) not null default 'ACTIVE',
@@ -70,6 +70,7 @@ create index idx_notification_user on notification (user_id, created_at desc);
 说明：
 
 - 会话参与者固定两人，`participant1_id < participant2_id` 保证唯一表示；ITEM 会话按“商品 + 两人”去重（同一咨询者对同一商品只有一个会话），ORDER 会话按订单唯一（订单创建时由 05 同事务建立）。
+- `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
 - 未读数 = 会话内 `id > last_read_message_id` 的消息条数。
 - 通知按“用户 + 事件 + 对象”唯一，重复扫描不重复通知；事件类型由各业务模块写入。

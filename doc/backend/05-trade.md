@@ -13,7 +13,7 @@ create table trade_order (
     buyer_id              bigint not null references app_user(id),
     owner_id              bigint not null references app_user(id),
     item_id               bigint not null references item(id),
-    source_demand_id      bigint references rental_demand(id),
+    source_demand_id      bigint,
     order_type            varchar(8) not null,
     stage                 varchar(20) not null default 'PENDING_RESPONSE',
     dispute_flag          boolean not null default false,
@@ -163,6 +163,7 @@ create table fund_confirmation (
 关键字段说明：
 
 - `order_no`：`OD` + 17 位时间戳 + 3 位随机数字，服务端生成，唯一约束冲突时重试。
+- `source_demand_id` 不加外键（`rental_demand` 在 V5 创建，晚于本表），创建订单时服务层校验需求存在、属于当前用户且状态 ACTIVE。
 - `snapshot`（下单快照，不被后续商品编辑覆盖）：
 
 ```json
