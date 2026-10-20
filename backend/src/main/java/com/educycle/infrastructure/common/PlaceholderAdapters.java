@@ -22,4 +22,10 @@ public class PlaceholderAdapters {
     public SanctionQueryPort placeholderSanctionQueryPort() {
         return new EmptySanctionQueryPort();
     }
+
+    @Bean
+    @ConditionalOnMissingBean(OrderViewPort.class)
+    public OrderViewPort placeholderOrderViewPort() {
+        return new EmptyOrderViewPort();
+    }
 }

@@ -138,8 +138,10 @@ public class VerificationService {
         user.setAuthStatus(AuthStatus.VERIFIED);
         userRepository.save(user);
 
-        notifier.notify(user.getId(), "VERIFICATION_APPROVED", "校园认证已通过",
-                "你的校园身份认证已通过，现在可以发布商品、下单与咨询。");
+        notifier.notify(new com.educycle.infrastructure.common.NotificationEvent(user.getId(), "VERIFICATION_APPROVED",
+                "VERIFICATION_APPROVED:" + verificationId + ":" + record.getReviewedAt(),
+                "校园认证已通过", "你的校园身份认证已通过，现在可以发布商品、下单与咨询。",
+                "VERIFICATION", verificationId));
         auditService.record(adminId, AuditActions.VERIFICATION_APPROVE, "campus_verification", verificationId);
     }
 
@@ -164,8 +166,9 @@ public class VerificationService {
         user.setAuthStatus(AuthStatus.REJECTED);
         userRepository.save(user);
 
-        notifier.notify(user.getId(), "VERIFICATION_REJECTED", "校园认证未通过",
-                "原因：" + reason.trim());
+        notifier.notify(new com.educycle.infrastructure.common.NotificationEvent(user.getId(), "VERIFICATION_REJECTED",
+                "VERIFICATION_REJECTED:" + verificationId + ":" + record.getReviewedAt(),
+                "校园认证未通过", "原因：" + reason.trim(), "VERIFICATION", verificationId));
         auditService.record(adminId, AuditActions.VERIFICATION_REJECT, "campus_verification", verificationId,
                 reason, null);
     }

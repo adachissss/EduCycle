@@ -13,6 +13,15 @@ public final class AuditActions {
     /** 校园认证审核（02 §2.4） */
     public static final String VERIFICATION_APPROVE = "VERIFICATION_APPROVE";
     public static final String VERIFICATION_REJECT = "VERIFICATION_REJECT";
+    /** 商品与品类（03 §2.2） */
+    public static final String ITEM_SUBMIT = "ITEM_SUBMIT";
+    public static final String ITEM_APPROVE = "ITEM_APPROVE";
+    public static final String ITEM_REJECT = "ITEM_REJECT";
+    public static final String ITEM_TAKE_DOWN = "ITEM_TAKE_DOWN";
+    public static final String CATEGORY_UPDATE = "CATEGORY_UPDATE";
+    /** 消息处置（04 §2.2） */
+    public static final String MESSAGE_HIDE = "MESSAGE_HIDE";
+    public static final String MESSAGE_SHOW = "MESSAGE_SHOW";
     /** 平台配置（01 §2.2） */
     public static final String NOTICE_PUBLISH = "NOTICE_PUBLISH";
 
