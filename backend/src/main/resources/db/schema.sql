@@ -253,3 +253,157 @@ create table notification (
 );
 create unique index uk_notification on notification (user_id, event_key);
 create index idx_notification_user on notification (user_id, created_at desc);
+
+-- ========== 05 交易（订单、占用、变更、交接、款项） ==========
+
+create table trade_order (
+    id                    bigint generated always as identity primary key,
+    order_no              varchar(32) not null,
+    buyer_id              bigint not null references app_user(id),
+    owner_id              bigint not null references app_user(id),
+    item_id               bigint not null references item(id),
+    source_demand_id      bigint,
+    order_type            varchar(8) not null,
+    stage                 varchar(20) not null default 'PENDING_RESPONSE',
+    dispute_flag          boolean not null default false,
+    unit_price_cents      bigint not null,
+    rent_days             smallint,
+    base_rent_cents       bigint,
+    deposit_cents         bigint not null default 0,
+    start_date            date,
+    return_due_date       date,
+    meeting_place_id      bigint references meeting_place(id),
+    meeting_time          timestamptz,
+    return_meeting_place_id bigint references meeting_place(id),
+    return_meeting_time   timestamptz,
+    snapshot              jsonb not null,
+    idempotency_key       varchar(64) not null,
+    response_deadline_at  timestamptz not null,
+    accepted_at           timestamptz,
+    handover_at           timestamptz,
+    returned_at           timestamptz,
+    completed_at          timestamptz,
+    cancelled_at          timestamptz,
+    cancel_reason         varchar(255),
+    cancelled_by          bigint references app_user(id),
+    abnormal_closed_at    timestamptz,
+    abnormal_reason       text,
+    abnormal_details      jsonb,
+    created_at            timestamptz not null default now(),
+    updated_at            timestamptz not null default now(),
+    constraint uk_order_no unique (order_no),
+    constraint uk_order_idempotency unique (buyer_id, idempotency_key),
+    constraint ck_order_type check (order_type in ('SALE','RENTAL')),
+    constraint ck_order_stage check (stage in ('PENDING_RESPONSE','AWAITING_HANDOVER','RENTING','AWAITING_RETURN','AWAITING_SETTLEMENT','COMPLETED','CANCELLED','ABNORMAL_CLOSED')),
+    constraint ck_order_parties check (buyer_id <> owner_id),
+    constraint ck_order_unit_price check (unit_price_cents > 0),
+    constraint ck_order_deposit check (deposit_cents >= 0),
+    constraint ck_order_rent check (not (order_type = 'RENTAL') or (
+        rent_days is not null and rent_days between 1 and 30
+        and start_date is not null and return_due_date is not null
+        and return_due_date > start_date
+        and base_rent_cents is not null and base_rent_cents >= 0))
+);
+create index idx_order_buyer on trade_order (buyer_id, created_at desc);
+create index idx_order_owner on trade_order (owner_id, created_at desc);
+create index idx_order_stage_deadline on trade_order (stage, response_deadline_at);
+create index idx_order_item on trade_order (item_id, created_at desc);
+
+create table item_occupancy (
+    item_id     bigint primary key references item(id),
+    order_id    bigint not null unique references trade_order(id),
+    occupied_at timestamptz not null default now(),
+    released_at timestamptz
+);
+
+create table order_event (
+    id         bigint generated always as identity primary key,
+    order_id   bigint not null references trade_order(id),
+    event_type varchar(32) not null,
+    from_stage varchar(20),
+    to_stage   varchar(20),
+    actor_id   bigint references app_user(id),
+    reason     varchar(255),
+    details    jsonb,
+    created_at timestamptz not null default now()
+);
+create index idx_order_event_order on order_event (order_id, created_at);
+
+create table order_change (
+    id            bigint generated always as identity primary key,
+    order_id      bigint not null references trade_order(id),
+    change_type   varchar(20) not null,
+    proposal      jsonb not null,
+    proposed_by   bigint not null references app_user(id),
+    status        varchar(12) not null default 'PENDING',
+    response_note varchar(255),
+    responded_by  bigint references app_user(id),
+    responded_at  timestamptz,
+    created_at    timestamptz not null default now(),
+    constraint ck_change_type check (change_type in ('CANCEL','RESCHEDULE','RETURN_SCHEDULE','AMOUNT_ADJUST')),
+    constraint ck_change_status check (status in ('PENDING','ACCEPTED','REJECTED','WITHDRAWN'))
+);
+create unique index uk_change_pending on order_change (order_id, change_type) where status = 'PENDING';
+create index idx_change_order on order_change (order_id, created_at desc);
+
+create table handover_record (
+    id            bigint generated always as identity primary key,
+    order_id      bigint not null references trade_order(id),
+    kind          varchar(10) not null,
+    revision      int not null default 1,
+    submitted_by  bigint not null references app_user(id),
+    checklist     jsonb not null default '[]',
+    flaws         text not null default '',
+    accessories   jsonb not null default '[]',
+    note          text not null default '',
+    item_state    varchar(12),
+    status        varchar(12) not null default 'SUBMITTED',
+    created_at    timestamptz not null default now(),
+    constraint uk_handover_revision unique (order_id, kind, revision),
+    constraint ck_handover_kind check (kind in ('SALE','RENT_OUT','RETURN')),
+    constraint ck_handover_status check (status in ('SUBMITTED','CONFIRMED','SUPERSEDED')),
+    constraint ck_handover_item_state check (item_state is null or item_state in ('AVAILABLE','OFF_SHELF'))
+);
+create index idx_handover_order on handover_record (order_id, kind, revision);
+
+create table handover_confirmation (
+    id           bigint generated always as identity primary key,
+    handover_id  bigint not null references handover_record(id),
+    user_id      bigint not null references app_user(id),
+    confirmed_at timestamptz not null default now(),
+    constraint uk_handover_confirm unique (handover_id, user_id)
+);
+
+create table fund_record (
+    id              bigint generated always as identity primary key,
+    order_id        bigint not null references trade_order(id),
+    fund_type       varchar(16) not null,
+    payer_id        bigint not null references app_user(id),
+    payee_id        bigint not null references app_user(id),
+    amount_cents    bigint not null,
+    settlement      varchar(16) not null default 'OFFLINE',
+    due_context     varchar(16) not null default 'AT_HANDOVER',
+    against_fund_id bigint references fund_record(id),
+    note            text not null default '',
+    disputed        boolean not null default false,
+    created_by      bigint references app_user(id),
+    created_at      timestamptz not null default now(),
+    constraint ck_fund_type check (fund_type in ('SALE_PAYMENT','RENT','DEPOSIT','DEPOSIT_RETURN','SERVICE_FEE','ADJUSTMENT')),
+    constraint ck_fund_settlement check (settlement in ('CASH','QR_DIRECT','OFFLINE','DEPOSIT_OFFSET')),
+    constraint ck_fund_due check (due_context in ('AT_HANDOVER','AT_RETURN')),
+    constraint ck_fund_amount check (amount_cents >= 0),
+    constraint ck_fund_parties check (payer_id <> payee_id)
+);
+create index idx_fund_order on fund_record (order_id);
+
+create table fund_confirmation (
+    id         bigint generated always as identity primary key,
+    fund_id    bigint not null references fund_record(id),
+    user_id    bigint not null references app_user(id),
+    state      varchar(12) not null,
+    note       text not null default '',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint uk_fund_confirm unique (fund_id, user_id),
+    constraint ck_fund_confirm_state check (state in ('DECLARED','CONFIRMED'))
+);

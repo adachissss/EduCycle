@@ -1,0 +1,37 @@
+package com.educycle.trade.repository;
+
+import com.educycle.trade.domain.HandoverKind;
+import com.educycle.trade.domain.HandoverRecord;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface HandoverRecordRepository extends JpaRepository<HandoverRecord, Long> {
+
+    /** 该 kind 最新修订。 */
+    @Query("select h from HandoverRecord h where h.orderId = :orderId and h.kind = :kind "
+            + "order by h.revision desc, h.id desc fetch first 1 rows only")
+    Optional<HandoverRecord> findLatestByOrderAndKind(@Param("orderId") long orderId,
+                                                      @Param("kind") HandoverKind kind);
+
+    @Query("select h from HandoverRecord h where h.orderId = :orderId "
+            + "and h.kind = :kind and h.revision = :revision")
+    Optional<HandoverRecord> findByOrderKindRevision(@Param("orderId") long orderId,
+                                                     @Param("kind") HandoverKind kind,
+                                                     @Param("revision") int revision);
+
+    /** 各 kind 最新修订（订单详情用；PostgreSQL DISTINCT ON）。 */
+    @Query(value = "select distinct on (h.kind) h.* from handover_record h "
+            + "where h.order_id = :orderId order by h.kind, h.revision desc, h.id desc",
+            nativeQuery = true)
+    List<HandoverRecord> findLatestPerKind(@Param("orderId") long orderId);
+
+    @Query(value = "select * from handover_record where order_id = :orderId "
+            + "order by created_at asc, id asc", nativeQuery = true)
+    List<HandoverRecord> findByOrderIdAsc(@Param("orderId") long orderId);
+
+    long countByOrderId(long orderId);
+}

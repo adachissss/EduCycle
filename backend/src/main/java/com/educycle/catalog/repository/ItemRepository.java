@@ -3,15 +3,23 @@ package com.educycle.catalog.repository;
 import com.educycle.catalog.domain.Availability;
 import com.educycle.catalog.domain.Item;
 import com.educycle.catalog.domain.ReviewStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Optional;
 
 public interface ItemRepository extends JpaRepository<Item, Long> {
+
+    /** 悲观锁读取（05 全局锁顺序：先订单行、后商品行）。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from Item i where i.id = :id")
+    Optional<Item> lockById(@Param("id") long id);
 
     // ---- 学生端列表（03 §2.1）：分页作用于商品行；首 3 图由 Service 批量富化，避免图片行干扰分页 ----
 

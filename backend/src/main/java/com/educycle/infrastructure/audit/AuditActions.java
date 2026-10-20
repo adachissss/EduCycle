@@ -24,6 +24,8 @@ public final class AuditActions {
     public static final String MESSAGE_SHOW = "MESSAGE_SHOW";
     /** 平台配置（01 §2.2） */
     public static final String NOTICE_PUBLISH = "NOTICE_PUBLISH";
+    /** 订单管理（05 §3.7） */
+    public static final String TRADE_ORDER_ABNORMAL_CLOSE = "TRADE_ORDER_ABNORMAL_CLOSE";
 
     private AuditActions() {
     }
