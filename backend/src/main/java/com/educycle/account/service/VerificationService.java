@@ -76,6 +76,8 @@ public class VerificationService {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "证明材料必须为 verification_proof 用途上传");
         }
 
+        // 先记录旧证明图：record 与 existing 是同一对象，setProofFileId 后旧值即丢失
+        Long oldProofFileId = existing == null ? null : existing.getProofFileId();
         CampusVerification record = existing != null ? existing : new CampusVerification();
         if (record.getId() == null) {
             record.setUserId(userId);
@@ -91,9 +93,8 @@ public class VerificationService {
         record.setReviewedAt(null);
         verificationRepository.saveAndFlush(record);
         // 换证明图时旧图解绑（若无其他绑定进入待清理）；同图重提幂等
-        if (existing != null && existing.getProofFileId() != null
-                && !existing.getProofFileId().equals(record.getProofFileId())) {
-            fileService.unbind(existing.getProofFileId(), "verification_proof", record.getId());
+        if (oldProofFileId != null && !oldProofFileId.equals(record.getProofFileId())) {
+            fileService.unbind(oldProofFileId, "verification_proof", record.getId());
         }
         fileService.bind(request.proofFileId(), "verification_proof", record.getId(), 0);
         return new VerificationSubmitResponse(record.getId(), record.getStatus().name(), record.getSubmittedAt());

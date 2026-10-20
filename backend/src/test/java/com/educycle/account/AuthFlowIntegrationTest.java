@@ -31,6 +31,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,6 +75,9 @@ class AuthFlowIntegrationTest {
 
     @Autowired
     AppUserRepository userRepository;
+
+    @Autowired
+    com.educycle.infrastructure.file.FileAttachmentRepository attachmentRepository;
 
     /** 宽松错误处理：4xx/5xx 不抛异常，由测试断言状态码。 */
     final RestTemplate rest;
@@ -422,5 +426,44 @@ class AuthFlowIntegrationTest {
         org.springframework.http.ResponseEntity<String> resp = rest.exchange(url("/api/v1/auth/login"),
                 HttpMethod.POST, new HttpEntity<>("{\"username\": \"x\", ", headers), String.class);
         assertEquals(400, resp.getStatusCode().value());
+    }
+
+    @Test
+    @Order(12)
+    void rejectedResubmitNewFileUnbindsOld() {
+        registerStudent("reupload_user");
+        TokenPair s = login("reupload_user", "password123");
+        String proofOld = uploadPng(s.accessToken(), "old.png", "verification_proof");
+        String proofNew = uploadPng(s.accessToken(), "new.png", "verification_proof");
+        Map<String, Object> first = postJson("/api/v1/verifications",
+                Map.of("fullName", "甲", "studentNo", "90000005", "proofFileId", Long.valueOf(proofOld)),
+                s.accessToken());
+        String verificationId = String.valueOf(first.get("id"));
+
+        TokenPair admin = createAdmin("admin_reupload");
+        Map<String, Object> pending = getJson("/api/v1/admin/verifications", admin.accessToken());
+        for (Object o : (List<?>) pending.get("items")) {
+            Map<?, ?> item = (Map<?, ?>) o;
+            if ("reupload_user".equals(item.get("username"))) {
+                assertEquals(200, rest.exchange(
+                        url("/api/v1/admin/verifications/" + item.get("id") + "/reject"),
+                        HttpMethod.POST,
+                        new HttpEntity<>(Map.of("reason", "图片模糊"), jsonHeaders(admin.accessToken())),
+                        Map.class).getStatusCode().value());
+            }
+        }
+        // 驳回后旧证明图仍绑定
+        assertTrue(attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(
+                Long.valueOf(proofOld), "verification_proof", Long.valueOf(verificationId)));
+
+        // 换图重提：旧绑定解除、新绑定生效
+        Map<String, Object> resubmitted = postJson("/api/v1/verifications",
+                Map.of("fullName", "甲", "studentNo", "90000005", "proofFileId", Long.valueOf(proofNew)),
+                s.accessToken());
+        assertEquals("PENDING", resubmitted.get("status"));
+        assertFalse(attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(
+                Long.valueOf(proofOld), "verification_proof", Long.valueOf(verificationId)));
+        assertTrue(attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(
+                Long.valueOf(proofNew), "verification_proof", Long.valueOf(verificationId)));
     }
 }
