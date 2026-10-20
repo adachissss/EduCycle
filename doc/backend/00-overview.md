@@ -185,8 +185,8 @@ EduCycle/
 
 | 版本 | 对应文档 | 内容 |
 |---|---|---|
-| V1__init.sql | 01、02 | file_object、file_attachment、audit_log、meeting_place、notice、app_user、refresh_token、account_recovery、campus_verification、category（+ 首批三品类、面交点与须知示例种子） |
-| V2__item_messaging.sql | 03、04 | item、conversation、chat_message、conversation_read、notification |
+| V1__init.sql | 01、02 | file_object、file_attachment、audit_log、meeting_place、notice（示例种子）、app_user、refresh_token、account_recovery、campus_verification |
+| V2__item_messaging.sql | 03、04 | category（+ 首批三品类种子）、item、conversation、chat_message、conversation_read、notification |
 | V3__trade.sql | 05 | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
 | V4__governance_ledger.sql | 06、07 | case_record、sanction、appeal、service_ledger |
 | V5__demand_review.sql | 08、09 | rental_demand、review |
