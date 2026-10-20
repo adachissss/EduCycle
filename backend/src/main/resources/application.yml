@@ -1,0 +1,57 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: educycle-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/educycle}
+    username: ${DB_USER:educycle}
+    password: ${DB_PASSWORD:educycle}
+  jpa:
+    hibernate:
+      # 表结构由 Flyway 迁移脚本管理，启动时仅校验
+      ddl-auto: validate
+    open-in-view: false
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 60MB
+  task:
+    scheduling:
+      # 定时任务按上海时区执行
+      time-zone: Asia/Shanghai
+
+educycle:
+  school-name: 校循环演示学校
+  jwt:
+    # 生产经 JWT_SECRET 环境变量注入，长度 ≥ 32 字节
+    secret: ${JWT_SECRET:dev-local-secret-0123456789-0123456789abcdef}
+    access-ttl: 2h
+    refresh-ttl: 30d
+  trade:
+    response-timeout: 30m
+    max-pending-orders: 3
+    appeal-window: 72h
+    review-sla: 48h
+  file:
+    # 生产容器内为 /data/educycle/files（Dockerfile 设置 FILE_DIR）
+    dir: ${FILE_DIR:./data/files}
+    item-image-max: 5MB
+    item-image-count: 9
+    video-max: 50MB
+  ai:
+    base-url: ${AI_BASE_URL:}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:}
+    timeout: 30s
+    max-concurrent: 4
+    queue: 16
+  platform:
+    service-uid: null
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

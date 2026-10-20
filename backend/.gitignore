@@ -1,0 +1,7 @@
+build/
+.gradle/
+data/
+*.log
+.idea/
+*.iml
+.vscode/

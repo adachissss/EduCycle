@@ -10,7 +10,8 @@ services:
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # postgres:18 镜像要求数据根挂载在 /var/lib/postgresql（pg_ctlcluster 布局）
+      - pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-educycle} -d ${POSTGRES_DB:-educycle}"]
       interval: 5s
