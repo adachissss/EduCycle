@@ -36,7 +36,7 @@ public final class ItemRequests {
     /** PATCH /items/{id} 编辑：部分字段，缺省不变更。 */
     public record EditRequest(
             Long categoryId,
-            @Size(max = 80) String title,
+            @Size(min = 1, max = 80) String title,
             @Size(max = 2000) String description,
             @Size(max = 500) String flaws,
             @Size(max = 20) List<@Size(max = 64) String> accessories,

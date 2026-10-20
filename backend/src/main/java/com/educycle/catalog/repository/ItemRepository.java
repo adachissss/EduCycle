@@ -13,7 +13,7 @@ import java.time.Instant;
 
 public interface ItemRepository extends JpaRepository<Item, Long> {
 
-    // ---- 学生端列表（03 §2.1）：单条 SQL 聚合物主与首 3 图，无 N+1 ----
+    // ---- 学生端列表（03 §2.1）：分页作用于商品行；首 3 图由 Service 批量富化，避免图片行干扰分页 ----
 
     String STUDENT_LIST_FILTER =
             "where i.review_status = 'APPROVED' " +
@@ -30,21 +30,14 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
             "     or (cast(:mode as varchar) = 'sale' and i.sale_price_cents <= :priceMax) " +
             "     or (cast(:mode as varchar) = 'rent' and i.daily_rent_cents <= :priceMax)) ";
 
-    String ITEM_IMAGE_LATERAL =
-            "left join lateral (select fa.file_id from file_attachment fa " +
-            "where fa.business_type = 'item_image' and fa.business_id = i.id " +
-            "order by fa.sort, fa.file_id limit 3) img on true ";
-
     @Query(value =
             "select i.id as id, i.title as title, i.category_id as categoryId, c.name as categoryName, " +
             "i.condition_grade as conditionGrade, i.for_sale as forSale, i.sale_price_cents as salePriceCents, " +
             "i.for_rent as forRent, i.daily_rent_cents as dailyRentCents, i.availability as availability, " +
-            "u.id as ownerId, u.nickname as ownerNickname, u.avatar_file_id as ownerAvatarFileId, " +
-            "img.file_id as imageFileId " +
+            "u.id as ownerId, u.nickname as ownerNickname, u.avatar_file_id as ownerAvatarFileId " +
             "from item i " +
             "join app_user u on u.id = i.owner_id " +
             "join category c on c.id = i.category_id " +
-            ITEM_IMAGE_LATERAL +
             STUDENT_LIST_FILTER +
             "order by i.created_at desc, i.id desc",
             countQuery =
@@ -73,11 +66,10 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
             "i.review_status as reviewStatus, i.review_reason as reviewReason, i.availability as availability, " +
             "i.created_at as createdAt, i.published_at as publishedAt, " +
             "u.id as ownerId, u.username as ownerUsername, u.nickname as ownerNickname, " +
-            "u.avatar_file_id as ownerAvatarFileId, img.file_id as imageFileId " +
+            "u.avatar_file_id as ownerAvatarFileId " +
             "from item i " +
             "join app_user u on u.id = i.owner_id " +
             "join category c on c.id = i.category_id " +
-            ITEM_IMAGE_LATERAL +
             ADMIN_LIST_FILTER +
             "order by i.created_at desc, i.id desc",
             countQuery = "select count(*) from item i " + ADMIN_LIST_FILTER,
@@ -99,7 +91,7 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
                          @Param("availability") Availability availability,
                          Pageable pageable);
 
-    /** 学生端列表行（首 3 图之一，Java 侧按商品聚合）。 */
+    /** 学生端列表行（每商品一行；图片由 Java 侧批量富化）。 */
     interface StudentRow {
         Long getId();
 
@@ -126,8 +118,6 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
         String getOwnerNickname();
 
         Long getOwnerAvatarFileId();
-
-        Long getImageFileId();
     }
 
     /** 后台列表行。 */
@@ -167,7 +157,5 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
         String getOwnerNickname();
 
         Long getOwnerAvatarFileId();
-
-        Long getImageFileId();
     }
 }

@@ -31,6 +31,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -266,6 +268,16 @@ class CatalogFlowIntegrationTest {
         noRent.put("forRent", true);
         assertEquals(400, postStatus("/api/v1/items", noRent, a.accessToken()));
 
+        // 缺少必填属性（TEXTBOOK 书名必填）
+        Map<String, Object> noRequired = basePublish(textbookId, "教材1");
+        noRequired.put("attrs", null);
+        assertEquals(400, postStatus("/api/v1/items", noRequired, a.accessToken()));
+
+        // 纯出售商品负押金 400（非出租也校验）
+        Map<String, Object> negDeposit = basePublish(textbookId, "教材1");
+        negDeposit.put("depositCents", -1L);
+        assertEquals(400, postStatus("/api/v1/items", negDeposit, a.accessToken()));
+
         // 未知品类属性
         Map<String, Object> unknown = basePublish(textbookId, "教材1");
         unknown.put("attrs", Map.of("notAKey", "x"));
@@ -337,6 +349,9 @@ class CatalogFlowIntegrationTest {
         // 后台：待审列表 + 详情
         Map<String, Object> pending = getJson("/api/v1/admin/items?reviewStatus=PENDING&keyword=高等数学", admin().accessToken());
         assertEquals(1, ((Number) pending.get("total")).intValue());
+        // 小写参数归一化后同样生效
+        Map<String, Object> pendingLower = getJson("/api/v1/admin/items?reviewStatus=pending&keyword=高等数学", admin().accessToken());
+        assertEquals(1, ((Number) pendingLower.get("total")).intValue());
         Map<?, ?> adminRow = (Map<?, ?>) ((List<?>) pending.get("items")).get(0);
         assertEquals("seller_a", ((Map<?, ?>) adminRow.get("owner")).get("username"));
         Map<String, Object> adminDetail = getJson("/api/v1/admin/items/" + itemId, admin().accessToken());
@@ -387,10 +402,18 @@ class CatalogFlowIntegrationTest {
                 Map.of("salePriceCents", 95000L), a.accessToken());
         assertEquals("APPROVED", priceEdit.get("reviewStatus"));
 
+        // 空标题 400
+        assertEquals(400, patchStatus("/api/v1/items/" + itemId, Map.of("title", ""), a.accessToken()));
+        assertEquals(400, patchStatus("/api/v1/items/" + itemId, Map.of("title", "   "), a.accessToken()));
+
         // 改标题：回 PENDING 重审
         Map<String, Object> titleEdit = patchJson("/api/v1/items/" + itemId,
                 Map.of("title", "高等数学 第七版（修订）"), a.accessToken());
         assertEquals("PENDING", titleEdit.get("reviewStatus"));
+
+        // 空标题（含纯空白）400
+        assertEquals(400, patchStatus("/api/v1/items/" + itemId, Map.of("title", ""), a.accessToken()));
+        assertEquals(400, patchStatus("/api/v1/items/" + itemId, Map.of("title", "   "), a.accessToken()));
     }
 
     @Test
@@ -405,6 +428,13 @@ class CatalogFlowIntegrationTest {
         Map<String, Object> draft = postJson("/api/v1/items", req, a.accessToken());
         assertEquals("DRAFT", draft.get("reviewStatus"));
         String draftId = String.valueOf(draft.get("id"));
+
+        // 草稿期间品类关闭出售 → 提交重新校验 400
+        assertEquals(200, putStatus("/api/v1/admin/categories/" + textbookId,
+                Map.of("saleEnabled", false, "rentalEnabled", true)));
+        assertEquals(400, postStatus("/api/v1/items/" + draftId + "/publish", Map.of(), a.accessToken()));
+        assertEquals(200, putStatus("/api/v1/admin/categories/" + textbookId,
+                Map.of("saleEnabled", true, "rentalEnabled", true)));
 
         // 草稿提交审核
         Map<String, Object> submitted = postJson("/api/v1/items/" + draftId + "/publish", Map.of(), a.accessToken());
@@ -646,9 +676,48 @@ class CatalogFlowIntegrationTest {
     }
 
 
+    @Test
+    @Order(12)
+    void listPaginationByItem() {
+        TokenPair a = login("seller_a", "password123");
+        long textbookId = categoryCodeId("TEXTBOOK", a.accessToken());
+
+        // 23 个商品 × 3 图（旧实现按图片行分页会错乱）
+        for (int i = 1; i <= 23; i++) {
+            List<Long> imgs = new java.util.ArrayList<>();
+            for (int k = 1; k <= 3; k++) {
+                imgs.add(Long.valueOf(uploadPng(a.accessToken(), "pg" + i + "_" + k + ".png", "item_image")));
+            }
+            Map<String, Object> req = basePublish(textbookId, String.format("分页商品 %02d", i));
+            req.put("imageFileIds", imgs);
+            String id = String.valueOf(postJson("/api/v1/items", req, a.accessToken()).get("id"));
+            adminApproveItem(id);
+        }
+
+        Map<String, Object> page1 = getJson("/api/v1/items?keyword=分页商品&size=20&page=0", a.accessToken());
+        assertEquals(23, ((Number) page1.get("total")).intValue());
+        List<?> items1 = (List<?>) page1.get("items");
+        assertEquals(20, items1.size());
+        Set<String> seen1 = new HashSet<>();
+        for (Object o : items1) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            seen1.add(String.valueOf(m.get("id")));
+            assertEquals(3, ((List<?>) m.get("images")).size());
+        }
+
+        Map<String, Object> page2 = getJson("/api/v1/items?keyword=分页商品&size=20&page=1", a.accessToken());
+        List<?> items2 = (List<?>) page2.get("items");
+        assertEquals(3, items2.size());
+        for (Object o : items2) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            assertFalse(seen1.contains(String.valueOf(m.get("id"))), "同一商品出现在两页");
+            assertEquals(3, ((List<?>) m.get("images")).size());
+        }
+    }
+
     // ---------- 业务辅助 ----------
 
-    /** 基础发布体：出售 + 100 元，submit=true。 */
+    /** 基础发布体：出售 + 100 元 + TEXTBOOK 必填属性，submit=true。 */
     Map<String, Object> basePublish(long categoryId, String title) {
         Map<String, Object> m = new HashMap<>();
         m.put("categoryId", categoryId);
@@ -657,6 +726,7 @@ class CatalogFlowIntegrationTest {
         m.put("forSale", true);
         m.put("salePriceCents", 10000L);
         m.put("forRent", false);
+        m.put("attrs", Map.of("title", "测试书名"));
         m.put("submit", true);
         return m;
     }

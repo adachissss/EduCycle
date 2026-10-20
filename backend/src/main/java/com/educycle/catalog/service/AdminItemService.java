@@ -57,32 +57,48 @@ public class AdminItemService {
     @Transactional(readOnly = true)
     public PageResponse<AdminItemDto.ListItem> list(String reviewStatus, String availability,
                                                     Long categoryId, String keyword, Pageable pageable) {
-        parseEnum(reviewStatus, ReviewStatus.class, "reviewStatus");
-        parseEnum(availability, Availability.class, "availability");
+        // 归一化后再入 SQL（库内为大写枚举值，03 §2.2）
+        String status = parseEnum(reviewStatus, ReviewStatus.class, "reviewStatus");
+        String shelf = parseEnum(availability, Availability.class, "availability");
         Page<ItemRepository.AdminRow> rows = itemRepository.adminPage(
-                blankToNull(reviewStatus), blankToNull(availability), categoryId, blankToNull(keyword), pageable);
+                status, shelf, categoryId, blankToNull(keyword), pageable);
 
-        Map<Long, AdminItemDto.ListItem> byId = new LinkedHashMap<>();
-        List<AdminItemDto.ListItem> items = new ArrayList<>();
+        // 页内商品批量取首 3 图（分页作用于商品行）
+        Map<Long, List<Long>> images = firstImages(rows.getContent().stream()
+                .map(ItemRepository.AdminRow::getId).toList());
+        List<AdminItemDto.ListItem> items = new ArrayList<>(rows.getContent().size());
         for (ItemRepository.AdminRow row : rows.getContent()) {
-            AdminItemDto.ListItem item = byId.get(row.getId());
-            if (item == null) {
-                item = new AdminItemDto.ListItem(row.getId(), row.getTitle(), row.getCategoryId(),
-                        row.getCategoryName(), row.getConditionGrade(),
-                        Boolean.TRUE.equals(row.getForSale()), row.getSalePriceCents(),
-                        Boolean.TRUE.equals(row.getForRent()), row.getDailyRentCents(),
-                        row.getReviewStatus(), row.getReviewReason(), row.getAvailability(),
-                        row.getCreatedAt(), row.getPublishedAt(), new ArrayList<>(),
-                        new AdminItemDto.Owner(row.getOwnerId(), row.getOwnerUsername(),
-                                row.getOwnerNickname(), row.getOwnerAvatarFileId()));
-                byId.put(row.getId(), item);
-                items.add(item);
+            List<String> imageIds = new ArrayList<>();
+            for (Long fileId : images.getOrDefault(row.getId(), List.of())) {
+                imageIds.add(String.valueOf(fileId));
             }
-            if (row.getImageFileId() != null && item.images().size() < 3) {
-                item.images().add(String.valueOf(row.getImageFileId()));
-            }
+            items.add(new AdminItemDto.ListItem(row.getId(), row.getTitle(), row.getCategoryId(),
+                    row.getCategoryName(), row.getConditionGrade(),
+                    Boolean.TRUE.equals(row.getForSale()), row.getSalePriceCents(),
+                    Boolean.TRUE.equals(row.getForRent()), row.getDailyRentCents(),
+                    row.getReviewStatus(), row.getReviewReason(), row.getAvailability(),
+                    row.getCreatedAt(), row.getPublishedAt(), imageIds,
+                    new AdminItemDto.Owner(row.getOwnerId(), row.getOwnerUsername(),
+                            row.getOwnerNickname(), row.getOwnerAvatarFileId())));
         }
         return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
+    }
+
+    /** 批量取商品首 3 图（按 sort、file_id 顺序），供后台列表富化。 */
+    private Map<Long, List<Long>> firstImages(List<Long> itemIds) {
+        Map<Long, List<Long>> result = new LinkedHashMap<>();
+        if (itemIds.isEmpty()) {
+            return result;
+        }
+        for (Object[] row : attachmentRepository
+                .findFileIdsByBusinessTypeAndBusinessIdIn(ItemImageFileRule.BUSINESS_TYPE, itemIds)) {
+            Long itemId = ((Number) row[0]).longValue();
+            List<Long> list = result.computeIfAbsent(itemId, k -> new ArrayList<>());
+            if (list.size() < 3) {
+                list.add(((Number) row[1]).longValue());
+            }
+        }
+        return result;
     }
 
     /** 后台详情：学生端字段 + 物主账号 + 审核信息 + 关联订单数（05 前恒 0）。 */
@@ -188,12 +204,13 @@ public class AdminItemService {
         return s == null || s.isBlank() ? null : s.trim();
     }
 
-    private static <E extends Enum<E>> void parseEnum(String value, Class<E> type, String field) {
+    /** 校验并归一化为库内枚举值（大小写不敏感）。 */
+    private static <E extends Enum<E>> String parseEnum(String value, Class<E> type, String field) {
         if (value == null || value.isBlank()) {
-            return;
+            return null;
         }
         try {
-            Enum.valueOf(type, value.trim().toUpperCase(java.util.Locale.ROOT));
+            return Enum.valueOf(type, value.trim().toUpperCase(java.util.Locale.ROOT)).name();
         } catch (IllegalArgumentException e) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 取值无效");
         }

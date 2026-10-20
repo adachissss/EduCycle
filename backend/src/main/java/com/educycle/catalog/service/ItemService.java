@@ -95,27 +95,38 @@ public class ItemService {
         Page<ItemRepository.StudentRow> rows =
                 itemRepository.studentPage(blankToNull(keyword), categoryId, m, priceMin, priceMax, pageable);
 
-        // lateral join 每商品最多 3 行（≤3 图），按出现顺序聚合
-        Map<Long, ItemDto.ListItem> byId = new LinkedHashMap<>();
-        List<ItemDto.ListItem> items = new ArrayList<>();
+        // 分页作用于商品行；首 3 图批量富化（按 sort 顺序，每商品至多 3 张）
+        Map<Long, List<String>> imagesByItem =
+                firstImages(rows.getContent().stream().map(ItemRepository.StudentRow::getId).toList());
+        List<ItemDto.ListItem> items = new ArrayList<>(rows.getContent().size());
         for (ItemRepository.StudentRow row : rows.getContent()) {
-            ItemDto.ListItem item = byId.get(row.getId());
-            if (item == null) {
-                item = new ItemDto.ListItem(row.getId(), row.getTitle(), new ArrayList<>(),
-                        row.getCategoryId(), row.getCategoryName(), row.getConditionGrade(),
-                        Boolean.TRUE.equals(row.getForSale()), row.getSalePriceCents(),
-                        Boolean.TRUE.equals(row.getForRent()), row.getDailyRentCents(),
-                        row.getAvailability(),
-                        new ItemDto.Owner(row.getOwnerId(), row.getOwnerNickname(),
-                                row.getOwnerAvatarFileId(), null));
-                byId.put(row.getId(), item);
-                items.add(item);
-            }
-            if (row.getImageFileId() != null && item.images().size() < 3) {
-                item.images().add(String.valueOf(row.getImageFileId()));
-            }
+            items.add(new ItemDto.ListItem(row.getId(), row.getTitle(),
+                    imagesByItem.getOrDefault(row.getId(), List.of()),
+                    row.getCategoryId(), row.getCategoryName(), row.getConditionGrade(),
+                    Boolean.TRUE.equals(row.getForSale()), row.getSalePriceCents(),
+                    Boolean.TRUE.equals(row.getForRent()), row.getDailyRentCents(),
+                    row.getAvailability(),
+                    new ItemDto.Owner(row.getOwnerId(), row.getOwnerNickname(),
+                            row.getOwnerAvatarFileId(), null)));
         }
         return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
+    }
+
+    /** 批量取商品首 3 图（按 sort、file_id 顺序），供列表富化。 */
+    private Map<Long, List<String>> firstImages(List<Long> itemIds) {
+        Map<Long, List<String>> result = new LinkedHashMap<>();
+        if (itemIds.isEmpty()) {
+            return result;
+        }
+        for (Object[] row : attachmentRepository
+                .findFileIdsByBusinessTypeAndBusinessIdIn(ItemImageFileRule.BUSINESS_TYPE, itemIds)) {
+            Long itemId = ((Number) row[0]).longValue();
+            List<String> images = result.computeIfAbsent(itemId, k -> new ArrayList<>());
+            if (images.size() < 3) {
+                images.add(String.valueOf(row[1]));
+            }
+        }
+        return result;
     }
 
     /** 我的商品（03 §2.1）：status 缺省 all；review 状态与 availability 取值二选一过滤。 */
@@ -197,7 +208,7 @@ public class ItemService {
         item.setSalePriceCents(req.forSale() ? req.salePriceCents() : null);
         item.setForRent(req.forRent());
         item.setDailyRentCents(req.forRent() ? req.dailyRentCents() : null);
-        item.setDepositCents(req.depositCents() == null ? 0L : req.depositCents());
+        item.setDepositCents(req.forRent() && req.depositCents() != null ? req.depositCents() : 0L);
         item.setMinRentDays(req.forRent() ? req.minRentDays() : null);
         item.setMaxRentDays(req.forRent() ? req.maxRentDays() : null);
         item.setServiceFeeCents(req.serviceFeeCents() == null ? 0L : req.serviceFeeCents());
@@ -253,7 +264,11 @@ public class ItemService {
                 || (newFiles != null && imageListChanged(item.getId(), newImageIds));
 
         if (req.title() != null) {
-            item.setTitle(req.title().trim());
+            String title = req.title().trim();
+            if (title.isEmpty()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "标题不能为空");
+            }
+            item.setTitle(title);
         }
         if (req.description() != null) {
             item.setDescription(req.description().trim());
@@ -274,7 +289,7 @@ public class ItemService {
         item.setSalePriceCents(forSale ? salePrice : null);
         item.setForRent(forRent);
         item.setDailyRentCents(forRent ? dailyRent : null);
-        item.setDepositCents(deposit);
+        item.setDepositCents(forRent && deposit != null ? deposit : 0L);
         item.setMinRentDays(forRent ? minDays : null);
         item.setMaxRentDays(forRent ? maxDays : null);
         item.setServiceFeeCents(fee);
@@ -304,6 +319,16 @@ public class ItemService {
         if (item.getReviewStatus() != ReviewStatus.DRAFT) {
             throw new BizException(ErrorCode.CONFLICT, "仅草稿商品可提交审核");
         }
+        // 草稿保存后品类配置可能变化：提交前重新校验交易方式/价格/必填属性
+        Category category = categoryRepository.findById(item.getCategoryId())
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "品类不存在"));
+        validateTradeAndAttrs(category, item.getForSale(),
+                item.getForSale() ? item.getSalePriceCents() : null,
+                item.getForRent(), item.getForRent() ? item.getDailyRentCents() : null,
+                item.getDepositCents(),
+                item.getForRent() ? item.getMinRentDays() : null,
+                item.getForRent() ? item.getMaxRentDays() : null,
+                item.getServiceFeeCents(), toStringMap(item.getAttrs()));
         item.setReviewStatus(ReviewStatus.PENDING);
         item.setReviewReason(null);
         item.setReviewedBy(null);
@@ -368,15 +393,15 @@ public class ItemService {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "启用出售需填写大于 0 的售价");
             }
         }
+        if (deposit != null && deposit < 0) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "押金不能为负");
+        }
         if (forRent) {
             if (!Boolean.TRUE.equals(category.getRentalEnabled())) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "该品类未开放出租");
             }
             if (dailyRent == null || dailyRent <= 0) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "启用出租需填写大于 0 的日租金");
-            }
-            if (deposit != null && deposit < 0) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "押金不能为负");
             }
             if (minDays != null && minDays < 1) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "最小租期至少 1 天");
@@ -391,17 +416,15 @@ public class ItemService {
         validateAttrs(category, attrs);
     }
 
-    /** attrs 按品类 attribute_schema 校验：未知 key 拒绝、必填项、select 取值范围（03 §1）。 */
+    /** attrs 按品类 attribute_schema 校验：未知 key 拒绝、必填项（attrs 为空也校验）、select 取值范围（03 §1）。 */
     private void validateAttrs(Category category, Map<String, String> attrs) {
-        if (attrs == null || attrs.isEmpty()) {
-            return;
-        }
         List<Map<String, Object>> schema = category.getAttributeSchema();
         Map<String, Map<String, Object>> byKey = new HashMap<>();
         for (Map<String, Object> def : schema) {
             byKey.put(String.valueOf(def.get("key")), def);
         }
-        for (String key : attrs.keySet()) {
+        Map<String, String> values = attrs == null ? Map.of() : attrs;
+        for (String key : values.keySet()) {
             if (!byKey.containsKey(key)) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "品类未定义属性：" + key);
             }
@@ -409,7 +432,7 @@ public class ItemService {
         for (Map<String, Object> def : schema) {
             String key = String.valueOf(def.get("key"));
             String label = String.valueOf(def.get("label"));
-            String value = attrs.get(key);
+            String value = values.get(key);
             if (Boolean.TRUE.equals(def.get("required")) && (value == null || value.isBlank())) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "属性「" + label + "」必填");
             }
