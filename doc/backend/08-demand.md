@@ -39,7 +39,7 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 
 - `required_attrs`：必要规格，key 必须来自品类 `attribute_schema`；匹配时“描述中的未知属性不能默认为满足要求”——商品 `attrs` 中缺失该 key 视为不满足。
 - `expires_at`：有效期 = `return_date + 7 天`（创建时计算）；定时任务（01）将过期的 ACTIVE 需求置 EXPIRED。
-- 状态流转：PENDING →（审核）ACTIVE → RESOLVED / CLOSED / EXPIRED；DRAFT 仅保存未提交。
+- 状态流转：DRAFT →（提交）PENDING →（通过）ACTIVE → RESOLVED / CLOSED / EXPIRED；PENDING →（驳回）DRAFT（`reviewReason` 落库，可修改后重新提交）；ACTIVE →（发布者修改）PENDING 重新审核。
 - 由需求创建的订单在 `trade_order.source_demand_id` 留痕；订单完成后提示用户确认需求是否解决（前端调用关闭/解决接口）。
 
 ## 2. 接口
@@ -64,7 +64,11 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 - 响应：列表字段 + `purpose`、`meetingPlace`、`depositBudgetCents`、`expiresAt`、`status`。
 
 #### PATCH /api/v1/demands/{id} — 修改需求（发布者）
-- 仅 DRAFT / ACTIVE 可修改；修改后 ACTIVE 需求回到 PENDING 重新审核（内容变化可能影响匹配）。
+- 仅 DRAFT（含被驳回退回的）/ ACTIVE 可修改；修改 ACTIVE 需求回到 PENDING 重新审核（内容变化可能影响匹配）；修改 DRAFT 保持 DRAFT，由提交接口进入审核。
+
+#### POST /api/v1/demands/{id}/submit — 提交审核（发布者）
+- 仅 DRAFT → PENDING，同时清空 `reviewReason`；重新校验与发布相同（日期、属性 key）；通知后台。
+- 被驳回的需求修改后通过此接口重新提交，形成完整的“驳回 → 修改 → 重新提交”路径。
 
 #### POST /api/v1/demands/{id}/close — 关闭需求（发布者）
 - ACTIVE/PENDING → CLOSED；`RESOLVED` 使用同接口的 `{resolved: true}` 参数表达“已满足并解决”。
@@ -101,10 +105,10 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 |---|---|
 | `GET /admin/demands?status&page` | 需求列表（含驳回原因） |
 | `POST /admin/demands/{id}/approve` | PENDING → ACTIVE；通知发布者；记审计 |
-| `POST /admin/demands/{id}/reject` | `{reason}` → PENDING 记录驳回原因，需求回到 DRAFT 语义（status 置 REJECTED 不存在，改为 CLOSED + reviewReason；发布者修改后可重新提交）；记审计 |
+| `POST /admin/demands/{id}/reject` | `{reason}` → PENDING → DRAFT，`reviewReason` 落库，通知发布者（含原因）；记审计 |
 | `POST /admin/demands/{id}/close` | 管理员关闭（违规/过期未清）；记审计 |
 
-> 驳回处理：`reviewReason` 落库、状态置 CLOSED；发布者 PATCH 后重新提交进 PENDING。避免引入额外状态值。
+> 驳回处理：需求退回 DRAFT 并记录 `reviewReason`（学生端“我的需求”可见原因），发布者 PATCH 修改后调用 submit 重新进 PENDING。
 
 ## 3. 核心逻辑
 

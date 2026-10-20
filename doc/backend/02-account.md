@@ -75,7 +75,7 @@ create unique index uk_campus_verification_approved
 - `school` 字段在注册/提交认证时从配置 `educycle.school-name` 写入；单校系统下值相同，保留字段以便扩展。
 - `campus_verification` 每用户一条记录；驳回后重新提交更新原记录并回到 PENDING，不会自动成为已认证。
 - 初始管理员账号：启动初始化器（幂等）读取环境变量 `EDUCYCLE_ADMIN_INITIAL_PASSWORD`，不存在则创建用户 `admin`（role ADMIN）；环境变量未设置时跳过并记录告警。
-- 枚举语义：auth_status `UNVERIFIED`（未提交）/ `PENDING`（待审）/ `VERIFIED`（已认证）/ `REJECTED`（驳回）；account_status `ACTIVE` / `SUSPENDED`（L4 处罚使用）/ `DISABLED`（人工彻底停用）；role 见 [00 §5.2](00-overview.md)。
+- 枚举语义：auth_status `UNVERIFIED`（未提交）/ `PENDING`（待审）/ `VERIFIED`（已认证）/ `REJECTED`（驳回）；account_status `ACTIVE` / `SUSPENDED`（L4 处罚使用）/ `DISABLED`（人工彻底停用），各状态允许的业务能力统一由 [06 §3.1](06-governance.md) 能力判断定义；role 见 [00 §5.2](00-overview.md)。
 - `is_demo`：演示账号标记，由演示数据脚本（H 阶段）创建时置 true；运营统计默认排除演示账号（09），台账导出带演示标记（07），演示数据不计入真实经营统计。
 
 ## 2. 接口

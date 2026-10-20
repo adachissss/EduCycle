@@ -127,26 +127,40 @@ create table appeal (
 | L4 | 伪造身份、涉诈、泄露隐私、损毁不处理 | ACCOUNT_SUSPENDED（+ 其他） | 至人工撤销 |
 
 - 生效效果（同事务）：
-  - PUBLISH_BAN：该用户新发布被拒（catalog 校验）。
-  - ITEM_TAKEDOWN：该用户所有 `availability = AVAILABLE` 的商品置 OFF_SHELF。
-  - NEW_ORDER_BAN：该用户创建订单被拒（trade 校验）。
-  - ACCOUNT_SUSPENDED：`app_user.account_status → SUSPENDED`；用户仍可登录、查看通知、履行已有订单（归还、交接、款项）、提交申诉；解禁后恢复 ACTIVE（非 DISABLED 时）。
-- 撤销（lift）：ACTIVE → LIFTED；撤销 ACCOUNT_SUSPENDED 时恢复账号状态。
+  - ITEM_TAKEDOWN：该用户所有 `availability = AVAILABLE` 的商品置 OFF_SHELF（可追溯：审计 + 案件关联）。
+  - PUBLISH_BAN / NEW_ORDER_BAN：不改动业务实体，限制由 §3.1 能力判断推导。
+  - ACCOUNT_SUSPENDED：`app_user.account_status → SUSPENDED`（推导与恢复规则见 §3.1）。
+- 撤销（lift）：ACTIVE → LIFTED；同事务重算账号状态（§3.1）。
 - 申诉复核效果：UPHELDED 维持；REDUCED 按 `reduced {level?, sanctionTypes?, durationDays?}` 更新处罚；REVERSED 处罚置 LIFTED（含账号状态恢复）。
 - 申诉提交截止提醒任务见 [01 §4](01-infrastructure.md)。
 
 ## 3. 核心逻辑
 
-- 能力校验供其他模块调用（governance 提供查询服务，不做跨模块写）：
-  - `hasActiveSanction(userId, PUBLISH_BAN)` → catalog 发布前
-  - `hasActiveSanction(userId, NEW_ORDER_BAN)` → trade 创建订单前
-  - `accountStatus`（SUSPENDED/DISABLED）→ 每次请求与交易动作
-- 处罚过期任务（01）将 ACTIVE 且过期的 sanction 置 EXPIRED；能力随限制类型自然恢复，无额外动作。
+### 3.1 统一能力判断（所有模块唯一入口）
+
+governance 提供 `UserCapabilityService`；catalog / trade / demand / messaging / reporting 一律经该服务判断，不直接查 sanction 表。能力按“账号状态 + 全部生效处罚（status = ACTIVE 且未过期）”取交集——多条处罚叠加时按最严生效，各自到期各自恢复：
+
+| 能力 | 条件 |
+|---|---|
+| 登录、查看资料/通知/订单 | `account_status ≠ DISABLED` |
+| 查看会话与消息（含订单会话） | `account_status ≠ DISABLED` |
+| 发送消息 | 非 SUSPENDED 可发；SUSPENDED 用户仅可在**已有订单会话**内发送（履约沟通），不能发起新的商品咨询 |
+| 发布/上架商品、发布求租 | `VERIFIED` ∧ 非 SUSPENDED ∧ 无生效 PUBLISH_BAN |
+| 创建订单 | `VERIFIED` ∧ 非 SUSPENDED ∧ 无生效 NEW_ORDER_BAN |
+| 提交评价 | `VERIFIED` ∧ 非 SUSPENDED |
+| 履行已有订单（接单/取消/变更/交接/款项/归还/提纠纷） | `account_status ≠ DISABLED`（SUSPENDED 不阻断履约） |
+| 发起申诉与案件 | `account_status ≠ DISABLED` |
+
+- SUSPENDED 语义：禁止一切“新业务”入口，保留履约与申诉——有进行中的租赁仍能完成归还与纠纷处理。
+- DISABLED 语义：只读账号，所有写操作拒绝（`FORBIDDEN`），必要履约由管理员代操作（异常关闭等后台接口）。
+- 账号状态推导：存在生效 ACCOUNT_SUSPENDED → `SUSPENDED`；最后一条过期/撤销/复核撤销时恢复 `ACTIVE`（已被人工 DISABLED 的不恢复）。其他限制类型不改变账号状态。
+- 每次处罚过期（[01](01-infrastructure.md) 定时任务）、撤销、申诉复核都在同事务内重算一次账号状态。
 - 信用分不在本期实现；若运营启用，须同时提供初始分、扣分范围与恢复规则（见主方案 §6.6）。
 
 ## 4. 验收点
 
 - 处罚后仍有进行中的租赁：受限用户仍能归还、提交证据、申诉（限制类型只按能力生效，不一刀切）。
+- 处罚叠加：PUBLISH_BAN（未到期）+ ACCOUNT_SUSPENDED 的用户，撤销暂停后发布仍被 PUBLISH_BAN 阻止；两者都到期后全部恢复，无需额外操作。
 - 超窗申诉被拒（`APPEAL_WINDOW_CLOSED`）；每笔处罚仅一次申诉。
 - 纠纷开启不自动完成订单、不释放占用；纠纷解决后自动完成判定恢复（由 05 在下一笔确认动作时重算）。
 - 处罚生效立即限制对应能力；到期/撤销后自动恢复；ITEM_TAKEDOWN 批量下架可追溯（审计 + 案件关联）。

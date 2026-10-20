@@ -55,6 +55,7 @@ create table notification (
     id         bigint generated always as identity primary key,
     user_id    bigint not null references app_user(id),
     event_type varchar(32) not null,
+    event_key  varchar(64) not null,
     ref_type   varchar(16),
     ref_id     bigint,
     title      varchar(128) not null,
@@ -63,7 +64,7 @@ create table notification (
     created_at timestamptz not null default now(),
     constraint ck_notification_ref check (ref_type is null or ref_type in ('ORDER','ITEM','FUND','CASE','SANCTION','VERIFICATION','DEMAND'))
 );
-create unique index uk_notification on notification (user_id, event_type, ref_type, ref_id);
+create unique index uk_notification on notification (user_id, event_key);
 create index idx_notification_user on notification (user_id, created_at desc);
 ```
 
@@ -73,7 +74,8 @@ create index idx_notification_user on notification (user_id, created_at desc);
 - `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
 - 未读数 = 会话内 `id > last_read_message_id` 的消息条数。
-- 通知按“用户 + 事件 + 对象”唯一，重复扫描不重复通知；事件类型由各业务模块写入。
+- 通知按“用户 + 事件实例”（`event_key`）唯一：同一事件实例的重复扫描不重复通知；同一事件类型在不同发生时刻（同一商品再次审核通过、同一订单多次变更、款项异议后再次确认）可多次通知。
+- `event_key` 由写入方生成为“事件类型 + 动作实例标识”：订单相关事件取该动作写入的 `order_event` 行 ID（每次动作一行，天然唯一）；审核类事件（商品/求租/认证）取“对象 ID + 审核时间戳”。
 
 ## 2. 接口
 
@@ -89,10 +91,10 @@ create index idx_notification_user on notification (user_id, created_at desc);
 - 响应：会话对象（同列表元素，`unreadCount: 0`）
 - 规则：需认证通过；ITEM 会话中商品须为 APPROVED 且非 SOLD（否则 404/ITEM_NOT_AVAILABLE）；ORDER 会话须为订单参与者；幂等（已存在则返回原会话）。
 
-#### GET /api/v1/conversations/{id}/messages — 消息历史
-- 查询参数：`beforeId`（游标，缺省=最新）、`limit`（≤ 50，默认 20）
-- 响应：`{messages:[{id, senderId, type: TEXT|IMAGE, text|null, fileId|null, hidden, createdAt}], hasMore}`
-- 权限：参与者；游标分页按消息 ID 倒序。
+#### GET /api/v1/conversations/{id}/messages — 消息查询
+- 查询参数：`beforeId`（取该 ID 更早的消息，按 ID 倒序翻页历史）、`afterId`（取该 ID 更新的消息，按 ID 正序拉新）、`limit`（≤ 50，默认 20）；两者互斥，均不传 = 最新 limit 条。
+- 响应：`{messages:[{id, senderId, type: TEXT|IMAGE, text|null, fileId|null, hidden, createdAt}], hasMoreOlder}`（`hasMoreOlder` 表示还有更早消息）。
+- 权限：参与者。
 
 #### POST /api/v1/conversations/{id}/messages — 发送消息
 - 请求：`{text? | fileId?, clientMsgId}`（text 与 fileId 二选一；fileId 须为本人上传的 chat_image）
@@ -123,14 +125,14 @@ create index idx_notification_user on notification (user_id, created_at desc);
 
 ## 3. 核心逻辑
 
-- 补读机制：前端聊天页可见时每 3–5 秒以 `beforeId = 本地最后消息 ID` 拉取新消息；非聊天页低频拉取通知；页面隐藏时暂停。后端只做短轮询支撑，不做长连接与推送承诺。
+- 补读机制：前端聊天页可见时每 3–5 秒以 `afterId = 本地最后消息 ID` 拉取新消息（正序，与本地已有消息按 ID 去重）；翻页历史用 `beforeId = 当前页最早消息 ID` 取更早消息；非聊天页低频拉取通知；页面隐藏时暂停。后端只做短轮询支撑，不做长连接与推送承诺。
 - 通知事件类型（供各模块写入，格式 `对象_动作`）：
   - 订单：ORDER_CREATED、ORDER_ACCEPTED、ORDER_REJECTED、ORDER_WITHDRAWN、ORDER_CANCELLED、ORDER_COMPLETED
   - 交接与款项：HANDOVER_SUBMITTED、HANDOVER_CONFIRMED、FUND_DECLARED、FUND_CONFIRMED、FUND_DISPUTED
   - 变更：CHANGE_PROPOSED、CHANGE_ACCEPTED、CHANGE_REJECTED
   - 治理：DISPUTE_OPENED、DISPUTE_RESOLVED、SANCTION_ISSUED、APPEAL_REVIEWED
   - 其他：VERIFICATION_APPROVED、VERIFICATION_REJECTED、ITEM_APPROVED、ITEM_REJECTED、DEMAND_APPROVED、DEMAND_EXPIRED、APPEAL_DEADLINE_REMINDER
-- 通知 `ref_type`/`ref_id` 指向事件对象（如 FUND_CONFIRMED 的 ref 为款项 ID），保证唯一约束的语义粒度正确。
+- 通知 `ref_type`/`ref_id` 指向事件对象供前端跳转（如 FUND_CONFIRMED 的 ref 为款项 ID）；去重由 `event_key` 承担（见 §1 说明）。
 - 订单创建、认证审核、商品审核等业务事件在对应模块的事务内写入通知。
 
 ## 4. 验收点

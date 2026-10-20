@@ -59,6 +59,7 @@ create index idx_ledger_time on service_ledger (created_at desc);
 - 响应：`text/csv` 附件流，`Content-Disposition: attachment; filename="educycle-<type>-<from>-<to>.csv"`。
 - 规则：
   - 导出范围与后台权限一致，遵循页面筛选条件；默认脱敏（学号前 4 后 2、姓名中间 `*`）。
+  - 涉及演示账号（`is_demo = true`）的行带“演示标记”列，导出时可识别、不参与运营统计合计（09）。
   - 单次导出上限 10000 行；超范围返回 `VALIDATION_ERROR`。
   - 单元格以 `=、+、-、@` 开头的用户文本前置 `'` 转义，防止表格软件公式注入；CRLF 换行；UTF-8 带 BOM。
   - 导出动作记审计（操作者、类型、范围、行数）。

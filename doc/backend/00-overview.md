@@ -91,7 +91,7 @@ EduCycle/
 
 - 接口使用请求/响应 DTO，JPA 实体不直接序列化。
 - 事务在 service 层：写方法 `@Transactional`，只读方法 `@Transactional(readOnly=true)`；controller、repository 不开事务。
-- 锁顺序统一：先商品行、后订单行，避免互相等待。
+- 锁顺序统一：先订单行、后商品行，避免互相等待（详见 [05 §4.1](05-trade.md)）。
 - 金额以分（bigint 整数）存储与传输，前端换算为元展示。
 - 时间：库内 `timestamptz` 存 UTC；JSON 为 ISO-8601 UTC；计费日期为 `date`，按 `Asia/Shanghai` 计算。
 - ID 为 `bigint`，JSON 中统一序列化为字符串（字段标注 `@JsonSerialize(using = ToStringSerializer.class)`），避免 JS 精度丢失。
@@ -108,7 +108,7 @@ EduCycle/
 { "code": "ITEM_OCCUPIED", "message": "该物品已被预约或租出，请选择其他时间或商品", "traceId": "9f2c1a" }
 ```
 
-- 分页：`page` 从 0 起，`size` 默认 20、最大 100；聊天使用消息 ID 游标（`beforeId` + `limit`）。
+- 分页：`page` 从 0 起，`size` 默认 20、最大 100；聊天使用双向消息 ID 游标（`beforeId` 查更早、`afterId` 查更新，见 [04 §2.1](04-messaging.md)）。
 - 幂等：`POST /orders` 携带 `idempotencyKey`，发消息携带 `clientMsgId`；同一 key 对应不同内容返回 `DUPLICATE_CLIENT_KEY`。
 - 时间格式：`2026-10-20T01:02:03Z`（带时区时间）、`2026-10-20`（日期）。
 - 订单/商品详情包含 `allowedActions`（当前可执行动作名数组）；前端据此显示操作，提交时后端仍重新鉴权与校验。
