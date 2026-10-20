@@ -1,0 +1,218 @@
+package com.educycle.infrastructure.file;
+
+import com.educycle.infrastructure.audit.AuditActions;
+import com.educycle.infrastructure.audit.AuditService;
+import com.educycle.infrastructure.common.AvatarAccessPort;
+import com.educycle.infrastructure.config.EduCycleProperties;
+import com.educycle.infrastructure.error.BizException;
+import com.educycle.infrastructure.error.ErrorCode;
+import com.educycle.infrastructure.file.dto.FileUploadResponse;
+import com.educycle.infrastructure.web.CurrentUser;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** 文件服务（01 §2.1）：上传（魔数校验）、鉴权读取、业务绑定、清理。 */
+@Service
+public class FileService {
+
+    private static final Logger log = LoggerFactory.getLogger(FileService.class);
+    private static final int HEAD_BYTES = 12;
+    private static final Duration UNBOUND_RETENTION = Duration.ofDays(7);
+
+    private final EduCycleProperties props;
+    private final FileObjectRepository fileRepository;
+    private final FileAttachmentRepository attachmentRepository;
+    private final AuditService auditService;
+    private final AvatarAccessPort avatarAccessPort;
+    private final Map<String, FileAccessRule> accessRules;
+
+    public FileService(EduCycleProperties props, FileObjectRepository fileRepository,
+                       FileAttachmentRepository attachmentRepository, AuditService auditService,
+                       AvatarAccessPort avatarAccessPort, List<FileAccessRule> rules) {
+        this.props = props;
+        this.fileRepository = fileRepository;
+        this.attachmentRepository = attachmentRepository;
+        this.auditService = auditService;
+        this.avatarAccessPort = avatarAccessPort;
+        this.accessRules = new HashMap<>();
+        for (FileAccessRule rule : rules) {
+            accessRules.put(rule.businessType(), rule);
+        }
+    }
+
+    /** 鉴权读取的结果：文件流 + 真实 MIME + 大小。 */
+    public record OpenFile(Resource resource, String mimeType, long sizeBytes) {
+    }
+
+    /** 上传文件（登录）：魔数校验真实类型，存储路径服务端生成。 */
+    @Transactional
+    public FileUploadResponse upload(MultipartFile file, String purposeValue, CurrentUser user) {
+        FilePurpose purpose = FilePurpose.from(purposeValue);
+        if (purpose == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不支持的上传用途");
+        }
+        if (file == null || file.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件不能为空");
+        }
+        long maxBytes = maxBytesOf(purpose);
+        if (file.getSize() > maxBytes) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件大小超出上限");
+        }
+        MagicNumberDetector.Detected detected = MagicNumberDetector.detect(readHead(file));
+        if (detected == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件类型不支持");
+        }
+        if (!purpose.allowedMimeTypes().contains(detected.mimeType())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "该用途不支持此文件类型");
+        }
+        String originalName = file.getOriginalFilename();
+        if (!MagicNumberDetector.extensionMatches(originalName, detected)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件扩展名与真实类型不符");
+        }
+
+        YearMonth month = YearMonth.now(ZoneId.of("Asia/Shanghai"));
+        String storageKey = month + "/" + user.id() + "/" + UUID.randomUUID() + "." + detected.extension();
+        Path target = props.getFile().getDir().resolve(storageKey).normalize();
+        Path root = props.getFile().getDir().normalize();
+        if (!target.startsWith(root)) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "存储路径异常");
+        }
+        try {
+            Files.createDirectories(target.getParent());
+            file.transferTo(target);
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "文件保存失败，请重试");
+        }
+
+        FileObject obj = new FileObject();
+        obj.setUploaderId(user.id());
+        obj.setStorageKey(storageKey);
+        obj.setMimeType(detected.mimeType());
+        obj.setSizeBytes(file.getSize());
+        obj.setVisibility("PRIVATE");
+        obj.setRetentionUntil(Instant.now().plus(UNBOUND_RETENTION));
+        return new FileUploadResponse(fileRepository.save(obj).getId(), detected.mimeType(), file.getSize());
+    }
+
+    /** 鉴权读取文件（01 §2.1）；不可见一律 404，不暴露存在性。 */
+    @Transactional(readOnly = true)
+    public OpenFile open(Long fileId, CurrentUser user) {
+        FileObject obj = fileRepository.findById(fileId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
+        if (!canRead(obj, user)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文件不存在");
+        }
+        FilePurpose purpose = purposeOf(obj);
+        if (purpose != null && purpose.sensitive()) {
+            Map<String, Object> details = new HashMap<>();
+            details.put("fileId", String.valueOf(obj.getId()));
+            details.put("purpose", purpose.name());
+            auditService.record(user.id(), AuditActions.FILE_SENSITIVE_VIEW, "file", obj.getId(), null, details);
+        }
+        Path path = props.getFile().getDir().resolve(obj.getStorageKey()).normalize();
+        if (!Files.exists(path)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文件不存在");
+        }
+        try {
+            InputStream in = Files.newInputStream(path);
+            return new OpenFile(new InputStreamResource(in), obj.getMimeType(), obj.getSizeBytes());
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
+        }
+    }
+
+    /** 业务绑定：业务模块在创建业务对象时同事务调用（01 §1 说明）。 */
+    @Transactional
+    public void bind(Long fileId, String businessType, Long businessId, int sort) {
+        FileObject obj = fileRepository.findById(fileId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
+        FileAttachment attachment = new FileAttachment();
+        attachment.setFile(obj);
+        attachment.setBusinessType(businessType);
+        attachment.setBusinessId(businessId);
+        attachment.setSort(sort);
+        attachmentRepository.save(attachment);
+        // 绑定后进入业务保留策略：清理任务只处理无绑定的到期文件
+        obj.setRetentionUntil(null);
+    }
+
+    /** 解绑后若无其他绑定，重新进入清理窗口（如更换头像）。 */
+    @Transactional
+    public void releaseIfUnreferenced(Long fileId) {
+        if (attachmentRepository.countByFileId(fileId) == 0) {
+            fileRepository.findById(fileId)
+                    .ifPresent(obj -> obj.setRetentionUntil(Instant.now()));
+        }
+    }
+
+    private boolean canRead(FileObject obj, CurrentUser user) {
+        if (obj.getUploaderId() != null && obj.getUploaderId().equals(user.id())) {
+            return true;
+        }
+        // 头像：上传者当前使用的头像对所有登录用户可见
+        Long uploaderId = obj.getUploaderId();
+        if (uploaderId != null) {
+            Long avatarFileId = avatarAccessPort.currentAvatarFileId(uploaderId);
+            if (avatarFileId != null && avatarFileId.equals(obj.getId())) {
+                return true;
+            }
+        }
+        // 后台账号：认证审核/案件处理/订单查询等职责
+        if (user.isBackend()) {
+            return true;
+        }
+        // 绑定业务的参与者
+        for (FileAttachment attachment : attachmentRepository.findByFileId(obj.getId())) {
+            FileAccessRule rule = accessRules.get(attachment.getBusinessType());
+            if (rule != null && rule.canRead(obj.getId(), user.id())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 文件的业务用途（取绑定类型，需与 FilePurpose 对应）；无绑定时 null。 */
+    private FilePurpose purposeOf(FileObject obj) {
+        for (FileAttachment attachment : attachmentRepository.findByFileId(obj.getId())) {
+            FilePurpose purpose = FilePurpose.from(attachment.getBusinessType());
+            if (purpose != null) {
+                return purpose;
+            }
+        }
+        return null;
+    }
+
+    private long maxBytesOf(FilePurpose purpose) {
+        return switch (purpose) {
+            case AVATAR -> 2L * 1024 * 1024;
+            case HANDOVER_VIDEO, EVIDENCE -> props.getFile().getVideoMaxBytes();
+            default -> props.getFile().getItemImageMaxBytes();
+        };
+    }
+
+    private byte[] readHead(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            return in.readNBytes(HEAD_BYTES);
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件读取失败");
+        }
+    }
+}

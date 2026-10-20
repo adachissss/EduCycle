@@ -1,0 +1,48 @@
+package com.educycle.infrastructure.ratelimit;
+
+import com.educycle.infrastructure.config.EduCycleProperties;
+
+/** 限流场景（00-overview §5.3）。 */
+public enum RateLimitScenario {
+    LOGIN("ip", "5 次/分钟"),
+    REGISTER("ip", "3 次/小时"),
+    VERIFICATION_SUBMIT("user", "3 次/天"),
+    MESSAGE_SEND("user", "30 条/分钟"),
+    ORDER_CREATE("user", "10 次/小时"),
+    AI_TASK("user+flow", "20 次/天/流程");
+
+    private final String keyDim;
+    private final String desc;
+
+    RateLimitScenario(String keyDim, String desc) {
+        this.keyDim = keyDim;
+        this.desc = desc;
+    }
+
+    public String keyDim() {
+        return keyDim;
+    }
+
+    public String desc() {
+        return desc;
+    }
+
+    int capacity(EduCycleProperties props) {
+        return switch (this) {
+            case LOGIN -> props.getRateLimit().getLoginPerMinute();
+            case REGISTER -> props.getRateLimit().getRegisterPerHour();
+            case VERIFICATION_SUBMIT -> props.getRateLimit().getVerificationPerDay();
+            case MESSAGE_SEND -> props.getRateLimit().getMessagePerMinute();
+            case ORDER_CREATE -> props.getRateLimit().getOrderPerHour();
+            case AI_TASK -> props.getRateLimit().getAiPerDay();
+        };
+    }
+
+    long windowMillis() {
+        return switch (this) {
+            case LOGIN, MESSAGE_SEND -> 60_000L;
+            case REGISTER, ORDER_CREATE -> 3_600_000L;
+            case VERIFICATION_SUBMIT, AI_TASK -> 86_400_000L;
+        };
+    }
+}
