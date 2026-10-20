@@ -203,10 +203,11 @@ EduCycle/
 |---|---|---|
 | V1__init.sql | 01、02 | file_object、file_attachment、audit_log、meeting_place、notice（示例种子）、app_user、refresh_token、account_recovery、campus_verification |
 | V2__item_messaging.sql | 03、04 | category（+ 首批三品类种子）、item、conversation、chat_message、conversation_read、notification |
-| V3__trade.sql | 05 | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
-| V4__governance_ledger.sql | 06、07 | case_record、sanction、appeal、service_ledger |
-| V5__demand_review.sql | 08、09 | rental_demand、review |
-| V6__ai.sql | 10 | ai_task |
+| V3__file_purpose_notice_unique.sql | 01 | file_object.purpose（可空列 + 回填 + not null + 取值约束）、notice 部分唯一索引 uk_notice_current |
+| V4__trade.sql | 05 | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
+| V5__governance_ledger.sql | 06、07 | case_record、sanction、appeal、service_ledger |
+| V6__demand_review.sql | 08、09 | rental_demand、review |
+| V7__ai.sql | 10 | ai_task |
 
 迁移脚本只增不改：已发布脚本不修改，结构变化在新 Vn 文件中完成。
 

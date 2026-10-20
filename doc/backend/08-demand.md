@@ -4,7 +4,7 @@
 
 边界：根据 catalog 的真实可用商品推荐；不直接创建虚拟库存；候选不锁定物品，用户下单时由 05 重新校验并占用。
 
-## 1. 数据表（V5__demand_review.sql）
+## 1. 数据表（V6__demand_review.sql）
 
 ```sql
 create table rental_demand (
