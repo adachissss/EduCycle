@@ -190,6 +190,14 @@ public class FileService {
     }
 
     private boolean canRead(FileObject obj, CurrentUser user) {
+        List<FileAttachment> attachments = attachmentRepository.findByFileId(obj.getId());
+        // 聊天图片：隐藏后连发送者也不可见，须由规则独占判定（04 §2），先于上传者捷径
+        for (FileAttachment attachment : attachments) {
+            if ("chat_image".equals(attachment.getBusinessType())) {
+                FileAccessRule rule = accessRules.get(attachment.getBusinessType());
+                return rule != null && rule.canRead(obj.getId(), user.id());
+            }
+        }
         if (obj.getUploaderId() != null && obj.getUploaderId().equals(user.id())) {
             return true;
         }
@@ -206,7 +214,7 @@ public class FileService {
             return true;
         }
         // 绑定业务的参与者
-        for (FileAttachment attachment : attachmentRepository.findByFileId(obj.getId())) {
+        for (FileAttachment attachment : attachments) {
             FileAccessRule rule = accessRules.get(attachment.getBusinessType());
             if (rule != null && rule.canRead(obj.getId(), user.id())) {
                 return true;

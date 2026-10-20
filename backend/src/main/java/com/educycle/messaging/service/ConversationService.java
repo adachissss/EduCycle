@@ -311,9 +311,10 @@ public class ConversationService {
     /** 会话排查列表：kind/participantId 可选过滤。 */
     @Transactional(readOnly = true)
     public PageResponse<ConversationDto.AdminListItem> adminList(String kind, Long participantId, Pageable pageable) {
+        // 归一化后再入 SQL（库内为大写枚举值，04 §2.2）
         if (kind != null && !kind.isBlank()) {
             try {
-                Conversation.Kind.valueOf(kind.trim().toUpperCase(Locale.ROOT));
+                kind = Conversation.Kind.valueOf(kind.trim().toUpperCase(Locale.ROOT)).name();
             } catch (IllegalArgumentException e) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "kind 取值应为 ITEM 或 ORDER");
             }

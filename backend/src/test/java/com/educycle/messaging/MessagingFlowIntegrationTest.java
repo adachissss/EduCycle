@@ -230,6 +230,7 @@ class MessagingFlowIntegrationTest {
         req.put("forSale", true);
         req.put("salePriceCents", 5000L);
         req.put("forRent", false);
+        req.put("attrs", Map.of("title", "测试书名"));
         req.put("submit", true);
         String itemId = String.valueOf(postJson("/api/v1/items", req, ownerToken).get("id"));
         rest.exchange(url("/api/v1/admin/items/" + itemId + "/approve"),
@@ -609,6 +610,37 @@ class MessagingFlowIntegrationTest {
         // 审计可查
         Map<String, Object> audit = getJson("/api/v1/admin/audit-logs?action=MESSAGE_HIDE", admin().accessToken());
         assertTrue(((Number) audit.get("total")).intValue() >= 1);
+
+        // 隐藏图片消息：原图对两名参与者（含发送者）不可读，后台可读
+        String chatImg = uploadPng(a.accessToken(), "chat.png", "chat_image");
+        postJson("/api/v1/conversations/" + convId + "/messages",
+                Map.of("fileId", Long.valueOf(chatImg), "clientMsgId", "hide-img-1"), a.accessToken());
+        Map<String, Object> allMsgs = getJson("/api/v1/admin/conversations/" + convId + "/messages", admin().accessToken());
+        String imgMsgId = null;
+        for (Object o : (List<?>) allMsgs.get("messages")) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            if (chatImg.equals(String.valueOf(m.get("fileId")))) {
+                imgMsgId = String.valueOf(m.get("id"));
+            }
+        }
+        assertNotNull(imgMsgId, "应找到图片消息");
+        assertEquals(204, rest.exchange(url("/api/v1/admin/messages/" + imgMsgId + "/hide"),
+                HttpMethod.POST, new HttpEntity<>(Map.of("reason", "图片被隐藏"),
+                        jsonHeaders(admin().accessToken())), String.class).getStatusCode().value());
+
+        assertEquals(404, rest.exchange(url("/api/v1/files/" + chatImg + "/content"),
+                HttpMethod.GET, new HttpEntity<>(jsonHeaders(a.accessToken())), byte[].class).getStatusCode().value());
+        assertEquals(404, rest.exchange(url("/api/v1/files/" + chatImg + "/content"),
+                HttpMethod.GET, new HttpEntity<>(jsonHeaders(b.accessToken())), byte[].class).getStatusCode().value());
+        assertEquals(200, rest.exchange(url("/api/v1/files/" + chatImg + "/content"),
+                HttpMethod.GET, new HttpEntity<>(jsonHeaders(admin().accessToken())), byte[].class).getStatusCode().value());
+
+        // 恢复显示后参与者可读
+        assertEquals(204, rest.exchange(url("/api/v1/admin/messages/" + imgMsgId + "/show"),
+                HttpMethod.POST, new HttpEntity<>(jsonHeaders(admin().accessToken())),
+                String.class).getStatusCode().value());
+        assertEquals(200, rest.exchange(url("/api/v1/files/" + chatImg + "/content"),
+                HttpMethod.GET, new HttpEntity<>(jsonHeaders(a.accessToken())), byte[].class).getStatusCode().value());
     }
 
     @Test
@@ -654,6 +686,7 @@ class MessagingFlowIntegrationTest {
         req.put("forSale", true);
         req.put("salePriceCents", 5000L);
         req.put("forRent", false);
+        req.put("attrs", Map.of("title", "测试书名"));
         req.put("submit", true);
         return req;
     }

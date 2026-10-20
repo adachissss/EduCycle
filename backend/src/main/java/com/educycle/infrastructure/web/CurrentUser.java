@@ -11,7 +11,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 public record CurrentUser(Long id, String username, Role role, AuthStatus authStatus) {
 
     public boolean isBackend() {
-        return role == Role.ADMIN || role == Role.REVIEWER;
+        return role.isBackend();
     }
 
     /** 取当前用户；未登录抛 UNAUTHENTICATED。 */

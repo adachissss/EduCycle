@@ -34,7 +34,6 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     @Query("select count(m) > 0 from ChatMessage m where m.conversationId = :cid and m.id < :id")
     boolean existsOlderThan(@Param("cid") Long conversationId, @Param("id") Long id);
 
-    /** 图片消息读权限：fileId → conversationId（ChatImageFileRule 用）。 */
-    @Query("select m.conversationId from ChatMessage m where m.fileId = :fileId")
-    Optional<Long> findConversationIdByFileId(@Param("fileId") Long fileId);
+    /** 图片消息读权限：fileId → 消息（ChatImageFileRule 用，需校验 HIDDEN 状态）。 */
+    Optional<ChatMessage> findByFileId(Long fileId);
 }
