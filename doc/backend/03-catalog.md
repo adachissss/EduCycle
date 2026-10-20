@@ -4,7 +4,7 @@
 
 边界：维护“实物描述与审核状态”；实物占用（AVAILABLE/OCCUPIED/RENTING_OUT/SOLD 的流转）由 trade（05）在事务中更新，本模块只读展示、只处理物主/管理员的上下架动作。
 
-## 1. 数据表（V2__item_messaging.sql）
+## 1. 数据表（db/schema.sql）
 
 ```sql
 create table category (

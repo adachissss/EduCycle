@@ -37,7 +37,7 @@
 | 安全 | Spring Security + jjwt | Security 随 Boot；jjwt 0.13.x | JWT access + refresh |
 | 数据访问 | Spring Data JPA | Boot 管理 | 复杂统计用显式 SQL（@Query / native） |
 | 数据库 | PostgreSQL | 18（镜像 `postgres:18`） | JDBC 驱动 42.7.x |
-| 结构迁移 | Flyway | 11.8.x | DDL 随 Git 管理 |
+| 建库脚本 | Spring SQL init | 内置 | db/schema.sql + db/data.sql 随 Git 管理，无版本化迁移 |
 | 模型客户端 | RestClient | Boot 内置 | 对接 OpenAI 兼容 chat 接口 |
 | 定时任务 | Spring @Scheduled | 内置 | 任务清单见 [01](01-infrastructure.md) |
 | 序列化 | Jackson | 内置 | ID 字符串化、时间 ISO |
@@ -78,7 +78,7 @@ EduCycle/
 │       │   └── ai/                    # 五类流程、模型适配、任务
 │       ├── main/resources/
 │       │   ├── application.yml
-│       │   ├── db/migration/          # V1__init.sql ...
+│       │   ├── db/                    # schema.sql 建库脚本 + data.sql 种子数据
 │       │   └── ai/prompts/            # 每流程一个提示词模板
 │       └── test/java/com/educycle/
 ├── frontend/                          # 前端另行设计，不在本系列文档范围
@@ -197,19 +197,20 @@ EduCycle/
 - 索引按查询条件建立（各模块文档给出对应索引），不为每个字段建索引。
 - 业务数据不物理删除；“删除”是状态变更（下架/关闭），保证订单始终能查询成交时的信息。
 
-### 迁移计划
+### 建库脚本
 
-| 版本 | 对应文档 | 内容 |
-|---|---|---|
-| V1__init.sql | 01、02 | file_object、file_attachment、audit_log、meeting_place、notice（示例种子）、app_user、refresh_token、account_recovery、campus_verification |
-| V2__item_messaging.sql | 03、04 | category（+ 首批三品类种子）、item、conversation、chat_message、conversation_read、notification |
-| V3__file_purpose_notice_unique.sql | 01 | file_object.purpose（可空列 + 回填 + not null + 取值约束）、notice 部分唯一索引 uk_notice_current |
-| V4__trade.sql | 05 | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
-| V5__governance_ledger.sql | 06、07 | case_record、sanction、appeal、service_ledger |
-| V6__demand_review.sql | 08、09 | rental_demand、review |
-| V7__ai.sql | 10 | ai_task |
+无版本化迁移：全部表结构集中在 `backend/src/main/resources/db/schema.sql`，种子数据在 `db/data.sql`，应用启动时对空库一次性执行（JPA 仅校验）。
 
-迁移脚本只增不改：已发布脚本不修改，结构变化在新 Vn 文件中完成。
+| 对应文档 | 表 |
+|---|---|
+| 01、02 | file_object、file_attachment、audit_log、meeting_place、notice、app_user、refresh_token、account_recovery、campus_verification |
+| 03、04 | category（含首批三品类种子）、item、conversation、chat_message、conversation_read、notification |
+| 05（规划） | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
+| 06、07（规划） | case_record、sanction、appeal、service_ledger |
+| 08、09（规划） | rental_demand、review |
+| 10（规划） | ai_task |
+
+结构变化直接修改 `schema.sql`/`data.sql` 并重建数据库（测试环境为每次新容器，天然满足）。
 
 ## 7. 配置与部署
 

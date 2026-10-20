@@ -8,9 +8,15 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/educycle}
     username: ${DB_USER:educycle}
     password: ${DB_PASSWORD:educycle}
+  sql:
+    init:
+      # 启动时执行建库脚本（空库一次建全；结构变化改脚本并重建数据库）
+      mode: always
+      schema-locations: classpath:db/schema.sql
+      data-locations: classpath:db/data.sql
   jpa:
     hibernate:
-      # 表结构由 Flyway 迁移脚本管理，启动时仅校验
+      # 表结构由 db/schema.sql 建库脚本创建，启动时仅校验
       ddl-auto: validate
     open-in-view: false
   servlet:

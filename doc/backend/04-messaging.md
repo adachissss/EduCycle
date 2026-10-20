@@ -4,7 +4,7 @@
 
 边界：校验会话成员、持久化消息、提供查询；**不通过发送聊天改变订单状态**（订单动作、金额调整必须走 05 的正式流程）。
 
-## 1. 数据表（V2__item_messaging.sql）
+## 1. 数据表（db/schema.sql）
 
 ```sql
 create table conversation (

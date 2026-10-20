@@ -1,4 +1,136 @@
--- V2__item_messaging.sql · 对应 03 品类与商品 + 04 会话/消息/通知（见 00-overview §6 迁移计划）
+-- schema.sql · 完整建库脚本（无版本化迁移，结构变化直接改本文件并重建数据库）
+
+
+-- ========== 02 账号认证 ==========
+
+create table app_user (
+    id             bigint generated always as identity primary key,
+    username       varchar(32) not null,
+    password_hash  varchar(100) not null,
+    nickname       varchar(32) not null,
+    avatar_file_id bigint,
+    school         varchar(64) not null default 'default',
+    auth_status    varchar(16) not null default 'UNVERIFIED',
+    account_status varchar(16) not null default 'ACTIVE',
+    role           varchar(16) not null default 'STUDENT',
+    is_demo        boolean not null default false,
+    last_login_at  timestamptz,
+    created_at     timestamptz not null default now(),
+    updated_at     timestamptz not null default now(),
+    constraint uk_app_user_username unique (username),
+    constraint ck_app_user_auth_status check (auth_status in ('UNVERIFIED','PENDING','VERIFIED','REJECTED')),
+    constraint ck_app_user_account_status check (account_status in ('ACTIVE','SUSPENDED','DISABLED')),
+    constraint ck_app_user_role check (role in ('STUDENT','REVIEWER','ADMIN'))
+);
+create index idx_app_user_auth on app_user (auth_status);
+
+-- ========== 01 基础设施 ==========
+
+create table file_object (
+    id              bigint generated always as identity primary key,
+    uploader_id     bigint references app_user(id),
+    storage_key     varchar(255) not null,
+    mime_type       varchar(128) not null,
+    size_bytes      bigint not null,
+    purpose         varchar(32) not null,
+    visibility      varchar(12) not null default 'PRIVATE',
+    retention_until timestamptz,
+    created_at      timestamptz not null default now(),
+    constraint uk_file_storage_key unique (storage_key),
+    constraint ck_file_purpose check (purpose in ('ITEM_IMAGE','HANDOVER_PHOTO','HANDOVER_VIDEO','VERIFICATION_PROOF','EVIDENCE','CHAT_IMAGE','AVATAR')),
+    constraint ck_file_visibility check (visibility in ('PRIVATE','AUTHENTICATED','PUBLIC')),
+    constraint ck_file_size check (size_bytes > 0)
+);
+create index idx_file_uploader on file_object (uploader_id);
+create index idx_file_retention on file_object (retention_until);
+
+create table file_attachment (
+    id            bigint generated always as identity primary key,
+    file_id       bigint not null references file_object(id) on delete cascade,
+    business_type varchar(32) not null,
+    business_id   bigint not null,
+    sort          int not null default 0,
+    created_at    timestamptz not null default now(),
+    constraint uk_file_attachment unique (business_type, business_id, file_id)
+);
+create index idx_attachment_business on file_attachment (business_type, business_id, sort);
+
+create table meeting_place (
+    id         bigint generated always as identity primary key,
+    name       varchar(64) not null,
+    area       varchar(128) not null default '',
+    note       varchar(255) not null default '',
+    active     boolean not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint uk_meeting_place_name unique (name)
+);
+
+create table notice (
+    id           bigint generated always as identity primary key,
+    title        varchar(128) not null,
+    content      text not null,
+    is_current   boolean not null default false,
+    published_by bigint references app_user(id),
+    published_at timestamptz not null default now()
+);
+create unique index uk_notice_current on notice (is_current) where is_current = true;
+
+create table audit_log (
+    id          bigint generated always as identity primary key,
+    actor_id    bigint not null references app_user(id),
+    action      varchar(64) not null,
+    target_type varchar(32),
+    target_id   bigint,
+    reason      text,
+    details     jsonb,
+    created_at  timestamptz not null default now()
+);
+create index idx_audit_actor_time on audit_log (actor_id, created_at desc);
+create index idx_audit_action_time on audit_log (action, created_at desc);
+
+-- ========== 02 账号认证（续） ==========
+
+create table refresh_token (
+    id         bigint generated always as identity primary key,
+    user_id    bigint not null references app_user(id) on delete cascade,
+    token_hash varchar(64) not null,
+    expires_at timestamptz not null,
+    revoked_at timestamptz,
+    created_at timestamptz not null default now(),
+    constraint uk_refresh_token_hash unique (token_hash)
+);
+create index idx_refresh_token_user on refresh_token (user_id);
+
+create table account_recovery (
+    id              bigint generated always as identity primary key,
+    user_id         bigint not null references app_user(id) on delete cascade,
+    credential_hash varchar(64) not null,
+    expires_at      timestamptz not null,
+    used_at         timestamptz,
+    created_by      bigint references app_user(id),
+    created_at      timestamptz not null default now(),
+    constraint uk_account_recovery unique (credential_hash)
+);
+
+create table campus_verification (
+    id            bigint generated always as identity primary key,
+    user_id       bigint not null references app_user(id) on delete cascade,
+    school        varchar(64) not null default 'default',
+    full_name     varchar(32) not null,
+    student_no    varchar(32) not null,
+    proof_file_id bigint not null references file_object(id),
+    status        varchar(16) not null default 'PENDING',
+    reason        varchar(255),
+    submitted_at  timestamptz not null default now(),
+    reviewed_by   bigint references app_user(id),
+    reviewed_at   timestamptz,
+    constraint uk_campus_verification_user unique (user_id),
+    constraint ck_campus_verification_status check (status in ('PENDING','APPROVED','REJECTED'))
+);
+create unique index uk_campus_verification_approved
+    on campus_verification (school, student_no) where status = 'APPROVED';
+
 
 -- ========== 03 品类与商品 ==========
 
@@ -17,25 +149,6 @@ create table category (
     constraint uk_category_code unique (code)
 );
 
-insert into category (code, name, sale_enabled, rental_enabled, attribute_schema, handover_template, reference_price, sort) values
- ('TEXTBOOK', '教材教辅', true, true,
-  '[{"key":"title","label":"书名","type":"text","required":true},
-    {"key":"isbn","label":"ISBN","type":"text","required":false},
-    {"key":"edition","label":"版次","type":"text","required":false},
-    {"key":"publisher","label":"出版社","type":"text","required":false}]',
-  '["核对书名与版次一致","检查有无缺页、破损","检查有无笔记或标注","检查随书讲义/资料是否齐全"]',
-  '{"saleRange":[200,15000],"dailyRentRange":[100,500]}', 1),
- ('FORMAL_WEAR', '面试正装', true, true,
-  '[{"key":"size","label":"尺码","type":"select","options":["XS","S","M","L","XL","XXL","3XL"],"required":true},
-    {"key":"color","label":"颜色","type":"text","required":false}]',
-  '["检查污渍、异味","检查纽扣、拉链、里衬","核对尺码与颜色","检查衣架/防尘袋等配件"]',
-  '{"saleRange":[3000,30000],"dailyRentRange":[500,1500]}', 2),
- ('DIGITAL_ACCESSORY', '数码配件', true, true,
-  '[{"key":"brand","label":"品牌","type":"text","required":true},
-    {"key":"model","label":"型号","type":"text","required":false},
-    {"key":"interface","label":"接口","type":"select","options":["USB-C","Lightning","USB-A","其他"],"required":false}]',
-  '["检查外观破损","检查接口完好","检查数据线/包装等配件","通电测试基本功能"]',
-  '{"saleRange":[500,20000],"dailyRentRange":[200,1000]}', 3);
 
 create table item (
     id                bigint generated always as identity primary key,

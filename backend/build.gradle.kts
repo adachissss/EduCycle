@@ -29,14 +29,11 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
-    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 
-    // PostgreSQL 18 + 结构迁移（DDL 随 Git 管理）
+    // PostgreSQL 18（表结构由 db/schema.sql 建库脚本管理，随 Git 版本化）
     implementation("org.postgresql:postgresql:42.7.14")
-    implementation("org.flywaydb:flyway-core:11.8.2")
-    implementation("org.flywaydb:flyway-database-postgresql:11.8.2")
 
     // Argon2 密码哈希（Spring Security 7 依赖 BouncyCastle）
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")

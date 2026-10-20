@@ -4,7 +4,7 @@
 
 边界：不放置商品、订单、消息的业务规则；业务模块通过其 service 协作。`file_object / file_attachment` 是全局唯一的“文件元数据 + 业务绑定”表，被认证（02）、商品（03）、消息（04）、交接（05）、案件（06）共同引用。
 
-## 1. 数据表（V1__init.sql；file_object.purpose 与 uk_notice_current 由 V3__file_purpose_notice_unique.sql 补齐）
+## 1. 数据表（db/schema.sql）
 
 ```sql
 create table file_object (

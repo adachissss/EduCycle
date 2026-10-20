@@ -4,7 +4,7 @@
 
 边界：读取事实数据，优先使用 SQL 聚合，不另建数据仓库。演示账号（`app_user.is_demo = true`）默认不计入统计；需要查看时显式传 `includeDemo = true`。
 
-## 1. 数据表（V6__demand_review.sql）
+## 1. 数据表（db/schema.sql）
 
 ```sql
 create table review (

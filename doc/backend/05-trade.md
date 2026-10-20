@@ -4,7 +4,7 @@
 
 边界：**交易状态的唯一入口**。所有订单阶段变更、占用释放、完成判定都在本模块事务内完成；messaging 只留痕、governance 只登记争议与限制、ledger 只记账，均不自行改订单状态。
 
-## 1. 数据表（V4__trade.sql）
+## 1. 数据表（db/schema.sql）
 
 ```sql
 create table trade_order (

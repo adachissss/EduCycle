@@ -4,7 +4,7 @@
 
 边界：可限制新交易、登记争议；**不替双方确认收款、不裁定赔偿金额**。出现争议不抹掉订单原状态，也不自动清空物品占用；资金与物损争议只记录双方协商结果（款项侧走 05 的 dispute/resolve）。
 
-## 1. 数据表（V5__governance_ledger.sql）
+## 1. 数据表（db/schema.sql）
 
 ```sql
 create table case_record (

@@ -308,7 +308,7 @@ CSV 导出遵循页面筛选条件和后台权限，默认脱敏；单元格以 
 | 登录与权限 | Spring Security + JWT（jjwt） | Bearer access token（2h，无状态）+ refresh token（30d，SHA-256 哈希存库、可轮换吊销）；细节见 [backend/00](backend/00-overview.md) §5 |
 | 数据访问 | Spring Data JPA，复杂统计用明确 SQL 查询 | 常规业务实体易实现；核心锁操作和报表查询需要明确 SQL 行为 |
 | 主数据库 | **PostgreSQL 18.x** | 关系、事务和约束适合订单；JSONB 适合商品属性、订单快照与 AI 结果 |
-| 数据结构管理 | Flyway | 数据结构变更随 Git 管理，可重复建立环境；开发完成后不依赖 ORM 自动改表 |
+| 数据结构管理 | 建库脚本 db/schema.sql + db/data.sql | 启动时对空库一次建全，结构变更随 Git 管理；结构变化改脚本并重建数据库，不依赖 ORM 自动改表 |
 | 文件 | 后端文件访问服务 + 服务器持久化目录 | 图片、短视频与认证资料独立存放；数据库只记录元数据，适合单实例部署 |
 | 站内消息 | REST 写入 + 可见页面短轮询 | 优先确保消息持久化、补读和权限，避免增加长连接连接管理；不承诺后台实时推送 |
 | AI 接入 | Spring HTTP 客户端 + 统一模型适配接口 | 对接一个具备图片理解和结构化输出能力的模型服务，不自研模型 |
@@ -361,7 +361,7 @@ EduCycle/
 ├── backend/                      # 一个 Gradle 工程
 │   └── src/main/
 │       ├── java/.../educycle/
-│       └── resources/db/migration/
+│       └── resources/db/             # schema.sql 建库脚本 + data.sql 种子数据
 └── deploy/                       # Compose、Nginx 和配置示例
 ```
 
