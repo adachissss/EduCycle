@@ -23,7 +23,7 @@
 ## 1. 后端定位
 
 - 纯 REST API 服务，与学生端 H5、管理端 Web 两个前端完全分离；不渲染页面，不引入模板引擎。
-- 一个 Maven 工程、一个应用进程、一个数据库；业务按职责分为 10 个模块（见 §3）。
+- 一个 Gradle 工程、一个应用进程、一个数据库；业务按职责分为 10 个模块（见 §3）。
 - 单实例部署（2 核 4 GB 级主机可起步）；状态全部在 PostgreSQL，内存限流等仅为辅助，丢失不影响正确性。
 
 ## 2. 技术栈（锁定）
@@ -32,7 +32,7 @@
 |---|---|---|---|
 | 运行时 | JDK（Temurin 或同等） | 21 LTS | |
 | 框架 | Spring Boot | 4.1.1（锁定 4.1.x 官方补丁） | starter-web / data-jpa / security / validation / actuator |
-| 构建 | Maven + Maven Wrapper | 3.9.x | mvnw 锁定构建环境 |
+| 构建 | Gradle + Gradle Wrapper | 9.3.x | gradlew 锁定构建环境 |
 | Web | Spring MVC + Bean Validation | Boot 管理 | 常规 REST + 显式输入校验 |
 | 安全 | Spring Security + jjwt | Security 随 Boot；jjwt 0.13.x | JWT access + refresh |
 | 数据访问 | Spring Data JPA | Boot 管理 | 复杂统计用显式 SQL（@Query / native） |
@@ -48,7 +48,7 @@
 
 不引入：Redis、消息队列、Elasticsearch、向量数据库、API 网关、微服务组件。基础搜索用数据库条件查询（ILIKE）；数据量确有需要再评估 pg_trgm 索引。
 
-版本纪律：首个代码提交时锁定 Spring Boot 补丁版本、PostgreSQL 镜像与全部依赖版本（pom.xml、compose 文件），不跟随每日更新。
+版本纪律：首个代码提交时锁定 Spring Boot 补丁版本、PostgreSQL 镜像与全部依赖版本（Gradle 构建文件、compose 文件），不跟随每日更新。
 
 ## 3. 工程结构
 
@@ -60,8 +60,8 @@ EduCycle/
 │   ├── requirements-architecture.md
 │   └── backend/                       # 本目录：00 通用 + 模块文档
 ├── backend/
-│   ├── pom.xml
-│   ├── mvnw, mvnw.cmd, .mvn/
+│   ├── settings.gradle.kts, build.gradle.kts
+│   ├── gradlew, gradlew.bat, gradle/
 │   ├── Dockerfile
 │   └── src/
 │       ├── main/java/com/educycle/
@@ -236,10 +236,10 @@ EduCycle/
 
 ### 7.2 拓扑
 
-- 开发：docker compose 只起 `postgres:18`；后端本地 `./mvnw spring-boot:run`。
+- 开发：docker compose 只起 `postgres:18`；后端本地 `./gradlew bootRun`。
 - 生产：Nginx（托管两个前端静态构建 + `/api/` 反代 + HTTPS 终止）→ 后端（单容器）→ PostgreSQL（数据卷）+ 文件卷。
 - Nginx 路径：`/` 学生端、`/admin/` 管理端、`/api/` 后端；两个 SPA 各自回退入口页，API 的 404 不回退成网页。
-- Dockerfile：多阶段，Maven 构建 → JRE 21 精简镜像，非 root 运行。
+- Dockerfile：多阶段，Gradle 构建 → JRE 21 精简镜像，非 root 运行。
 - 健康检查 `GET /actuator/health` 供容器探针；数据库与附件目录同一批次备份，交付时做一次恢复走查。
 
 ## 8. 实现顺序（文档 ↔ 阶段）

@@ -303,7 +303,7 @@ CSV 导出遵循页面筛选条件和后台权限，默认脱敏；单元格以 
 | 前端配套 | Vue Router + Pinia + Axios | 路由、少量全局状态、统一 API 请求；业务校验仍由后端负责 |
 | 前端构建环境 | Node.js 22 LTS，版本不低于 22.12；pnpm workspace | 两个前端应用共用依赖管理和类型包；锁定实际使用的依赖版本 |
 | 后端语言与框架 | **JDK 21 + Spring Boot 4.1.x** | 使用正式发行补丁；官方系统要求覆盖 JDK 21；单体应用即可承载当前业务 |
-| 后端构建 | Maven 3.9.x + Maven Wrapper | 锁定构建工具，统一管理依赖；维护一个后端工程 |
+| 后端构建 | Gradle 9.3.x + Gradle Wrapper | 锁定构建工具，统一管理依赖；维护一个后端工程 |
 | 后端 Web | Spring MVC + Bean Validation | 普通 REST 接口与清晰的输入校验，无需引入响应式开发体系 |
 | 登录与权限 | Spring Security + JWT（jjwt） | Bearer access token（2h，无状态）+ refresh token（30d，SHA-256 哈希存库、可轮换吊销）；细节见 [backend/00](backend/00-overview.md) §5 |
 | 数据访问 | Spring Data JPA，复杂统计用明确 SQL 查询 | 常规业务实体易实现；核心锁操作和报表查询需要明确 SQL 行为 |
@@ -358,7 +358,7 @@ EduCycle/
 │   │   └── admin/                # 运营管理端
 │   └── packages/
 │       └── shared/               # 请求封装、类型和通用格式化
-├── backend/                      # 一个 Maven 工程
+├── backend/                      # 一个 Gradle 工程
 │   └── src/main/
 │       ├── java/.../educycle/
 │       └── resources/db/migration/
@@ -378,7 +378,7 @@ EduCycle/
 
 ## 14. 后端模块划分
 
-采用按业务模块分包，每个模块内部再区分 `controller / service / repository / domain / dto`。不需要拆成多个 Maven 子工程，也不需要为每个实体建立多层同义对象。
+采用按业务模块分包，每个模块内部再区分 `controller / service / repository / domain / dto`。不需要拆成多个 Gradle 子工程，也不需要为每个实体建立多层同义对象。
 
 接口使用请求和响应 DTO，不直接序列化 JPA 实体；事务放在服务层，避免页面触发不可控的懒加载查询或顺带泄露敏感字段。
 
