@@ -13,6 +13,8 @@ import java.util.Optional;
 
 public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
+    java.util.List<AppUser> findByRoleIn(java.util.List<com.educycle.infrastructure.common.Role> roles);
+
     Optional<AppUser> findByUsername(String username);
 
     boolean existsByUsername(String username);

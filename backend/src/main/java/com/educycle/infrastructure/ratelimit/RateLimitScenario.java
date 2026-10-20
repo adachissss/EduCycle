@@ -9,6 +9,7 @@ public enum RateLimitScenario {
     VERIFICATION_SUBMIT("user", "3 次/天"),
     MESSAGE_SEND("user", "30 条/分钟"),
     ORDER_CREATE("user", "10 次/小时"),
+    CASE_CREATE("user", "5 次/天"),
     AI_TASK("user+flow", "20 次/天/流程");
 
     private final String keyDim;
@@ -34,6 +35,7 @@ public enum RateLimitScenario {
             case VERIFICATION_SUBMIT -> props.getRateLimit().getVerificationPerDay();
             case MESSAGE_SEND -> props.getRateLimit().getMessagePerMinute();
             case ORDER_CREATE -> props.getRateLimit().getOrderPerHour();
+            case CASE_CREATE -> props.getRateLimit().getCasePerDay();
             case AI_TASK -> props.getRateLimit().getAiPerDay();
         };
     }
@@ -42,7 +44,7 @@ public enum RateLimitScenario {
         return switch (this) {
             case LOGIN, MESSAGE_SEND -> 60_000L;
             case REGISTER, ORDER_CREATE -> 3_600_000L;
-            case VERIFICATION_SUBMIT, AI_TASK -> 86_400_000L;
+            case VERIFICATION_SUBMIT, AI_TASK, CASE_CREATE -> 86_400_000L;
         };
     }
 }

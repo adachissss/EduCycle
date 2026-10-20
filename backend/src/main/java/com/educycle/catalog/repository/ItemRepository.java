@@ -99,6 +99,9 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
                          @Param("availability") Availability availability,
                          Pageable pageable);
 
+    /** 处罚下架（06 §2.2 ITEM_TAKEDOWN）：用户全部在售商品。 */
+    java.util.List<Item> findByOwnerIdAndAvailability(long ownerId, Availability availability);
+
     /** 学生端列表行（每商品一行；图片由 Java 侧批量富化）。 */
     interface StudentRow {
         Long getId();

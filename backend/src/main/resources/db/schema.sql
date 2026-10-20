@@ -407,3 +407,68 @@ create table fund_confirmation (
     constraint uk_fund_confirm unique (fund_id, user_id),
     constraint ck_fund_confirm_state check (state in ('DECLARED','CONFIRMED'))
 );
+
+-- ---------- 06 治理：举报 / 纠纷 / 处罚 / 申诉 ----------
+
+create table case_record (
+    id             bigint generated always as identity primary key,
+    kind           varchar(16) not null,
+    reporter_id    bigint not null references app_user(id),
+    target_user_id bigint references app_user(id),
+    ref_type       varchar(16) not null,
+    ref_id         bigint not null,
+    order_id       bigint references trade_order(id),
+    reason_type    varchar(32) not null,
+    description    text not null default '',
+    status         varchar(12) not null default 'OPEN',
+    result         text,
+    resolved_by    bigint references app_user(id),
+    resolved_at    timestamptz,
+    created_at     timestamptz not null default now(),
+    constraint ck_case_kind check (kind in ('CONTENT_REPORT','DISPUTE')),
+    constraint ck_case_status check (status in ('OPEN','PROCESSING','RESOLVED','DISMISSED')),
+    constraint ck_case_ref check (ref_type in ('ITEM','MESSAGE','USER','ORDER','DEMAND')),
+    constraint ck_case_order check (kind = 'CONTENT_REPORT' or order_id is not null)
+);
+create index idx_case_status on case_record (status, created_at desc);
+create index idx_case_target on case_record (target_user_id, status);
+create index idx_case_order on case_record (order_id);
+
+create table sanction (
+    id            bigint generated always as identity primary key,
+    user_id       bigint not null references app_user(id),
+    case_id       bigint references case_record(id),
+    level         varchar(4) not null,
+    sanction_type varchar(24) not null,
+    reason        text not null,
+    effective_at  timestamptz not null default now(),
+    expires_at    timestamptz,
+    status        varchar(8) not null default 'ACTIVE',
+    lifted_by     bigint references app_user(id),
+    lifted_at     timestamptz,
+    created_by    bigint not null references app_user(id),
+    created_at    timestamptz not null default now(),
+    constraint ck_sanction_level check (level in ('L1','L2','L3','L4')),
+    constraint ck_sanction_type check (sanction_type in ('PUBLISH_BAN','ITEM_TAKEDOWN','NEW_ORDER_BAN','ACCOUNT_SUSPENDED')),
+    constraint ck_sanction_status check (status in ('ACTIVE','EXPIRED','LIFTED'))
+);
+create index idx_sanction_user on sanction (user_id, status);
+create index idx_sanction_expire on sanction (status, expires_at);
+
+create table appeal (
+    id              bigint generated always as identity primary key,
+    sanction_id     bigint not null references sanction(id),
+    appellant_id    bigint not null references app_user(id),
+    content         text not null,
+    evidence_file_ids jsonb not null default '[]',
+    submitted_at    timestamptz not null default now(),
+    review_due_at   timestamptz not null,
+    status          varchar(8) not null default 'PENDING',
+    result          varchar(12),
+    review_note     text,
+    reviewed_by     bigint references app_user(id),
+    reviewed_at     timestamptz,
+    constraint uk_appeal_sanction unique (sanction_id),
+    constraint ck_appeal_status check (status in ('PENDING','REVIEWED')),
+    constraint ck_appeal_result check (result is null or result in ('UPHELDED','REDUCED','REVERSED'))
+);

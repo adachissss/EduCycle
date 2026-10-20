@@ -28,6 +28,7 @@ import com.educycle.messaging.dto.MessageDto;
 import com.educycle.messaging.repository.ChatMessageRepository;
 import com.educycle.messaging.repository.ConversationReadRepository;
 import com.educycle.messaging.repository.ConversationRepository;
+import com.educycle.governance.service.UserCapabilityService;
 import com.educycle.messaging.security.ChatImageFileRule;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -65,6 +66,7 @@ public class ConversationService {
     private final OrderViewPort orderViewPort;
     private final RateLimiter rateLimiter;
     private final AuditService auditService;
+    private final UserCapabilityService capabilityService;
 
     public ConversationService(ConversationRepository conversationRepository,
                                ChatMessageRepository chatMessageRepository,
@@ -72,7 +74,8 @@ public class ConversationService {
                                ItemRepository itemRepository, AppUserRepository userRepository,
                                FileObjectRepository fileRepository, FileAttachmentRepository attachmentRepository,
                                FileService fileService, OrderViewPort orderViewPort,
-                               RateLimiter rateLimiter, AuditService auditService) {
+                               RateLimiter rateLimiter, AuditService auditService,
+                               UserCapabilityService capabilityService) {
         this.conversationRepository = conversationRepository;
         this.chatMessageRepository = chatMessageRepository;
         this.conversationReadRepository = conversationReadRepository;
@@ -84,6 +87,7 @@ public class ConversationService {
         this.orderViewPort = orderViewPort;
         this.rateLimiter = rateLimiter;
         this.auditService = auditService;
+        this.capabilityService = capabilityService;
     }
 
     // ---------- 学生端（04 §2.1） ----------
@@ -240,6 +244,10 @@ public class ConversationService {
     @Transactional
     public SendResult send(long me, long conversationId, MessageDto.SendRequest req) {
         Conversation conv = getParticipantConversation(me, conversationId);
+        // 发送能力（06 §3.1）：SUSPENDED 仅可在已有订单会话内发送
+        AppUser sender = userRepository.findById(me)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
+        capabilityService.requireCanSend(sender, conv.getKind() == Conversation.Kind.ORDER);
         if (conv.getStatus() != Conversation.Status.ACTIVE) {
             throw new BizException(ErrorCode.CONFLICT, "会话已关闭");
         }

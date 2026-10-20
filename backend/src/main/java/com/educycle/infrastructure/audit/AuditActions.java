@@ -26,6 +26,13 @@ public final class AuditActions {
     public static final String NOTICE_PUBLISH = "NOTICE_PUBLISH";
     /** 订单管理（05 §3.7） */
     public static final String TRADE_ORDER_ABNORMAL_CLOSE = "TRADE_ORDER_ABNORMAL_CLOSE";
+    /** 案件与处罚（06 §2.2） */
+    public static final String CASE_CREATE = "CASE_CREATE";
+    public static final String CASE_PROCESS = "CASE_PROCESS";
+    public static final String SANCTION_ISSUE = "SANCTION_ISSUE";
+    public static final String SANCTION_LIFT = "SANCTION_LIFT";
+    public static final String APPEAL_SUBMIT = "APPEAL_SUBMIT";
+    public static final String APPEAL_REVIEW = "APPEAL_REVIEW";
 
     private AuditActions() {
     }

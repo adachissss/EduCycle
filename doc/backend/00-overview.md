@@ -205,8 +205,9 @@ EduCycle/
 |---|---|
 | 01、02 | file_object、file_attachment、audit_log、meeting_place、notice、app_user、refresh_token、account_recovery、campus_verification |
 | 03、04 | category（含首批三品类种子）、item、conversation、chat_message、conversation_read、notification |
-| 05（规划） | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
-| 06、07（规划） | case_record、sanction、appeal、service_ledger |
+| 05 | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
+| 06 | case_record、sanction、appeal |
+| 07（规划） | service_ledger |
 | 08、09（规划） | rental_demand、review |
 | 10（规划） | ai_task |
 
