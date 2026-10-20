@@ -55,6 +55,7 @@ public final class AdminUserDto {
     }
 
     public record UserDetail(ListUser user, VerificationView verification,
+                             java.util.List<com.educycle.infrastructure.common.ActiveSanction> activeSanctions,
                              Map<String, Object> stats) {
     }
 

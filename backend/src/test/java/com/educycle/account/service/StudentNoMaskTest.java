@@ -23,4 +23,12 @@ class StudentNoMaskTest {
     void nullSafe() {
         assertNull(VerificationService.maskStudentNo(null));
     }
+
+    @Test
+    void edgeLengths() {
+        assertEquals("", VerificationService.maskStudentNo(""));
+        assertEquals("*", VerificationService.maskStudentNo("a"));
+        assertEquals("**", VerificationService.maskStudentNo("ab"));
+        assertEquals("1*5", VerificationService.maskStudentNo("125"));
+    }
 }

@@ -8,7 +8,6 @@ import com.educycle.infrastructure.config.EduCycleProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
-import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,12 +22,15 @@ public class AdminInitializer implements CommandLineRunner {
 
     private final AppUserRepository userRepository;
     private final EduCycleProperties props;
+    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     private final String initialPassword;
 
     public AdminInitializer(AppUserRepository userRepository, EduCycleProperties props,
-                            org.springframework.core.env.Environment environment) {
+                            org.springframework.core.env.Environment environment,
+                            org.springframework.security.crypto.password.PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.props = props;
+        this.passwordEncoder = passwordEncoder;
         this.initialPassword = environment.getProperty("EDUCYCLE_ADMIN_INITIAL_PASSWORD");
     }
 
@@ -43,8 +45,7 @@ public class AdminInitializer implements CommandLineRunner {
         }
         AppUser admin = new AppUser();
         admin.setUsername(USERNAME);
-        admin.setPasswordHash(Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8()
-                .encode(initialPassword));
+        admin.setPasswordHash(passwordEncoder.encode(initialPassword));
         admin.setNickname("平台管理员");
         admin.setSchool(props.getSchoolName());
         admin.setRole(Role.ADMIN);

@@ -153,15 +153,15 @@ create unique index uk_campus_verification_approved
 | `POST /admin/users` | `{username, password, nickname, role: REVIEWER\|ADMIN}` | 创建后台账号；记审计 |
 | `GET /admin/users?keyword&authStatus&role&page` | — | 列表 `{items:[{id, username, nickname, authStatus, accountStatus, role, createdAt, lastLoginAt}]}` |
 | `GET /admin/users/{id}` | — | 详情：用户 + 认证记录 + 生效处罚 + 统计 `{items, orders}` |
-| `PUT /admin/users/{id}/role` | `{role}` | 改角色；记审计 |
-| `POST /admin/users/{id}/status` | `{status: ACTIVE\|SUSPENDED\|DISABLED, reason}` | DISABLED 立即生效（下次请求即拒绝）并吊销其全部 refresh 令牌；reason 必填；记审计 |
+| `PUT /admin/users/{id}/role` | `{role}` | 改角色；仅后台账号（REVIEWER/ADMIN）可改，不能修改自己，最后一个 ADMIN 不可降级；记审计 |
+| `POST /admin/users/{id}/status` | `{status: ACTIVE\|SUSPENDED\|DISABLED, reason}` | DISABLED 立即生效（下次请求即拒绝）并吊销其全部 refresh 令牌；不能修改自己，最后一个 ADMIN 不可停用；reason 必填；记审计 |
 | `POST /admin/users/{id}/recovery` | — | 签发一次性重置凭据，响应 `{credential, expiresAt}`（仅本次可见，库中存哈希）；记审计 |
 
 认证审核（REVIEWER 或 ADMIN）：
 
 | 接口 | 请求 | 说明 |
 |---|---|---|
-| `GET /admin/verifications?status=PENDING&page` | — | 待审列表 `{items:[{id, userId, username, nickname, fullName, studentNo, proofFileId, submittedAt}]}` |
+| `GET /admin/verifications?status&page` | — | 认证列表，`status` 缺省 `PENDING`，可查 `APPROVED`/`REJECTED`；`{items:[{id, userId, username, nickname, fullName, studentNo, proofFileId, submittedAt}]}` |
 | `POST /admin/verifications/{id}/approve` | — | 同事务：认证记录 → APPROVED、app_user.authStatus → VERIFIED、通知用户、记审计；(school, studentNo) 唯一约束冲突 → CONFLICT“该学号已被其他账号认证” |
 | `POST /admin/verifications/{id}/reject` | `{reason}` | reason 必填；同事务置 REJECTED + 通知 + 审计 |
 

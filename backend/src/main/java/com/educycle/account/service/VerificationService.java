@@ -5,6 +5,7 @@ import com.educycle.account.domain.CampusVerification;
 import com.educycle.account.dto.MeResponse;
 import com.educycle.account.dto.VerificationMeResponse;
 import com.educycle.account.dto.VerificationSubmitRequest;
+import com.educycle.account.dto.VerificationSubmitResponse;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.account.repository.CampusVerificationRepository;
 import com.educycle.infrastructure.audit.AuditActions;
@@ -19,8 +20,6 @@ import com.educycle.infrastructure.file.FileObjectRepository;
 import com.educycle.infrastructure.file.FileService;
 import com.educycle.infrastructure.ratelimit.RateLimitScenario;
 import com.educycle.infrastructure.ratelimit.RateLimiter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,8 +29,6 @@ import java.time.Instant;
 /** 校园认证：学生提交 + 后台审核（02 §2.3/§2.4）。 */
 @Service
 public class VerificationService {
-
-    private static final Logger log = LoggerFactory.getLogger(VerificationService.class);
 
     private final AppUserRepository userRepository;
     private final CampusVerificationRepository verificationRepository;
@@ -57,29 +54,32 @@ public class VerificationService {
         this.props = props;
     }
 
-    /** 学生提交认证：每用户一条记录；VERIFIED 再提交 CONFLICT；限流 3 次/天。 */
+    /** 学生提交认证：每用户一条记录；VERIFIED/PENDING 再提交 CONFLICT；限流 3 次/天。 */
     @Transactional
-    public VerificationMeResponse submit(Long userId, VerificationSubmitRequest request) {
+    public VerificationSubmitResponse submit(Long userId, VerificationSubmitRequest request) {
         rateLimiter.check(RateLimitScenario.VERIFICATION_SUBMIT, String.valueOf(userId));
         AppUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
         if (user.getAuthStatus() == AuthStatus.VERIFIED) {
             throw new BizException(ErrorCode.CONFLICT, "已通过认证，无需重复提交");
         }
+        CampusVerification existing = verificationRepository.findByUserId(userId).orElse(null);
+        if (existing != null && existing.getStatus() == CampusVerification.Status.PENDING) {
+            throw new BizException(ErrorCode.CONFLICT, "认证审核中，请勿重复提交");
+        }
         FileObject proof = fileRepository.findById(request.proofFileId())
                 .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "证明材料文件不存在"));
-        if (!proof.getUploaderId().equals(userId)) {
+        if (!java.util.Objects.equals(proof.getUploaderId(), userId)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "证明材料必须是本人上传的文件");
         }
-        if (!fileRepository.existsById(request.proofFileId())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "证明材料文件不存在");
+        if (!com.educycle.infrastructure.file.FilePurpose.VERIFICATION_PROOF.name().equals(proof.getPurpose())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "证明材料必须为 verification_proof 用途上传");
         }
 
-        CampusVerification record = verificationRepository.findByUserId(userId).orElseGet(() -> {
-            CampusVerification v = new CampusVerification();
-            v.setUserId(userId);
-            return v;
-        });
+        CampusVerification record = existing != null ? existing : new CampusVerification();
+        if (record.getId() == null) {
+            record.setUserId(userId);
+        }
         record.setSchool(props.getSchoolName());
         record.setFullName(request.fullName().trim());
         record.setStudentNo(request.studentNo().trim());
@@ -89,9 +89,14 @@ public class VerificationService {
         record.setSubmittedAt(Instant.now());
         record.setReviewedBy(null);
         record.setReviewedAt(null);
-        verificationRepository.save(record);
+        verificationRepository.saveAndFlush(record);
+        // 换证明图时旧图解绑（若无其他绑定进入待清理）；同图重提幂等
+        if (existing != null && existing.getProofFileId() != null
+                && !existing.getProofFileId().equals(record.getProofFileId())) {
+            fileService.unbind(existing.getProofFileId(), "verification_proof", record.getId());
+        }
         fileService.bind(request.proofFileId(), "verification_proof", record.getId(), 0);
-        return toMeResponse(record);
+        return new VerificationSubmitResponse(record.getId(), record.getStatus().name(), record.getSubmittedAt());
     }
 
     /** GET /verifications/me。 */
@@ -121,7 +126,12 @@ public class VerificationService {
         record.setReviewedBy(adminId);
         record.setReviewedAt(Instant.now());
         record.setReason(null);
-        verificationRepository.save(record);
+        try {
+            // 立即 flush：(school, student_no) APPROVED 唯一索引冲突在此显现
+            verificationRepository.saveAndFlush(record);
+        } catch (DataIntegrityViolationException e) {
+            throw new BizException(ErrorCode.CONFLICT, "该学号已被其他账号认证");
+        }
 
         AppUser user = userRepository.findById(record.getUserId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
@@ -130,12 +140,7 @@ public class VerificationService {
 
         notifier.notify(user.getId(), "VERIFICATION_APPROVED", "校园认证已通过",
                 "你的校园身份认证已通过，现在可以发布商品、下单与咨询。");
-        try {
-            auditService.record(adminId, AuditActions.VERIFICATION_APPROVE, "campus_verification", verificationId);
-        } catch (DataIntegrityViolationException e) {
-            // (school, student_no) 唯一约束：该学号已被其他账号认证
-            throw new BizException(ErrorCode.CONFLICT, "该学号已被其他账号认证");
-        }
+        auditService.record(adminId, AuditActions.VERIFICATION_APPROVE, "campus_verification", verificationId);
     }
 
     /** 后台驳回：reason 必填。 */
@@ -175,14 +180,17 @@ public class VerificationService {
                 v.getReason(), v.getSubmittedAt(), v.getReviewedAt(), v.getProofFileId());
     }
 
-    /** 学号脱敏：保留前 4 位与后 2 位，中间以 * 代替（02 §2.3）。 */
+    /** 学号脱敏：保留前 4 位与后 2 位，中间以 * 代替；短号保留首尾、过短全遮掩（02 §2.3）。 */
     public static String maskStudentNo(String studentNo) {
         if (studentNo == null) {
             return null;
         }
         int n = studentNo.length();
+        if (n <= 2) {
+            return "*".repeat(n);
+        }
         if (n <= 6) {
-            return studentNo.charAt(0) + "*".repeat(Math.max(0, n - 2)) + studentNo.charAt(n - 1);
+            return studentNo.charAt(0) + "*".repeat(n - 2) + studentNo.charAt(n - 1);
         }
         return studentNo.substring(0, 4) + "*".repeat(n - 6) + studentNo.substring(n - 2);
     }

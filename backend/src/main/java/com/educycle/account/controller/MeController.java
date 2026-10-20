@@ -27,7 +27,7 @@ public class MeController {
     }
 
     @PatchMapping
-    public void patch(@RequestBody MePatchRequest request) {
+    public void patch(@jakarta.validation.Valid @RequestBody MePatchRequest request) {
         userService.patch(CurrentUser.require().id(), request);
     }
 }

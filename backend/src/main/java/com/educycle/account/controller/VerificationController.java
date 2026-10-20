@@ -2,6 +2,7 @@ package com.educycle.account.controller;
 
 import com.educycle.account.dto.VerificationMeResponse;
 import com.educycle.account.dto.VerificationSubmitRequest;
+import com.educycle.account.dto.VerificationSubmitResponse;
 import com.educycle.account.service.VerificationService;
 import com.educycle.infrastructure.web.CurrentUser;
 import jakarta.validation.Valid;
@@ -27,7 +28,7 @@ public class VerificationController {
     /** 提交认证。 */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public VerificationMeResponse submit(@Valid @RequestBody VerificationSubmitRequest request) {
+    public VerificationSubmitResponse submit(@Valid @RequestBody VerificationSubmitRequest request) {
         return service.submit(CurrentUser.require().id(), request);
     }
 

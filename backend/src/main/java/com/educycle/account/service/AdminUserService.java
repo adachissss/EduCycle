@@ -8,15 +8,16 @@ import com.educycle.account.repository.CampusVerificationRepository;
 import com.educycle.infrastructure.audit.AuditActions;
 import com.educycle.infrastructure.audit.AuditService;
 import com.educycle.infrastructure.common.AccountStatus;
+import com.educycle.infrastructure.common.ActiveSanction;
 import com.educycle.infrastructure.common.AuthStatus;
 import com.educycle.infrastructure.common.Role;
+import com.educycle.infrastructure.common.SanctionQueryPort;
 import com.educycle.infrastructure.config.EduCycleProperties;
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
 import com.educycle.account.repository.RefreshTokenRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,26 +29,28 @@ import java.util.Map;
 @Service
 public class AdminUserService {
 
-    private static final PasswordEncoder ENCODER = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
-
+    private final PasswordEncoder passwordEncoder;
     private final AppUserRepository userRepository;
     private final CampusVerificationRepository verificationRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuthService authService;
     private final AuditService auditService;
     private final EduCycleProperties props;
+    private final SanctionQueryPort sanctionQueryPort;
 
-    public AdminUserService(AppUserRepository userRepository,
+    public AdminUserService(PasswordEncoder passwordEncoder, AppUserRepository userRepository,
                             CampusVerificationRepository verificationRepository,
                             RefreshTokenRepository refreshTokenRepository,
                             AuthService authService, AuditService auditService,
-                            EduCycleProperties props) {
+                            EduCycleProperties props, SanctionQueryPort sanctionQueryPort) {
+        this.passwordEncoder = passwordEncoder;
         this.userRepository = userRepository;
         this.verificationRepository = verificationRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.authService = authService;
         this.auditService = auditService;
         this.props = props;
+        this.sanctionQueryPort = sanctionQueryPort;
     }
 
     /** 创建后台账号（REVIEWER/ADMIN）。 */
@@ -61,7 +64,7 @@ public class AdminUserService {
         }
         AppUser user = new AppUser();
         user.setUsername(request.username());
-        user.setPasswordHash(ENCODER.encode(request.password()));
+        user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setNickname(request.nickname());
         user.setSchool(props.getSchoolName());
         user.setRole(request.role());
@@ -89,16 +92,26 @@ public class AdminUserService {
                 VerificationService.maskStudentNo(v.getStudentNo()), v.getReason(),
                 v.getSubmittedAt(), v.getReviewedAt());
         Map<String, Object> stats = Map.of("items", 0, "orders", 0);
-        return new AdminUserDto.UserDetail(AdminUserDto.ListUser.of(user), verification, stats);
+        return new AdminUserDto.UserDetail(AdminUserDto.ListUser.of(user), verification,
+                sanctionQueryPort.findActive(user.getId()), stats);
     }
 
-    /** 改角色（仅后台角色互改）。 */
+    /** 改角色（仅后台账号，不能操作自己；最后一个 ADMIN 不可降级）。 */
     @Transactional
     public AdminUserDto.ListUser changeRole(Long userId, Role newRole, Long adminId) {
         if (newRole != Role.REVIEWER && newRole != Role.ADMIN) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "后台账号角色只能是 REVIEWER 或 ADMIN");
         }
         AppUser user = get(userId);
+        if (user.getId().equals(adminId)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不能修改自己的角色");
+        }
+        if (user.getRole() == Role.STUDENT) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅后台账号可修改角色");
+        }
+        if (user.getRole() == Role.ADMIN && newRole != Role.ADMIN && userRepository.countByRole(Role.ADMIN) <= 1) {
+            throw new BizException(ErrorCode.CONFLICT, "不能降级最后一个管理员");
+        }
         Role oldRole = user.getRole();
         user.setRole(newRole);
         userRepository.save(user);
@@ -107,10 +120,17 @@ public class AdminUserService {
         return AdminUserDto.ListUser.of(user);
     }
 
-    /** 状态变更：DISABLED 立即吊销全部 refresh 令牌。 */
+    /** 状态变更：DISABLED 立即吊销全部 refresh 令牌（不能操作自己；最后一个 ADMIN 不可停用）。 */
     @Transactional
     public AdminUserDto.ListUser changeStatus(Long userId, AccountStatus status, String reason, Long adminId) {
         AppUser user = get(userId);
+        if (user.getId().equals(adminId)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不能修改自己的状态");
+        }
+        if (user.getRole() == Role.ADMIN && status != AccountStatus.ACTIVE
+                && userRepository.countByRole(Role.ADMIN) <= 1) {
+            throw new BizException(ErrorCode.CONFLICT, "不能停用最后一个管理员");
+        }
         user.setAccountStatus(status);
         userRepository.save(user);
         if (status == AccountStatus.DISABLED) {
@@ -133,5 +153,9 @@ public class AdminUserService {
     private AppUser get(Long userId) {
         return userRepository.findById(userId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
+    }
+
+    private long countAdmins() {
+        return userRepository.countByRole(Role.ADMIN);
     }
 }

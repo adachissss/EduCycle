@@ -60,15 +60,20 @@ public class UserService {
         if (hasAvatar) {
             FileObject file = fileRepository.findById(request.avatarFileId())
                     .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "头像文件不存在"));
-            if (!file.getUploaderId().equals(user.getId())) {
+            if (!java.util.Objects.equals(file.getUploaderId(), user.getId())) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "头像必须是本人上传的文件");
             }
-            Long oldAvatar = user.getAvatarFileId();
-            user.setAvatarFileId(file.getId());
-            if (oldAvatar != null && !oldAvatar.equals(file.getId())) {
-                // 原头像若无其他绑定进入待清理
-                fileService.releaseIfUnreferenced(oldAvatar);
+            if (!com.educycle.infrastructure.file.FilePurpose.AVATAR.name().equals(file.getPurpose())) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "头像文件必须为 avatar 用途上传");
             }
+            Long oldAvatar = user.getAvatarFileId();
+            if (oldAvatar != null && !oldAvatar.equals(file.getId())) {
+                // 换绑头像：旧头像解绑后若无其他绑定进入待清理
+                fileService.unbind(oldAvatar, "avatar", user.getId());
+            }
+            // 头像对全部登录用户可见，绑定后不再受 7 天未绑定清理
+            fileService.bind(file.getId(), "avatar", user.getId(), 0);
+            user.setAvatarFileId(file.getId());
         }
         userRepository.save(user);
     }

@@ -29,12 +29,12 @@ public class AdminVerificationController {
         this.verificationService = verificationService;
     }
 
-    /** 待审列表。 */
+    /** 认证列表：status 缺省 PENDING，可查 APPROVED/REJECTED。 */
     @GetMapping
     public PageResponse<AdminVerificationDto.Item> list(@RequestParam(required = false) String status,
                                                         @Valid PageQuery page) {
-        return PageResponse.of(listService.listPending(page.toPageable()).getContent(),
-                page.getPage(), page.getSize(), listService.listPending(page.toPageable()).getTotalElements());
+        var result = listService.list(status, page.toPageable());
+        return PageResponse.of(result.getContent(), page.getPage(), page.getSize(), result.getTotalElements());
     }
 
     /** 通过：同事务更新记录 + 用户认证状态 + 通知 + 审计。 */

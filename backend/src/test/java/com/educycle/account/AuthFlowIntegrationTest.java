@@ -76,15 +76,18 @@ class AuthFlowIntegrationTest {
     AppUserRepository userRepository;
 
     /** 宽松错误处理：4xx/5xx 不抛异常，由测试断言状态码。 */
-    final RestTemplate rest = new RestTemplate();
+    final RestTemplate rest;
 
     {
-        rest.setErrorHandler(new org.springframework.web.client.DefaultResponseErrorHandler() {
+        // Apache HttpClient 5：JDK HttpURLConnection 不支持 PATCH
+        RestTemplate t = new RestTemplate(new org.springframework.http.client.HttpComponentsClientHttpRequestFactory());
+        t.setErrorHandler(new org.springframework.web.client.DefaultResponseErrorHandler() {
             @Override
             public boolean hasError(org.springframework.http.client.ClientHttpResponse response) {
                 return false;
             }
         });
+        rest = t;
     }
 
     private String url(String path) {
@@ -95,6 +98,24 @@ class AuthFlowIntegrationTest {
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
 
     record TokenPair(String accessToken, String refreshToken) {
+    }
+
+    /** 注册一个学生账号（独立测试用，避免相互依赖）。 */
+    void registerStudent(String username) {
+        rest.postForObject(url("/api/v1/auth/register"),
+                Map.of("username", username, "password", "password123", "nickname", "u_" + username), Map.class);
+    }
+
+    /** 直接建库一个 ADMIN 并登录。 */
+    TokenPair createAdmin(String username) {
+        AppUser admin = new AppUser();
+        admin.setUsername(username);
+        admin.setPasswordHash(Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode("admin12345"));
+        admin.setNickname("管理员");
+        admin.setRole(Role.ADMIN);
+        admin.setAuthStatus(AuthStatus.VERIFIED);
+        userRepository.save(admin);
+        return login(username, "admin12345");
     }
 
     @SuppressWarnings("unchecked")
@@ -240,7 +261,11 @@ class AuthFlowIntegrationTest {
                 Map.of("fullName", "张三", "studentNo", "20230001", "proofFileId", Long.valueOf(proofFileId)),
                 a.accessToken());
         assertEquals("PENDING", submitted.get("status"));
-        assertEquals("2023**01", submitted.get("studentNoMasked"));
+        assertTrue(String.valueOf(submitted.get("id")).matches("\\d+"));
+
+        // 完整状态（含学号脱敏）经 GET /verifications/me 查询
+        Map<String, Object> mine = getJson("/api/v1/verifications/me", a.accessToken());
+        assertEquals("2023**01", mine.get("studentNoMasked"));
 
         TokenPair adminTokens = login("admin_test", "admin12345");
         Map<String, Object> pending = getJson("/api/v1/admin/verifications", adminTokens.accessToken());
@@ -248,9 +273,10 @@ class AuthFlowIntegrationTest {
         assertTrue(items.size() >= 1);
         String verificationId = String.valueOf(((Map<?, ?>) items.get(0)).get("id"));
 
-        rest.exchange(url("/api/v1/admin/verifications/" + verificationId + "/approve"),
-                HttpMethod.POST, new HttpEntity<>(jsonHeaders(adminTokens.accessToken())), String.class)
-                .getStatusCode();
+        org.springframework.http.ResponseEntity<String> approved = rest.exchange(
+                url("/api/v1/admin/verifications/" + verificationId + "/approve"),
+                HttpMethod.POST, new HttpEntity<>(jsonHeaders(adminTokens.accessToken())), String.class);
+        assertEquals(200, approved.getStatusCode().value());
 
         // 学生侧已认证
         Map<String, Object> me = getJson("/api/v1/me", a.accessToken());
@@ -260,5 +286,141 @@ class AuthFlowIntegrationTest {
         Map<String, Object> audit = getJson("/api/v1/admin/audit-logs?action=VERIFICATION_APPROVE",
                 adminTokens.accessToken());
         assertTrue(((List<?>) audit.get("items")).size() >= 1);
+    }
+
+    @Test
+    @Order(6)
+    void paginationParamsBind() {
+        registerStudent("page_user_1");
+        registerStudent("page_user_2");
+        registerStudent("page_user_3");
+        TokenPair admin = createAdmin("admin_page");
+
+        Map<String, Object> first = getJson("/api/v1/admin/users?page=0&size=1", admin.accessToken());
+        List<?> items0 = (List<?>) first.get("items");
+        assertEquals(1, items0.size());
+        assertTrue(((Number) first.get("total")).intValue() >= 3);
+
+        Map<String, Object> second = getJson("/api/v1/admin/users?page=1&size=1", admin.accessToken());
+        List<?> items1 = (List<?>) second.get("items");
+        assertEquals(1, items1.size());
+        assertNotEquals(((Map<?, ?>) items0.get(0)).get("id"), ((Map<?, ?>) items1.get(0)).get("id"));
+    }
+
+    @Test
+    @Order(7)
+    void purposeValidation() {
+        registerStudent("purpose_user");
+        TokenPair s = login("purpose_user", "password123");
+        String proofFile = uploadPng(s.accessToken(), "proof.png", "verification_proof");
+        String avatarFile = uploadPng(s.accessToken(), "avatar.png", "avatar");
+
+        // verification_proof 文件不能当头像
+        org.springframework.http.ResponseEntity<Map> wrongAvatar = rest.exchange(url("/api/v1/me"),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avatarFileId", Long.valueOf(proofFile)), jsonHeaders(s.accessToken())),
+                Map.class);
+        assertEquals(400, wrongAvatar.getStatusCode().value());
+
+        // avatar 文件可用；换绑后旧头像不再占用
+        org.springframework.http.ResponseEntity<Map> okAvatar = rest.exchange(url("/api/v1/me"),
+                HttpMethod.PATCH,
+                new HttpEntity<>(Map.of("avatarFileId", Long.valueOf(avatarFile)), jsonHeaders(s.accessToken())),
+                Map.class);
+        assertEquals(200, okAvatar.getStatusCode().value());
+        assertEquals(avatarFile, String.valueOf(getJson("/api/v1/me", s.accessToken()).get("avatarFileId")));
+
+        // avatar 文件不能当证明材料
+        org.springframework.http.ResponseEntity<Map> wrongProof = rest.exchange(url("/api/v1/verifications"),
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("fullName", "甲", "studentNo", "90000001", "proofFileId", Long.valueOf(avatarFile)),
+                        jsonHeaders(s.accessToken())),
+                Map.class);
+        assertEquals(400, wrongProof.getStatusCode().value());
+    }
+
+    @Test
+    @Order(8)
+    void pendingResubmitConflicts() {
+        registerStudent("pending_user");
+        TokenPair s = login("pending_user", "password123");
+        String proof = uploadPng(s.accessToken(), "proof.png", "verification_proof");
+        Map<String, Object> first = postJson("/api/v1/verifications",
+                Map.of("fullName", "甲", "studentNo", "90000002", "proofFileId", Long.valueOf(proof)),
+                s.accessToken());
+        assertEquals("PENDING", first.get("status"));
+
+        org.springframework.http.ResponseEntity<Map> second = rest.exchange(url("/api/v1/verifications"),
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("fullName", "甲", "studentNo", "90000002", "proofFileId", Long.valueOf(proof)),
+                        jsonHeaders(s.accessToken())),
+                Map.class);
+        assertEquals(409, second.getStatusCode().value());
+    }
+
+    @Test
+    @Order(9)
+    void rejectedResubmitWithSameFile() {
+        registerStudent("resubmit_user");
+        TokenPair s = login("resubmit_user", "password123");
+        String proof = uploadPng(s.accessToken(), "proof.png", "verification_proof");
+        postJson("/api/v1/verifications",
+                Map.of("fullName", "甲", "studentNo", "90000003", "proofFileId", Long.valueOf(proof)),
+                s.accessToken());
+
+        TokenPair admin = createAdmin("admin_resubmit");
+        Map<String, Object> pending = getJson("/api/v1/admin/verifications", admin.accessToken());
+        String verificationId = null;
+        for (Object o : (List<?>) pending.get("items")) {
+            Map<?, ?> item = (Map<?, ?>) o;
+            if ("resubmit_user".equals(item.get("username"))) {
+                verificationId = String.valueOf(item.get("id"));
+            }
+        }
+        assertTrue(verificationId != null, "未找到 resubmit_user 的待审记录");
+        org.springframework.http.ResponseEntity<Map> rejected = rest.exchange(
+                url("/api/v1/admin/verifications/" + verificationId + "/reject"),
+                HttpMethod.POST,
+                new HttpEntity<>(Map.of("reason", "图片不清晰"), jsonHeaders(admin.accessToken())), Map.class);
+        assertEquals(200, rejected.getStatusCode().value());
+
+        // 驳回后用同一张证明图重提：绑定幂等，不再撞唯一约束
+        Map<String, Object> resubmitted = postJson("/api/v1/verifications",
+                Map.of("fullName", "甲", "studentNo", "90000003", "proofFileId", Long.valueOf(proof)),
+                s.accessToken());
+        assertEquals("PENDING", resubmitted.get("status"));
+        assertEquals(verificationId, String.valueOf(resubmitted.get("id")));
+    }
+
+    @Test
+    @Order(10)
+    void sensitiveFileViewAudited() {
+        registerStudent("audit_user");
+        TokenPair s = login("audit_user", "password123");
+        String proof = uploadPng(s.accessToken(), "proof.png", "verification_proof");
+        postJson("/api/v1/verifications",
+                Map.of("fullName", "甲", "studentNo", "90000004", "proofFileId", Long.valueOf(proof)),
+                s.accessToken());
+
+        TokenPair admin = createAdmin("admin_audit");
+        // 后台读取敏感文件（200）
+        org.springframework.http.ResponseEntity<byte[]> content = rest.exchange(
+                url("/api/v1/files/" + proof + "/content"), HttpMethod.GET,
+                new HttpEntity<>(jsonHeaders(admin.accessToken())), byte[].class);
+        assertEquals(200, content.getStatusCode().value());
+
+        // 审计可查（写审计不在只读事务中丢失）
+        Map<String, Object> audit = getJson("/api/v1/admin/audit-logs?action=FILE_SENSITIVE_VIEW", admin.accessToken());
+        assertTrue(((Number) audit.get("total")).intValue() >= 1);
+    }
+
+    @Test
+    @Order(11)
+    void malformedJsonReturns400() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        org.springframework.http.ResponseEntity<String> resp = rest.exchange(url("/api/v1/auth/login"),
+                HttpMethod.POST, new HttpEntity<>("{\"username\": \"x\", ", headers), String.class);
+        assertEquals(400, resp.getStatusCode().value());
     }
 }

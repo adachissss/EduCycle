@@ -7,13 +7,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
-import java.util.List;
 
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
 
     java.util.Optional<RefreshToken> findByTokenHash(String tokenHash);
 
-    List<RefreshToken> findByUserIdAndRevokedAtIsNull(Long userId);
 
     /** 吊销某用户全部 refresh 令牌（02 §3）。 */
     @Modifying

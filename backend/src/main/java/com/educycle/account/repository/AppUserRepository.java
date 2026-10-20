@@ -17,6 +17,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
 
     boolean existsByUsername(String username);
 
+    long countByRole(Role role);
+
     /** 后台列表：keyword 匹配 username/nickname，authStatus/role 可选（02 §2.4）。 */
     @Query("select u from AppUser u where " +
             "(:keyword is null or u.username like %:keyword% or u.nickname like %:keyword%) " +

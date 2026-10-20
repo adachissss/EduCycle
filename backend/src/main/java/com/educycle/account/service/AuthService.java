@@ -17,7 +17,6 @@ import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
 import com.educycle.infrastructure.ratelimit.RateLimitScenario;
 import com.educycle.infrastructure.ratelimit.RateLimiter;
-import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,8 +28,7 @@ import java.util.UUID;
 @Service
 public class AuthService {
 
-    private static final PasswordEncoder ENCODER = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
-
+    private final PasswordEncoder passwordEncoder;
     private final EduCycleProperties props;
     private final AppUserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -38,10 +36,12 @@ public class AuthService {
     private final JwtService jwtService;
     private final RateLimiter rateLimiter;
 
-    public AuthService(EduCycleProperties props, AppUserRepository userRepository,
+    public AuthService(PasswordEncoder passwordEncoder, EduCycleProperties props,
+                       AppUserRepository userRepository,
                        RefreshTokenRepository refreshTokenRepository,
                        AccountRecoveryRepository recoveryRepository,
                        JwtService jwtService, RateLimiter rateLimiter) {
+        this.passwordEncoder = passwordEncoder;
         this.props = props;
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -59,7 +59,7 @@ public class AuthService {
         }
         AppUser user = new AppUser();
         user.setUsername(username);
-        user.setPasswordHash(ENCODER.encode(password));
+        user.setPasswordHash(passwordEncoder.encode(password));
         user.setNickname(nickname);
         user.setSchool(props.getSchoolName());
         user.setRole(Role.STUDENT);
@@ -71,7 +71,7 @@ public class AuthService {
     public LoginResponse login(String username, String password, String clientIp) {
         rateLimiter.check(RateLimitScenario.LOGIN, clientIp);
         AppUser user = userRepository.findByUsername(username).orElse(null);
-        if (user == null || !ENCODER.matches(password, user.getPasswordHash())) {
+        if (user == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new BizException(ErrorCode.UNAUTHENTICATED, "用户名或密码错误");
         }
         if (user.getAccountStatus() == AccountStatus.DISABLED) {
@@ -134,7 +134,7 @@ public class AuthService {
         }
         AppUser user = userRepository.findById(recovery.getUserId())
                 .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "重置凭据无效"));
-        user.setPasswordHash(ENCODER.encode(newPassword));
+        user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
         recovery.setUsedAt(Instant.now());
         recoveryRepository.save(recovery);

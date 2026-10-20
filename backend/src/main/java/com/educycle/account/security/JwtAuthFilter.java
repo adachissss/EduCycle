@@ -1,6 +1,7 @@
 package com.educycle.account.security;
 
 import com.educycle.account.domain.AppUser;
+import com.educycle.account.service.JwtService;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.infrastructure.common.AccountStatus;
 import com.educycle.infrastructure.common.AuthStatus;
@@ -28,10 +29,10 @@ import java.util.List;
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
 
-    private final com.educycle.account.service.JwtService jwtService;
+    private final JwtService jwtService;
     private final AppUserRepository userRepository;
 
-    public JwtAuthFilter(com.educycle.account.service.JwtService jwtService,
+    public JwtAuthFilter(JwtService jwtService,
                          AppUserRepository userRepository) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;

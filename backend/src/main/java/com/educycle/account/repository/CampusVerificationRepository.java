@@ -13,7 +13,6 @@ public interface CampusVerificationRepository extends JpaRepository<CampusVerifi
 
     Optional<CampusVerification> findByUserId(Long userId);
 
-    boolean existsByProofFileId(Long proofFileId);
 
     boolean existsByProofFileIdAndUserId(Long proofFileId, Long userId);
 
