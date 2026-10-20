@@ -5,6 +5,7 @@ import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
 import org.springframework.stereotype.Service;
 
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -21,7 +22,7 @@ public class RateLimiter {
 
     /** 校验限流；超限抛 RATE_LIMITED。key 为场景键（IP 或 userId 等）。 */
     public void check(RateLimitScenario scenario, String key) {
-        evictStaleIfTooMany();
+        evictIfTooMany();
         TokenBucket bucket = buckets.computeIfAbsent(scenario.name() + ":" + key,
                 k -> new TokenBucket(scenario.capacity(props), scenario.windowMillis()));
         if (!bucket.tryAcquire()) {
@@ -29,13 +30,24 @@ public class RateLimiter {
         }
     }
 
-    /** 条目过多时清理 1 小时未活跃的桶（辅助措施，不影响正确性）。 */
-    private void evictStaleIfTooMany() {
-        if (buckets.size() < 10_000) {
+    /**
+     * 桶条目上限保护：超过 5000 先清 1 小时未活跃桶，仍超限则按最近访问淘汰至上限一半，
+     * 防止伪造 X-Forwarded-For 等场景让 map 无界增长（被淘汰仅导致该 key 限流计数重置，不影响正确性）。
+     */
+    private void evictIfTooMany() {
+        if (buckets.size() < 5_000) {
             return;
         }
         long staleBefore = System.nanoTime() - TimeUnit.HOURS.toNanos(1);
         buckets.entrySet().removeIf(e -> e.getValue().lastAccessBefore(staleBefore));
+        if (buckets.size() >= 5_000) {
+            buckets.entrySet().stream()
+                    .sorted((a, b) -> Long.compare(a.getValue().lastAccess(), b.getValue().lastAccess()))
+                    .limit(buckets.size() - 2_500)
+                    .map(Map.Entry::getKey)
+                    .toList()
+                    .forEach(buckets::remove);
+        }
     }
 
     /** 连续补充的令牌桶：窗口内最多 capacity 次。 */
@@ -66,6 +78,10 @@ public class RateLimiter {
 
         synchronized boolean lastAccessBefore(long nanos) {
             return lastAccessNanos < nanos;
+        }
+
+        synchronized long lastAccess() {
+            return lastAccessNanos;
         }
     }
 }

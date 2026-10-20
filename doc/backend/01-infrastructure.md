@@ -10,6 +10,7 @@
 create table file_object (
     id              bigint generated always as identity primary key,
     uploader_id     bigint references app_user(id),
+    purpose         varchar(32) not null,
     storage_key     varchar(255) not null,
     mime_type       varchar(128) not null,
     size_bytes      bigint not null,
@@ -18,6 +19,8 @@ create table file_object (
     created_at      timestamptz not null default now(),
     constraint uk_file_storage_key unique (storage_key),
     constraint ck_file_visibility check (visibility in ('PRIVATE','AUTHENTICATED','PUBLIC')),
+    constraint ck_file_purpose check (purpose in ('ITEM_IMAGE','HANDOVER_PHOTO','HANDOVER_VIDEO',
+        'VERIFICATION_PROOF','EVIDENCE','CHAT_IMAGE','AVATAR')),
     constraint ck_file_size check (size_bytes > 0)
 );
 create index idx_file_uploader on file_object (uploader_id);
@@ -56,6 +59,8 @@ create table notice (
     published_by bigint references app_user(id),
     published_at timestamptz not null default now()
 );
+create unique index uk_notice_current on notice (is_current) where is_current = true;
+create unique index uk_notice_current on notice (is_current) where is_current = true;
 insert into notice (title, content, is_current) values
   ('校园租售平台交易与租赁须知',
    '1. 仅向本校认证用户开放，发布商品保证权属真实。
@@ -83,11 +88,12 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 说明：
 
 - `file_object` 不存二进制；`storage_key` 目录结构 `{yyyyMM}/{uploaderId}/{uuid}.ext`，由服务端生成。
+- `file_object.purpose` 为上传时声明的用途（与 `FilePurpose` 对应，落库）：头像只能绑定 avatar 用途文件、认证材料只能绑定 verification_proof 用途文件（02 使用），防止敏感材料用途混用；敏感文件读取审计也按该字段判定。
 - `visibility` 当前业务统一 `PRIVATE`：可读性由所绑定业务对象的权限规则决定（02 认证材料、03 商品图、04 聊天图、05 交接凭证、06 案件证据）；`AUTHENTICATED` / `PUBLIC` 为保留值。
 - `file_attachment.business_type` 取值：`item_image`、`verification_proof`、`handover_photo`、`handover_video`、`evidence`、`chat_image`、`avatar`；一个文件可绑定多个业务（同一张照片用作商品图与交接凭证）。
 - 文件绑定由业务模块在创建业务对象时内部完成（同一事务），不开放独立绑定接口。
 - `retention_until` 到期且未被任何 `file_attachment` 引用（也非被订单证据引用）的文件由清理任务删除。
-- `notice` 同时只有一个 `is_current`；订单创建时把当前版本全文写入订单快照（见 [05](05-trade.md)），后台发布新版本不影响已下单内容。
+- `notice` 同时只有一个 `is_current`（部分唯一索引 `uk_notice_current` 保证）；订单创建时把当前版本全文写入订单快照（见 [05](05-trade.md)），后台发布新版本不影响已下单内容。
 - 种子数据：2 个示例面交点、1 版交易须知（内容为主方案附录核心条款摘要）；示例数据在运营前由后台替换。
 
 ## 2. 接口
@@ -109,7 +115,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 | chat_image | jpg/png/webp | 5MB | |
 | avatar | jpg/png/webp | 2MB | |
 
-- 规则：登录要求；魔数校验真实类型，扩展名不符即拒绝；上传后为未绑定状态，7 天内未被业务绑定则清理；不接受可执行文件与未处理的 SVG/HTML。
+- 规则：登录要求；`purpose` 落库，后续绑定按用途校验；魔数校验真实类型，扩展名不符即拒绝；上传后为未绑定状态，7 天内未被业务绑定则清理；不接受可执行文件与未处理的 SVG/HTML。
 
 #### GET /api/v1/files/{id}/content — 读取文件
 - 响应：文件流，`Content-Type` 为真实 MIME
@@ -133,7 +139,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 
 | 接口 | 说明 |
 |---|---|
-| `GET /meeting-places?active=true` | 有效面交点列表，供下单选择 |
+| `GET /meeting-places` | 有效面交点列表，供下单选择 |
 
 ## 3. 公共组件
 
@@ -142,18 +148,22 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 | 异常 | 结果 |
 |---|---|
 | MethodArgumentNotValidException / ConstraintViolationException | VALIDATION_ERROR 400，message 取首个字段错误 |
+| HttpMessageNotReadableException / MethodArgumentTypeMismatchException / MissingServletRequestParameterException | VALIDATION_ERROR 400（JSON 格式错误、参数类型不符、缺参） |
+| HttpRequestMethodNotSupportedException / HttpMediaTypeNotSupportedException | VALIDATION_ERROR 400 |
+| MaxUploadSizeExceededException | VALIDATION_ERROR 400 |
 | BizException | 对应 ErrorCode 与 HTTP |
 | AccessDeniedException | FORBIDDEN 403 |
 | NoResourceFoundException | NOT_FOUND 404 |
-| DataIntegrityViolationException（唯一约束） | CONFLICT 409 |
+| DataIntegrityViolationException（唯一约束） | CONFLICT 409 + 记录日志（不暴露 SQL 细节） |
 | 其余 Throwable | INTERNAL_ERROR 500 + 记录堆栈（traceId） |
 
 - `ErrorCode` 枚举：全局错误码见 [00 §4](00-overview.md)，模块特有码在各模块注册。
 - `PageResponse<T>`：`{items, page, size, total}`；`PageRequest` 校验 page ≥ 0、1 ≤ size ≤ 100。
 - `EduCycleProperties`（@ConfigurationProperties "educycle"）：schoolName、trade{responseTimeout, maxPendingOrders, appealWindow, reviewSla}、file{dir, itemImageMax, itemImageCount, videoMax}、ai{baseUrl, apiKey, model, timeout, maxConcurrent, queue}、rateLimit{...}、platform.serviceUid。
 - `AuditService.record(actorId, action, targetType, targetId, reason, details)`。
-- 时间工具：`nowUtc()`、`todayShanghai()`、日期加减；计费一律 `Asia/Shanghai`，存储一律 UTC。
-- traceId：过滤器生成短随机 ID 入 MDC，响应错误体与日志共用。
+- 计费一律 `Asia/Shanghai`，存储一律 UTC。
+- traceId：客户端 `X-Trace-Id`（`[A-Za-z0-9-]{8,64}` 白名单内复用，否则生成短随机 ID）入 MDC，响应错误体与日志共用，并回写响应头 `X-Trace-Id`。
+- 限流：内存令牌桶，桶条目上限 5000，超限先清 1 小时未活跃桶、仍超限按最近访问淘汰，防止伪造 IP 无界增长。
 
 ## 4. 定时任务
 
@@ -163,7 +173,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 | demand-expire | 08 | 1min | ACTIVE 且过 `expires_at` → EXPIRED，通知发布者 | status 条件更新 |
 | sanction-expire | 06 | 1min | ACTIVE 且过 `expires_at` → EXPIRED | status 条件更新 |
 | appeal-reminder | 06 | 1h | 申诉截止 24 小时内未提交 → 通知（通知唯一约束去重） | 通知唯一约束 |
-| file-cleanup | 本模块 | 每日 03:00 | 删除 `retention_until` 到期且未被引用的文件（先删磁盘文件，再删记录） | 存在性检查 |
+| file-cleanup | 本模块 | 每日 03:00 | 删除 `retention_until` 到期且未被引用的文件（每文件独立事务：先删记录，再删磁盘文件） | 删除前存在性检查 |
 
 所有任务：`@Scheduled` 单实例运行，不使用分布式锁；任务动作在事务内重新校验状态，不信任扫描时的结果；单轮失败只记日志，不阻塞下一轮。
 

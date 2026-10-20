@@ -1,4 +1,4 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.controller;
 
 import com.educycle.infrastructure.audit.AuditLogRepository.AuditLogView;
 import com.educycle.infrastructure.audit.AuditService;

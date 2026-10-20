@@ -1,4 +1,7 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.service;
+
+import com.educycle.infrastructure.platform.domain.Notice;
+import com.educycle.infrastructure.platform.repository.NoticeRepository;
 
 import com.educycle.infrastructure.audit.AuditActions;
 import com.educycle.infrastructure.audit.AuditService;

@@ -8,8 +8,6 @@ import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
 import com.educycle.infrastructure.file.dto.FileUploadResponse;
 import com.educycle.infrastructure.web.CurrentUser;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -33,7 +31,6 @@ import java.util.UUID;
 @Service
 public class FileService {
 
-    private static final Logger log = LoggerFactory.getLogger(FileService.class);
     private static final int HEAD_BYTES = 12;
     private static final Duration UNBOUND_RETENTION = Duration.ofDays(7);
 
@@ -104,16 +101,26 @@ public class FileService {
 
         FileObject obj = new FileObject();
         obj.setUploaderId(user.id());
+        obj.setPurpose(purpose.name());
         obj.setStorageKey(storageKey);
         obj.setMimeType(detected.mimeType());
         obj.setSizeBytes(file.getSize());
         obj.setVisibility("PRIVATE");
         obj.setRetentionUntil(Instant.now().plus(UNBOUND_RETENTION));
-        return new FileUploadResponse(fileRepository.save(obj).getId(), detected.mimeType(), file.getSize());
+        try {
+            return new FileUploadResponse(fileRepository.save(obj).getId(), detected.mimeType(), file.getSize());
+        } catch (org.springframework.dao.DataAccessException e) {
+            // 入库失败补偿删除磁盘文件，避免孤儿文件
+            try {
+                Files.deleteIfExists(target);
+            } catch (IOException ignored) {
+            }
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "文件保存失败，请重试");
+        }
     }
 
-    /** 鉴权读取文件（01 §2.1）；不可见一律 404，不暴露存在性。 */
-    @Transactional(readOnly = true)
+    /** 鉴权读取文件（01 §2.1）；不可见一律 404，不暴露存在性。敏感文件读取记审计。 */
+    @Transactional
     public OpenFile open(Long fileId, CurrentUser user) {
         FileObject obj = fileRepository.findById(fileId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
@@ -139,28 +146,47 @@ public class FileService {
         }
     }
 
-    /** 业务绑定：业务模块在创建业务对象时同事务调用（01 §1 说明）。 */
+    /** 业务绑定：业务模块在创建业务对象时同事务调用（01 §1 说明）。幂等：同三元组重复绑定不重复插入。 */
     @Transactional
     public void bind(Long fileId, String businessType, Long businessId, int sort) {
         FileObject obj = fileRepository.findById(fileId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
-        FileAttachment attachment = new FileAttachment();
-        attachment.setFile(obj);
-        attachment.setBusinessType(businessType);
-        attachment.setBusinessId(businessId);
-        attachment.setSort(sort);
-        attachmentRepository.save(attachment);
+        if (!attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(fileId, businessType, businessId)) {
+            FileAttachment attachment = new FileAttachment();
+            attachment.setFile(obj);
+            attachment.setBusinessType(businessType);
+            attachment.setBusinessId(businessId);
+            attachment.setSort(sort);
+            attachmentRepository.save(attachment);
+        }
         // 绑定后进入业务保留策略：清理任务只处理无绑定的到期文件
         obj.setRetentionUntil(null);
     }
 
-    /** 解绑后若无其他绑定，重新进入清理窗口（如更换头像）。 */
+    /** 解绑（如更换头像、重新提交认证）；解绑后若无其他绑定，重新进入清理窗口。 */
+    @Transactional
+    public void unbind(Long fileId, String businessType, Long businessId) {
+        attachmentRepository.deleteByFileIdAndBusinessTypeAndBusinessId(fileId, businessType, businessId);
+        releaseIfUnreferenced(fileId);
+    }
+
+    /** 解绑后若无其他绑定，重新进入清理窗口。 */
     @Transactional
     public void releaseIfUnreferenced(Long fileId) {
         if (attachmentRepository.countByFileId(fileId) == 0) {
             fileRepository.findById(fileId)
                     .ifPresent(obj -> obj.setRetentionUntil(Instant.now()));
         }
+    }
+
+    /** 清理任务专用：单文件独立事务删除到期记录（返回是否删除）。 */
+    @Transactional
+    public boolean removeExpired(FileObject file) {
+        if (attachmentRepository.countByFileId(file.getId()) > 0) {
+            return false;
+        }
+        fileRepository.delete(file);
+        return true;
     }
 
     private boolean canRead(FileObject obj, CurrentUser user) {
@@ -189,22 +215,16 @@ public class FileService {
         return false;
     }
 
-    /** 文件的业务用途（取绑定类型，需与 FilePurpose 对应）；无绑定时 null。 */
+    /** 文件上传时声明的用途（落库，参与绑定校验与敏感审计）。 */
     private FilePurpose purposeOf(FileObject obj) {
-        for (FileAttachment attachment : attachmentRepository.findByFileId(obj.getId())) {
-            FilePurpose purpose = FilePurpose.from(attachment.getBusinessType());
-            if (purpose != null) {
-                return purpose;
-            }
-        }
-        return null;
+        return FilePurpose.from(obj.getPurpose());
     }
 
     private long maxBytesOf(FilePurpose purpose) {
         return switch (purpose) {
             case AVATAR -> 2L * 1024 * 1024;
-            case HANDOVER_VIDEO, EVIDENCE -> props.getFile().getVideoMaxBytes();
-            default -> props.getFile().getItemImageMaxBytes();
+            case HANDOVER_VIDEO, EVIDENCE -> props.getFile().getVideoMax().toBytes();
+            default -> props.getFile().getItemImageMax().toBytes();
         };
     }
 

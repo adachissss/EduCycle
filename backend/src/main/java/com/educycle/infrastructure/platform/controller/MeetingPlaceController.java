@@ -1,5 +1,6 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.controller;
 
+import com.educycle.infrastructure.platform.service.MeetingPlaceService;
 import com.educycle.infrastructure.platform.dto.MeetingPlaceDto;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;

@@ -25,6 +25,10 @@ public class FileObject {
 
     private Long uploaderId;
 
+    /** 上传用途（FilePurpose.name()）：头像/证明等用途在绑定时校验，防止敏感材料用途混用。 */
+    @Column(nullable = false, length = 32)
+    private String purpose;
+
     @Column(nullable = false, length = 255)
     private String storageKey;
 

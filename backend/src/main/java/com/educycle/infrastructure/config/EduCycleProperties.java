@@ -3,6 +3,7 @@ package com.educycle.infrastructure.config;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 import java.time.Duration;
 import java.nio.file.Path;
@@ -44,9 +45,9 @@ public class EduCycleProperties {
     @Setter
     public static class File {
         private Path dir = Path.of("./data/files");
-        private long itemImageMaxBytes = 5L * 1024 * 1024;
+        private DataSize itemImageMax = DataSize.ofMegabytes(5);
         private int itemImageCount = 9;
-        private long videoMaxBytes = 50L * 1024 * 1024;
+        private DataSize videoMax = DataSize.ofMegabytes(50);
     }
 
     @Getter

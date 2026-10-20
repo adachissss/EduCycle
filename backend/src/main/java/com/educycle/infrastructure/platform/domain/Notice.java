@@ -1,4 +1,4 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

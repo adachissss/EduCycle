@@ -1,6 +1,6 @@
 package com.educycle.infrastructure.platform.dto;
 
-import com.educycle.infrastructure.platform.MeetingPlace;
+import com.educycle.infrastructure.platform.domain.MeetingPlace;
 import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 

@@ -1,5 +1,6 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.repository;
 
+import com.educycle.infrastructure.platform.domain.Notice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;

@@ -32,7 +32,7 @@ public enum FilePurpose {
 
     public static FilePurpose from(String value) {
         try {
-            return FilePurpose.valueOf(value.trim().toUpperCase());
+            return FilePurpose.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (RuntimeException e) {
             return null;
         }

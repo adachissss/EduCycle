@@ -1,4 +1,7 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.service;
+
+import com.educycle.infrastructure.platform.domain.MeetingPlace;
+import com.educycle.infrastructure.platform.repository.MeetingPlaceRepository;
 
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
@@ -33,25 +36,40 @@ public class MeetingPlaceService {
 
     @Transactional
     public MeetingPlaceDto create(MeetingPlaceRequest request) {
+        if (request.name() == null || request.name().isBlank()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "面交点名称必填");
+        }
+        String name = request.name().trim();
+        if (repository.existsByName(name)) {
+            throw new BizException(ErrorCode.CONFLICT, "面交点名称已存在");
+        }
         MeetingPlace place = new MeetingPlace();
-        place.setName(request.name());
-        place.setArea(request.area() == null ? "" : request.area());
-        place.setNote(request.note() == null ? "" : request.note());
+        place.setName(name);
+        place.setArea(request.area() == null ? "" : request.area().trim());
+        place.setNote(request.note() == null ? "" : request.note().trim());
         place.setActive(true);
         return MeetingPlaceDto.from(repository.save(place));
     }
 
+    /** 修改：字段均可选，仅更新提供的字段。 */
     @Transactional
     public MeetingPlaceDto update(Long id, MeetingPlaceRequest request) {
         MeetingPlace place = get(id);
-        if (request.name() != null && !request.name().isBlank()) {
-            place.setName(request.name().trim());
+        if (request.name() != null) {
+            if (request.name().isBlank()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "面交点名称不能为空");
+            }
+            String name = request.name().trim();
+            if (!name.equals(place.getName()) && repository.existsByName(name)) {
+                throw new BizException(ErrorCode.CONFLICT, "面交点名称已存在");
+            }
+            place.setName(name);
         }
         if (request.area() != null) {
-            place.setArea(request.area());
+            place.setArea(request.area().trim());
         }
         if (request.note() != null) {
-            place.setNote(request.note());
+            place.setNote(request.note().trim());
         }
         return MeetingPlaceDto.from(repository.save(place));
     }

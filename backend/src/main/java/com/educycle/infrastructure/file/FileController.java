@@ -14,8 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.util.Map;
+import java.io.InputStream;
 
 /** 文件接口（01 §2.1）。 */
 @RestController
@@ -45,6 +44,8 @@ public class FileController {
         response.setContentType(open.mimeType());
         response.setContentLengthLong(open.sizeBytes());
         response.setHeader("Cache-Control", "private, max-age=3600");
-        open.resource().getInputStream().transferTo(response.getOutputStream());
+        try (InputStream in = open.resource().getInputStream()) {
+            in.transferTo(response.getOutputStream());
+        }
     }
 }

@@ -1,6 +1,6 @@
 package com.educycle.infrastructure.platform.dto;
 
-import com.educycle.infrastructure.platform.Notice;
+import com.educycle.infrastructure.platform.domain.Notice;
 import tools.jackson.databind.annotation.JsonSerialize;
 import tools.jackson.databind.ser.std.ToStringSerializer;
 

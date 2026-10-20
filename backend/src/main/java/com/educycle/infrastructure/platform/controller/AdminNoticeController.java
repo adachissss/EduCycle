@@ -1,5 +1,6 @@
-package com.educycle.infrastructure.platform;
+package com.educycle.infrastructure.platform.controller;
 
+import com.educycle.infrastructure.platform.service.NoticeService;
 import com.educycle.infrastructure.platform.dto.NoticeDto;
 import com.educycle.infrastructure.platform.dto.NoticeRequest;
 import com.educycle.infrastructure.web.CurrentUser;

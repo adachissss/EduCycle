@@ -49,11 +49,13 @@ dependencies {
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
 
-    // Spring Framework 7 multipart API 依赖
+    // Spring Framework 7 multipart API 运行期引用 org.reactivestreams.Publisher，BOM 未托管需显式声明
     implementation("org.reactivestreams:reactive-streams:1.0.4")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
+    // JDK HttpURLConnection 不支持 PATCH；测试客户端用 Apache HttpClient 5
+    testImplementation("org.apache.httpcomponents.client5:httpclient5")
     // Testcontainers 2.x：由 Spring Boot BOM 锁定版本（testcontainers-bom）
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")

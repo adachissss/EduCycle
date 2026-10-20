@@ -28,6 +28,7 @@ create index idx_app_user_auth on app_user (auth_status);
 create table file_object (
     id              bigint generated always as identity primary key,
     uploader_id     bigint references app_user(id),
+    purpose         varchar(32) not null,
     storage_key     varchar(255) not null,
     mime_type       varchar(128) not null,
     size_bytes      bigint not null,
@@ -36,6 +37,8 @@ create table file_object (
     created_at      timestamptz not null default now(),
     constraint uk_file_storage_key unique (storage_key),
     constraint ck_file_visibility check (visibility in ('PRIVATE','AUTHENTICATED','PUBLIC')),
+    constraint ck_file_purpose check (purpose in ('ITEM_IMAGE','HANDOVER_PHOTO','HANDOVER_VIDEO',
+        'VERIFICATION_PROOF','EVIDENCE','CHAT_IMAGE','AVATAR')),
     constraint ck_file_size check (size_bytes > 0)
 );
 create index idx_file_uploader on file_object (uploader_id);
@@ -74,6 +77,7 @@ create table notice (
     published_by bigint references app_user(id),
     published_at timestamptz not null default now()
 );
+create unique index uk_notice_current on notice (is_current) where is_current = true;
 insert into notice (title, content, is_current) values
   ('校园租售平台交易与租赁须知',
    '1. 仅向本校认证用户开放，发布商品保证权属真实。
