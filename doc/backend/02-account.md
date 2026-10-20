@@ -31,7 +31,7 @@ create index idx_app_user_auth on app_user (auth_status);
 create table refresh_token (
     id         bigint generated always as identity primary key,
     user_id    bigint not null references app_user(id) on delete cascade,
-    token_hash char(64) not null,
+    token_hash varchar(64) not null,
     expires_at timestamptz not null,
     revoked_at timestamptz,
     created_at timestamptz not null default now(),
@@ -42,7 +42,7 @@ create index idx_refresh_token_user on refresh_token (user_id);
 create table account_recovery (
     id              bigint generated always as identity primary key,
     user_id         bigint not null references app_user(id) on delete cascade,
-    credential_hash char(64) not null,
+    credential_hash varchar(64) not null,
     expires_at      timestamptz not null,
     used_at         timestamptz,
     created_by      bigint references app_user(id),

@@ -1,0 +1,178 @@
+package com.educycle.account.service;
+
+import com.educycle.account.domain.AccountRecovery;
+import com.educycle.account.domain.AppUser;
+import com.educycle.account.domain.RefreshToken;
+import com.educycle.account.dto.LoginResponse;
+import com.educycle.account.dto.RegisterResponse;
+import com.educycle.account.dto.TokenPairResponse;
+import com.educycle.account.repository.AccountRecoveryRepository;
+import com.educycle.account.repository.AppUserRepository;
+import com.educycle.account.repository.RefreshTokenRepository;
+import com.educycle.infrastructure.common.AccountStatus;
+import com.educycle.infrastructure.common.AuthStatus;
+import com.educycle.infrastructure.common.Role;
+import com.educycle.infrastructure.config.EduCycleProperties;
+import com.educycle.infrastructure.error.BizException;
+import com.educycle.infrastructure.error.ErrorCode;
+import com.educycle.infrastructure.ratelimit.RateLimitScenario;
+import com.educycle.infrastructure.ratelimit.RateLimiter;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/** 注册/登录/刷新/登出/重置凭据（02 §2.1）。 */
+@Service
+public class AuthService {
+
+    private static final PasswordEncoder ENCODER = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8();
+
+    private final EduCycleProperties props;
+    private final AppUserRepository userRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final AccountRecoveryRepository recoveryRepository;
+    private final JwtService jwtService;
+    private final RateLimiter rateLimiter;
+
+    public AuthService(EduCycleProperties props, AppUserRepository userRepository,
+                       RefreshTokenRepository refreshTokenRepository,
+                       AccountRecoveryRepository recoveryRepository,
+                       JwtService jwtService, RateLimiter rateLimiter) {
+        this.props = props;
+        this.userRepository = userRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.recoveryRepository = recoveryRepository;
+        this.jwtService = jwtService;
+        this.rateLimiter = rateLimiter;
+    }
+
+    /** 注册：不接收 role；重名 USERNAME_TAKEN；限流 3 次/小时/IP。 */
+    @Transactional
+    public RegisterResponse register(String username, String password, String nickname, String clientIp) {
+        rateLimiter.check(RateLimitScenario.REGISTER, clientIp);
+        if (userRepository.existsByUsername(username)) {
+            throw new BizException(ErrorCode.USERNAME_TAKEN, "用户名已被占用");
+        }
+        AppUser user = new AppUser();
+        user.setUsername(username);
+        user.setPasswordHash(ENCODER.encode(password));
+        user.setNickname(nickname);
+        user.setSchool(props.getSchoolName());
+        user.setRole(Role.STUDENT);
+        return new RegisterResponse(userRepository.save(user).getId(), username, nickname, AuthStatus.UNVERIFIED);
+    }
+
+    /** 登录：失败统一 UNAUTHENTICATED；DISABLED 提示已停用。 */
+    @Transactional
+    public LoginResponse login(String username, String password, String clientIp) {
+        rateLimiter.check(RateLimitScenario.LOGIN, clientIp);
+        AppUser user = userRepository.findByUsername(username).orElse(null);
+        if (user == null || !ENCODER.matches(password, user.getPasswordHash())) {
+            throw new BizException(ErrorCode.UNAUTHENTICATED, "用户名或密码错误");
+        }
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
+        }
+        user.setLastLoginAt(Instant.now());
+        userRepository.save(user);
+        return buildLoginResponse(user);
+    }
+
+    /**
+     * 刷新令牌：轮换；已吊销/过期令牌被再次使用 → 吊销该用户全部 refresh 令牌。
+     * 重用检测分支先执行 revokeAll 再抛异常：BizException 不触发回滚，保证吊销持久化。
+     */
+    @Transactional(noRollbackFor = BizException.class)
+    public TokenPairResponse refresh(String refreshTokenValue) {
+        if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
+            throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌无效");
+        }
+        String hash = JwtService.sha256Hex(refreshTokenValue);
+        RefreshToken stored = refreshTokenRepository.findByTokenHash(hash)
+                .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌无效"));
+        if (stored.getRevokedAt() != null || stored.getExpiresAt().isBefore(Instant.now())) {
+            refreshTokenRepository.revokeAll(stored.getUserId(), Instant.now());
+            throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌已失效，请重新登录");
+        }
+        AppUser user = userRepository.findById(stored.getUserId())
+                .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "用户不存在"));
+        if (user.getAccountStatus() == AccountStatus.DISABLED) {
+            throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
+        }
+        stored.setRevokedAt(Instant.now());
+        refreshTokenRepository.save(stored);
+        return buildTokenPair(user);
+    }
+
+    /** 登出：吊销该 refresh 令牌。 */
+    @Transactional
+    public void logout(String refreshTokenValue) {
+        if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
+            return;
+        }
+        String hash = JwtService.sha256Hex(refreshTokenValue);
+        refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
+            token.setRevokedAt(Instant.now());
+            refreshTokenRepository.save(token);
+        });
+    }
+
+    /** 一次性凭据重置密码（24h 有效、单次使用）：改密码 + 吊销全部 refresh。 */
+    @Transactional
+    public void applyRecovery(String credential, String newPassword) {
+        if (credential == null || credential.isBlank()) {
+            throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "重置凭据无效");
+        }
+        AccountRecovery recovery = recoveryRepository.findByCredentialHash(JwtService.sha256Hex(credential))
+                .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "重置凭据无效"));
+        if (recovery.getUsedAt() != null || recovery.getExpiresAt().isBefore(Instant.now())) {
+            throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "重置凭据无效");
+        }
+        AppUser user = userRepository.findById(recovery.getUserId())
+                .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "重置凭据无效"));
+        user.setPasswordHash(ENCODER.encode(newPassword));
+        userRepository.save(user);
+        recovery.setUsedAt(Instant.now());
+        recoveryRepository.save(recovery);
+        refreshTokenRepository.revokeAll(user.getId(), Instant.now());
+    }
+
+    private LoginResponse buildLoginResponse(AppUser user) {
+        TokenPairResponse pair = buildTokenPair(user);
+        return new LoginResponse(LoginResponse.UserView.of(user), pair.accessToken(), pair.refreshToken(),
+                pair.accessExpiresAt());
+    }
+
+    private TokenPairResponse buildTokenPair(AppUser user) {
+        JwtService.AccessToken access = jwtService.issueAccess(user.getId(), user.getUsername(), user.getRole());
+        return new TokenPairResponse(access.token(), issueRefreshToken(user.getId()), access.expiresAt());
+    }
+
+    /** 后台签发一次性重置凭据（24 小时有效、单次使用）；凭据本身仅本次响应可见，库中存哈希。 */
+    @Transactional
+    public com.educycle.account.dto.AdminUserDto.RecoveryResponse issueRecovery(Long userId, Long adminId) {
+        String credential = UUID.randomUUID().toString().replace("-", "")
+                + UUID.randomUUID().toString().replace("-", "");
+        AccountRecovery recovery = new AccountRecovery();
+        recovery.setUserId(userId);
+        recovery.setCredentialHash(JwtService.sha256Hex(credential));
+        recovery.setExpiresAt(Instant.now().plus(java.time.Duration.ofHours(24)));
+        recovery.setCreatedBy(adminId);
+        recoveryRepository.save(recovery);
+        return new com.educycle.account.dto.AdminUserDto.RecoveryResponse(credential, recovery.getExpiresAt());
+    }
+
+    private String issueRefreshToken(Long userId) {
+        String token = jwtService.generateRefreshToken();
+        RefreshToken stored = new RefreshToken();
+        stored.setUserId(userId);
+        stored.setTokenHash(JwtService.sha256Hex(token));
+        stored.setExpiresAt(Instant.now().plus(props.getJwt().getRefreshTtl()));
+        refreshTokenRepository.save(stored);
+        return token;
+    }
+}
