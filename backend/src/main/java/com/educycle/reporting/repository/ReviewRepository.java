@@ -19,7 +19,11 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     Double avgScoreByTargetIdAndStatus(@Param("targetId") long targetId,
                                        @Param("status") ReviewStatus status);
 
-    /** 订单评价列表（09 §2.1，仅参与者与后台）。 */
+    /** 订单评价列表——学生端（仅 VISIBLE，隐藏评价对学生端不可见）。 */
+    @Query("select r from Review r where r.orderId = :orderId and r.status = 'VISIBLE' order by r.id")
+    Page<Review> visibleByOrderId(@Param("orderId") long orderId, Pageable pageable);
+
+    /** 订单评价列表——后台（含 HIDDEN）。 */
     @Query("select r from Review r where r.orderId = :orderId order by r.id")
     Page<Review> orderByOrderId(@Param("orderId") long orderId, Pageable pageable);
 

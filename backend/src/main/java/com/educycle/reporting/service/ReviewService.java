@@ -68,7 +68,10 @@ public class ReviewService {
         if (!order.isParticipant(viewerId) && !backend) {
             throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
         }
-        Page<Review> page = reviewRepository.orderByOrderId(orderId, query.toPageable());
+        // 学生端隐藏评价不可见；后台可见全部状态
+        Page<Review> page = backend
+                ? reviewRepository.orderByOrderId(orderId, query.toPageable())
+                : reviewRepository.visibleByOrderId(orderId, query.toPageable());
         List<ReviewDto.OrderReviewItem> items = new ArrayList<>();
         for (Review r : page.getContent()) {
             items.add(new ReviewDto.OrderReviewItem(

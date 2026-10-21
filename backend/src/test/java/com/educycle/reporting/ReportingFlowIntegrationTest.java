@@ -508,6 +508,7 @@ class ReportingFlowIntegrationTest {
         o1Completed = orderId1;
         s1UserId = s1.userId();
         b1UserId = b1.userId();
+        b1Token = b1;
 
         // 未完成订单不能评价
         assertEquals(409, postStatus("/api/v1/orders/" + orderId2 + "/reviews",
@@ -578,6 +579,10 @@ class ReportingFlowIntegrationTest {
         // 后台列表 + 隐藏/恢复 + 审计
         Map<String, Object> adminReviews = getJson("/api/v1/admin/reviews", admin().accessToken());
         assertEquals(2, ((Number) adminReviews.get("total")).longValue());
+        // 隐藏前：订单参与者可见全部评价
+        Map<String, Object> b1ReviewsBefore = getJson(
+                "/api/v1/orders/" + o1Completed + "/reviews", b1Token.accessToken());
+        assertEquals(2, ((List<?>) b1ReviewsBefore.get("items")).size());
         // 5 分评价为 b1→s1 那条（本类中唯一 5 分）
         String fiveId = null;
         for (Object o : (List<?>) adminReviews.get("items")) {
@@ -591,6 +596,11 @@ class ReportingFlowIntegrationTest {
                 Map.of("reason", "措辞不当"), admin().accessToken()));
         assertEquals(0, ((Number) getJson("/api/v1/users/" + s1UserId + "/reviews", admin().accessToken())
                 .get("count")).longValue());
+        // 隐藏后学生端不可见：订单参与者只剩 VISIBLE 的一条，后台仍可见
+        Map<String, Object> b1AfterHide = getJson(
+                "/api/v1/orders/" + o1Completed + "/reviews", b1Token.accessToken());
+        assertEquals(1, ((List<?>) b1AfterHide.get("items")).size());
+        assertEquals(2, ((Number) getJson("/api/v1/admin/reviews", admin().accessToken()).get("total")).longValue());
         Map<String, Object> hiddenList = getJson("/api/v1/admin/reviews?status=HIDDEN", admin().accessToken());
         assertEquals(1, ((Number) hiddenList.get("total")).longValue());
         // 已隐藏再隐藏 → 冲突
@@ -600,6 +610,9 @@ class ReportingFlowIntegrationTest {
                 Map.of(), admin().accessToken()));
         assertEquals(1, ((Number) getJson("/api/v1/users/" + s1UserId + "/reviews", admin().accessToken())
                 .get("count")).longValue());
+        // 恢复后参与者重新可见
+        assertEquals(2, ((List<?>) getJson("/api/v1/orders/" + o1Completed + "/reviews",
+                b1Token.accessToken()).get("items")).size());
 
         // 审计留痕
         Map<String, Object> audits = getJson(
@@ -858,6 +871,7 @@ class ReportingFlowIntegrationTest {
     long s1UserId;
     long b1UserId;
     long vUserPending;
+    TokenPair b1Token;
 
     TokenPair loginNewStudent(String username) {
         registerStudent(username);

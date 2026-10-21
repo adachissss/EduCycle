@@ -33,7 +33,8 @@ create index idx_review_target on review (target_id, status);
 - 响应：201 评价对象。
 
 #### GET /api/v1/orders/{id}/reviews
-- 响应：`{items:[{id, reviewerNickname, score, content, createdAt}]}`（仅参与者与后台）
+- 响应：`{items:[{id, reviewerNickname, score, content, status, createdAt}]}`（仅参与者与后台）
+- 可见性：学生端参与者仅见 VISIBLE；后台见全部状态（含 HIDDEN）
 
 #### GET /api/v1/users/{id}/reviews — 公开评价
 - 查询参数：`page`、`size`
