@@ -41,7 +41,7 @@ final class AiInput {
         return value;
     }
 
-    /** 返回 -1 表示未提供。 */
+    /** 返回 -1 表示未提供。接受整数或数字字符串（前端 ID 统一序列化为字符串）。 */
     static long id(JsonNode input, String field, boolean required) {
         JsonNode node = input.get(field);
         if (node == null || node.isNull()) {
@@ -50,14 +50,25 @@ final class AiInput {
             }
             return -1L;
         }
-        if (!node.isIntegralNumber()) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必须是整数 ID");
-        }
-        long value = node.asLong();
+        long value = parseId(node, field);
         if (value <= 0) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 无效");
         }
         return value;
+    }
+
+    static Long parseId(JsonNode node, String field) {
+        if (node.isIntegralNumber()) {
+            return node.asLong();
+        }
+        if (node.isTextual()) {
+            try {
+                return Long.parseLong(node.asText().trim());
+            } catch (NumberFormatException e) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必须是整数 ID");
+            }
+        }
+        throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必须是整数 ID");
     }
 
     static List<Long> idList(JsonNode input, String field, int maxCount) {
@@ -70,10 +81,16 @@ final class AiInput {
         }
         Set<Long> seen = new LinkedHashSet<>();
         for (JsonNode n : node) {
-            if (!n.isIntegralNumber() || n.asLong() <= 0) {
+            long value;
+            try {
+                value = parseId(n, field);
+            } catch (BizException e) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必须是整数 ID 列表");
             }
-            if (!seen.add(n.asLong())) {
+            if (value <= 0) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必须是整数 ID 列表");
+            }
+            if (!seen.add(value)) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 存在重复 ID");
             }
         }
