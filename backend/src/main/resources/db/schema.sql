@@ -1,9 +1,10 @@
--- schema.sql · 完整建库脚本（无版本化迁移，结构变化直接改本文件并重建数据库）
+-- schema.sql · 完整建库脚本（幂等：if not exists，启动时重复执行安全；
+-- 结构变化直接改本文件，已有库需手动同步或重建数据库）
 
 
 -- ========== 02 账号认证 ==========
 
-create table app_user (
+create table if not exists app_user (
     id             bigint generated always as identity primary key,
     username       varchar(32) not null,
     password_hash  varchar(100) not null,
@@ -22,11 +23,11 @@ create table app_user (
     constraint ck_app_user_account_status check (account_status in ('ACTIVE','SUSPENDED','DISABLED')),
     constraint ck_app_user_role check (role in ('STUDENT','REVIEWER','ADMIN'))
 );
-create index idx_app_user_auth on app_user (auth_status);
+create index if not exists idx_app_user_auth on app_user (auth_status);
 
 -- ========== 01 基础设施 ==========
 
-create table file_object (
+create table if not exists file_object (
     id              bigint generated always as identity primary key,
     uploader_id     bigint references app_user(id),
     storage_key     varchar(255) not null,
@@ -41,10 +42,10 @@ create table file_object (
     constraint ck_file_visibility check (visibility in ('PRIVATE','AUTHENTICATED','PUBLIC')),
     constraint ck_file_size check (size_bytes > 0)
 );
-create index idx_file_uploader on file_object (uploader_id);
-create index idx_file_retention on file_object (retention_until);
+create index if not exists idx_file_uploader on file_object (uploader_id);
+create index if not exists idx_file_retention on file_object (retention_until);
 
-create table file_attachment (
+create table if not exists file_attachment (
     id            bigint generated always as identity primary key,
     file_id       bigint not null references file_object(id) on delete cascade,
     business_type varchar(32) not null,
@@ -53,9 +54,9 @@ create table file_attachment (
     created_at    timestamptz not null default now(),
     constraint uk_file_attachment unique (business_type, business_id, file_id)
 );
-create index idx_attachment_business on file_attachment (business_type, business_id, sort);
+create index if not exists idx_attachment_business on file_attachment (business_type, business_id, sort);
 
-create table meeting_place (
+create table if not exists meeting_place (
     id         bigint generated always as identity primary key,
     name       varchar(64) not null,
     area       varchar(128) not null default '',
@@ -66,7 +67,7 @@ create table meeting_place (
     constraint uk_meeting_place_name unique (name)
 );
 
-create table notice (
+create table if not exists notice (
     id           bigint generated always as identity primary key,
     title        varchar(128) not null,
     content      text not null,
@@ -74,9 +75,9 @@ create table notice (
     published_by bigint references app_user(id),
     published_at timestamptz not null default now()
 );
-create unique index uk_notice_current on notice (is_current) where is_current = true;
+create unique index if not exists uk_notice_current on notice (is_current) where is_current = true;
 
-create table audit_log (
+create table if not exists audit_log (
     id          bigint generated always as identity primary key,
     actor_id    bigint not null references app_user(id),
     action      varchar(64) not null,
@@ -86,12 +87,12 @@ create table audit_log (
     details     jsonb,
     created_at  timestamptz not null default now()
 );
-create index idx_audit_actor_time on audit_log (actor_id, created_at desc);
-create index idx_audit_action_time on audit_log (action, created_at desc);
+create index if not exists idx_audit_actor_time on audit_log (actor_id, created_at desc);
+create index if not exists idx_audit_action_time on audit_log (action, created_at desc);
 
 -- ========== 02 账号认证（续） ==========
 
-create table refresh_token (
+create table if not exists refresh_token (
     id         bigint generated always as identity primary key,
     user_id    bigint not null references app_user(id) on delete cascade,
     token_hash varchar(64) not null,
@@ -100,9 +101,9 @@ create table refresh_token (
     created_at timestamptz not null default now(),
     constraint uk_refresh_token_hash unique (token_hash)
 );
-create index idx_refresh_token_user on refresh_token (user_id);
+create index if not exists idx_refresh_token_user on refresh_token (user_id);
 
-create table account_recovery (
+create table if not exists account_recovery (
     id              bigint generated always as identity primary key,
     user_id         bigint not null references app_user(id) on delete cascade,
     credential_hash varchar(64) not null,
@@ -113,7 +114,7 @@ create table account_recovery (
     constraint uk_account_recovery unique (credential_hash)
 );
 
-create table campus_verification (
+create table if not exists campus_verification (
     id            bigint generated always as identity primary key,
     user_id       bigint not null references app_user(id) on delete cascade,
     school        varchar(64) not null default 'default',
@@ -128,13 +129,13 @@ create table campus_verification (
     constraint uk_campus_verification_user unique (user_id),
     constraint ck_campus_verification_status check (status in ('PENDING','APPROVED','REJECTED'))
 );
-create unique index uk_campus_verification_approved
+create unique index if not exists uk_campus_verification_approved
     on campus_verification (school, student_no) where status = 'APPROVED';
 
 
 -- ========== 03 品类与商品 ==========
 
-create table category (
+create table if not exists category (
     id                bigint generated always as identity primary key,
     code              varchar(32) not null,
     name              varchar(64) not null,
@@ -150,7 +151,7 @@ create table category (
 );
 
 
-create table item (
+create table if not exists item (
     id                bigint generated always as identity primary key,
     owner_id          bigint not null references app_user(id),
     category_id       bigint not null references category(id),
@@ -189,12 +190,12 @@ create table item (
     constraint ck_item_rent_days check (min_rent_days is null or min_rent_days >= 1),
     constraint ck_item_rent_range check (min_rent_days is null or max_rent_days is null or max_rent_days >= min_rent_days)
 );
-create index idx_item_list on item (category_id, review_status, availability, created_at desc);
-create index idx_item_owner on item (owner_id, availability, created_at desc);
+create index if not exists idx_item_list on item (category_id, review_status, availability, created_at desc);
+create index if not exists idx_item_owner on item (owner_id, availability, created_at desc);
 
 -- ========== 04 会话、消息与通知 ==========
 
-create table conversation (
+create table if not exists conversation (
     id              bigint generated always as identity primary key,
     kind            varchar(8) not null,
     item_id         bigint references item(id),
@@ -210,11 +211,11 @@ create table conversation (
         or (kind = 'ORDER' and order_id is not null and item_id is null)
     )
 );
-create unique index uk_conv_item on conversation (item_id, participant1_id, participant2_id) where kind = 'ITEM';
-create unique index uk_conv_order on conversation (order_id) where kind = 'ORDER';
-create index idx_conv_participant on conversation (participant1_id, created_at desc);
+create unique index if not exists uk_conv_item on conversation (item_id, participant1_id, participant2_id) where kind = 'ITEM';
+create unique index if not exists uk_conv_order on conversation (order_id) where kind = 'ORDER';
+create index if not exists idx_conv_participant on conversation (participant1_id, created_at desc);
 
-create table chat_message (
+create table if not exists chat_message (
     id              bigint generated always as identity primary key,
     conversation_id bigint not null references conversation(id),
     sender_id       bigint not null references app_user(id),
@@ -228,9 +229,9 @@ create table chat_message (
     constraint ck_msg_content check ((content_type = 'TEXT' and text is not null) or (content_type = 'IMAGE' and file_id is not null)),
     constraint uk_msg_client unique (conversation_id, client_msg_id)
 );
-create index idx_msg_conv on chat_message (conversation_id, id desc);
+create index if not exists idx_msg_conv on chat_message (conversation_id, id desc);
 
-create table conversation_read (
+create table if not exists conversation_read (
     conversation_id    bigint not null references conversation(id),
     user_id            bigint not null references app_user(id),
     last_read_message_id bigint not null default 0,
@@ -238,7 +239,7 @@ create table conversation_read (
     primary key (conversation_id, user_id)
 );
 
-create table notification (
+create table if not exists notification (
     id         bigint generated always as identity primary key,
     user_id    bigint not null references app_user(id),
     event_type varchar(32) not null,
@@ -251,12 +252,12 @@ create table notification (
     created_at timestamptz not null default now(),
     constraint ck_notification_ref check (ref_type is null or ref_type in ('ORDER','ITEM','FUND','CASE','SANCTION','VERIFICATION','DEMAND'))
 );
-create unique index uk_notification on notification (user_id, event_key);
-create index idx_notification_user on notification (user_id, created_at desc);
+create unique index if not exists uk_notification on notification (user_id, event_key);
+create index if not exists idx_notification_user on notification (user_id, created_at desc);
 
 -- ========== 05 交易（订单、占用、变更、交接、款项） ==========
 
-create table trade_order (
+create table if not exists trade_order (
     id                    bigint generated always as identity primary key,
     order_no              varchar(32) not null,
     buyer_id              bigint not null references app_user(id),
@@ -304,19 +305,19 @@ create table trade_order (
         and return_due_date > start_date
         and base_rent_cents is not null and base_rent_cents >= 0))
 );
-create index idx_order_buyer on trade_order (buyer_id, created_at desc);
-create index idx_order_owner on trade_order (owner_id, created_at desc);
-create index idx_order_stage_deadline on trade_order (stage, response_deadline_at);
-create index idx_order_item on trade_order (item_id, created_at desc);
+create index if not exists idx_order_buyer on trade_order (buyer_id, created_at desc);
+create index if not exists idx_order_owner on trade_order (owner_id, created_at desc);
+create index if not exists idx_order_stage_deadline on trade_order (stage, response_deadline_at);
+create index if not exists idx_order_item on trade_order (item_id, created_at desc);
 
-create table item_occupancy (
+create table if not exists item_occupancy (
     item_id     bigint primary key references item(id),
     order_id    bigint not null unique references trade_order(id),
     occupied_at timestamptz not null default now(),
     released_at timestamptz
 );
 
-create table order_event (
+create table if not exists order_event (
     id         bigint generated always as identity primary key,
     order_id   bigint not null references trade_order(id),
     event_type varchar(32) not null,
@@ -327,9 +328,9 @@ create table order_event (
     details    jsonb,
     created_at timestamptz not null default now()
 );
-create index idx_order_event_order on order_event (order_id, created_at);
+create index if not exists idx_order_event_order on order_event (order_id, created_at);
 
-create table order_change (
+create table if not exists order_change (
     id            bigint generated always as identity primary key,
     order_id      bigint not null references trade_order(id),
     change_type   varchar(20) not null,
@@ -343,10 +344,10 @@ create table order_change (
     constraint ck_change_type check (change_type in ('CANCEL','RESCHEDULE','RETURN_SCHEDULE','AMOUNT_ADJUST')),
     constraint ck_change_status check (status in ('PENDING','ACCEPTED','REJECTED','WITHDRAWN'))
 );
-create unique index uk_change_pending on order_change (order_id, change_type) where status = 'PENDING';
-create index idx_change_order on order_change (order_id, created_at desc);
+create unique index if not exists uk_change_pending on order_change (order_id, change_type) where status = 'PENDING';
+create index if not exists idx_change_order on order_change (order_id, created_at desc);
 
-create table handover_record (
+create table if not exists handover_record (
     id            bigint generated always as identity primary key,
     order_id      bigint not null references trade_order(id),
     kind          varchar(10) not null,
@@ -364,9 +365,9 @@ create table handover_record (
     constraint ck_handover_status check (status in ('SUBMITTED','CONFIRMED','SUPERSEDED')),
     constraint ck_handover_item_state check (item_state is null or item_state in ('AVAILABLE','OFF_SHELF'))
 );
-create index idx_handover_order on handover_record (order_id, kind, revision);
+create index if not exists idx_handover_order on handover_record (order_id, kind, revision);
 
-create table handover_confirmation (
+create table if not exists handover_confirmation (
     id           bigint generated always as identity primary key,
     handover_id  bigint not null references handover_record(id),
     user_id      bigint not null references app_user(id),
@@ -374,7 +375,7 @@ create table handover_confirmation (
     constraint uk_handover_confirm unique (handover_id, user_id)
 );
 
-create table fund_record (
+create table if not exists fund_record (
     id              bigint generated always as identity primary key,
     order_id        bigint not null references trade_order(id),
     fund_type       varchar(16) not null,
@@ -394,9 +395,9 @@ create table fund_record (
     constraint ck_fund_amount check (amount_cents >= 0),
     constraint ck_fund_parties check (payer_id <> payee_id)
 );
-create index idx_fund_order on fund_record (order_id);
+create index if not exists idx_fund_order on fund_record (order_id);
 
-create table fund_confirmation (
+create table if not exists fund_confirmation (
     id         bigint generated always as identity primary key,
     fund_id    bigint not null references fund_record(id),
     user_id    bigint not null references app_user(id),
@@ -410,7 +411,7 @@ create table fund_confirmation (
 
 -- ---------- 06 治理：举报 / 纠纷 / 处罚 / 申诉 ----------
 
-create table case_record (
+create table if not exists case_record (
     id             bigint generated always as identity primary key,
     kind           varchar(16) not null,
     reporter_id    bigint not null references app_user(id),
@@ -430,11 +431,11 @@ create table case_record (
     constraint ck_case_ref check (ref_type in ('ITEM','MESSAGE','USER','ORDER','DEMAND')),
     constraint ck_case_order check (kind = 'CONTENT_REPORT' or order_id is not null)
 );
-create index idx_case_status on case_record (status, created_at desc);
-create index idx_case_target on case_record (target_user_id, status);
-create index idx_case_order on case_record (order_id);
+create index if not exists idx_case_status on case_record (status, created_at desc);
+create index if not exists idx_case_target on case_record (target_user_id, status);
+create index if not exists idx_case_order on case_record (order_id);
 
-create table sanction (
+create table if not exists sanction (
     id            bigint generated always as identity primary key,
     user_id       bigint not null references app_user(id),
     case_id       bigint references case_record(id),
@@ -452,10 +453,10 @@ create table sanction (
     constraint ck_sanction_type check (sanction_type in ('PUBLISH_BAN','ITEM_TAKEDOWN','NEW_ORDER_BAN','ACCOUNT_SUSPENDED')),
     constraint ck_sanction_status check (status in ('ACTIVE','EXPIRED','LIFTED'))
 );
-create index idx_sanction_user on sanction (user_id, status);
-create index idx_sanction_expire on sanction (status, expires_at);
+create index if not exists idx_sanction_user on sanction (user_id, status);
+create index if not exists idx_sanction_expire on sanction (status, expires_at);
 
-create table appeal (
+create table if not exists appeal (
     id              bigint generated always as identity primary key,
     sanction_id     bigint not null references sanction(id),
     appellant_id    bigint not null references app_user(id),
@@ -475,7 +476,7 @@ create table appeal (
 
 -- ---------- 07 服务台账 ----------
 
-create table service_ledger (
+create table if not exists service_ledger (
     id               bigint generated always as identity primary key,
     item_name        varchar(64) not null,
     direction        varchar(8) not null,
@@ -491,11 +492,11 @@ create table service_ledger (
     constraint ck_ledger_direction check (direction in ('INCOME','EXPENSE')),
     constraint ck_ledger_amount check (amount_cents >= 0)
 );
-create unique index uk_ledger_fund on service_ledger (fund_id) where fund_id is not null;
-create index idx_ledger_time on service_ledger (created_at desc);
+create unique index if not exists uk_ledger_fund on service_ledger (fund_id) where fund_id is not null;
+create index if not exists idx_ledger_time on service_ledger (created_at desc);
 
 -- ---------- 08 求租需求 ----------
-create table rental_demand (
+create table if not exists rental_demand (
     id                   bigint generated always as identity primary key,
     publisher_id         bigint not null references app_user(id),
     category_id          bigint not null references category(id),
@@ -519,11 +520,11 @@ create table rental_demand (
     constraint ck_demand_range check (return_date > start_date),
     constraint ck_demand_budget check (max_daily_rent_cents > 0)
 );
-create index idx_demand_list on rental_demand (category_id, status, expires_at);
-create index idx_demand_publisher on rental_demand (publisher_id, status);
+create index if not exists idx_demand_list on rental_demand (category_id, status, expires_at);
+create index if not exists idx_demand_publisher on rental_demand (publisher_id, status);
 
 -- ---------- 09 评价 ----------
-create table review (
+create table if not exists review (
     id          bigint generated always as identity primary key,
     order_id    bigint not null references trade_order(id),
     reviewer_id bigint not null references app_user(id),
@@ -536,10 +537,10 @@ create table review (
     constraint ck_review_score check (score between 1 and 5),
     constraint ck_review_status check (status in ('VISIBLE','HIDDEN'))
 );
-create index idx_review_target on review (target_id, status);
+create index if not exists idx_review_target on review (target_id, status);
 
 -- ---------- 10 AI 任务（09 运营统计读取调用指标） ----------
-create table ai_task (
+create table if not exists ai_task (
     id                bigint generated always as identity primary key,
     flow_type         varchar(20) not null,
     initiator_id      bigint not null references app_user(id),
@@ -557,5 +558,5 @@ create table ai_task (
     constraint ck_ai_status check (status in ('PENDING','PROCESSING','SUCCEEDED','FAILED')),
     constraint ck_ai_ref check (ref_type is null or ref_type in ('ITEM','DEMAND','ORDER','MESSAGE','CATEGORY'))
 );
-create index idx_ai_task_user on ai_task (initiator_id, flow_type, created_at desc);
-create index idx_ai_task_status on ai_task (status);
+create index if not exists idx_ai_task_user on ai_task (initiator_id, flow_type, created_at desc);
+create index if not exists idx_ai_task_status on ai_task (status);

@@ -10,7 +10,7 @@ spring:
     password: ${DB_PASSWORD:educycle}
   sql:
     init:
-      # 启动时执行建库脚本（空库一次建全；结构变化改脚本并重建数据库）
+      # 启动时执行建库脚本（幂等，可重复执行；结构变化改脚本，已有库需手动同步）
       mode: always
       schema-locations: classpath:db/schema.sql
       data-locations: classpath:db/data.sql
