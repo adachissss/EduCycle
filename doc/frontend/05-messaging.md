@@ -99,7 +99,7 @@
 |---|---|
 | ORDER | `/orders/{refId}` |
 | ITEM | `/items/{refId}` |
-| FUND | 所属订单详情 `/orders/{orderId}`（通知 ref 为款项时按订单跳转；列表展示“款项”标签，跳转后用户可在款项区核对） |
+| FUND | 我的订单 `/orders`（通知 ref 为款项 ID，无“款项 → 订单”查询接口；用户从列表进入对应订单的款项区核对） |
 | CASE | `/cases/{refId}` |
 | SANCTION | `/sanctions` |
 | VERIFICATION | `/verification` |

@@ -140,6 +140,7 @@ frontend/
 | 审核 | 商品审核 | `/admin/items` | REVIEWER、ADMIN |
 | 审核 | 求租审核 | `/admin/demands` | REVIEWER、ADMIN |
 | 交易 | 订单监控 | `/admin/orders` | REVIEWER、ADMIN |
+| 交易 | 会话监管 | `/admin/conversations` | REVIEWER、ADMIN |
 | 治理 | 案件处理 | `/admin/cases` | REVIEWER、ADMIN |
 | 治理 | 处罚管理 | `/admin/sanctions` | REVIEWER、ADMIN |
 | 治理 | 申诉复核 | `/admin/appeals` | REVIEWER、ADMIN |

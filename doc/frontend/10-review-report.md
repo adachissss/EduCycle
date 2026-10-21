@@ -48,7 +48,7 @@
 ### 3.2 评价治理 `/admin/reviews`
 
 - 筛选栏：`status`（全部/VISIBLE 显示中/HIDDEN 已隐藏）。
-- 表格列：评价人（昵称）、被评价人（昵称）、分数、内容（摘要）、订单号（→ `/admin/orders/{orderId}`）、状态、时间、操作。
+- 表格列：评价人（昵称）、被评价人（昵称）、分数、内容（摘要）、订单号（文本展示，可复制到订单监控检索）、状态、时间、操作。
 - 行操作：
   - 隐藏（VISIBLE）：`ReasonModal`（必填）→ `POST hide`；
   - 恢复（HIDDEN）：确认 Modal → `POST show`。

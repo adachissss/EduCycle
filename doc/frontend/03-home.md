@@ -71,7 +71,7 @@
 
 - 数据：`GET /orders?page=0&size=20`（全 tab），客户端筛选计数：
   - 待我响应：`stage = PENDING_RESPONSE` 且当前用户为物主 → “X 单待响应，超时将自动取消” → `/orders?tab=sold`。
-  - 待交接/归还：`stage ∈ {AWAITING_HANDOVER, AWAITING_RETURN}` 且与当前用户相关 → “X 单待交接/归还” → `/orders`。
+  - 待交接/归还：`stage ∈ {AWAITING_HANDOVER, AWAITING_RETURN}` 的订单 → “X 单待交接/归还” → `/orders`。
 - 无待办：整块隐藏。
 - 列表数据用于展示计数与提示，订单操作不在首页进行。
 
