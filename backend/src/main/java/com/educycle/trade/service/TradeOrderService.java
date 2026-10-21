@@ -9,6 +9,7 @@ import com.educycle.catalog.domain.ReviewStatus;
 import com.educycle.catalog.repository.CategoryRepository;
 import com.educycle.catalog.repository.ItemRepository;
 import com.educycle.infrastructure.common.AuthStatus;
+import com.educycle.infrastructure.common.DemandQueryPort;
 import com.educycle.infrastructure.common.NotificationEvent;
 import com.educycle.infrastructure.common.SanctionCodes;
 import com.educycle.infrastructure.common.SanctionQueryPort;
@@ -91,6 +92,7 @@ public class TradeOrderService {
     private final SanctionQueryPort sanctionQueryPort;
     private final ConversationService conversationService;
     private final EduCycleProperties props;
+    private final DemandQueryPort demandQueryPort;
 
     @PersistenceContext
     private EntityManager em;
@@ -112,7 +114,8 @@ public class TradeOrderService {
                              RateLimiter rateLimiter,
                              SanctionQueryPort sanctionQueryPort,
                              ConversationService conversationService,
-                             EduCycleProperties props) {
+                             EduCycleProperties props,
+                             DemandQueryPort demandQueryPort) {
         this.orderRepository = orderRepository;
         this.occupancyRepository = occupancyRepository;
         this.eventRepository = eventRepository;
@@ -131,6 +134,7 @@ public class TradeOrderService {
         this.sanctionQueryPort = sanctionQueryPort;
         this.conversationService = conversationService;
         this.props = props;
+        this.demandQueryPort = demandQueryPort;
     }
 
     // ---------- 试算（05 §3.1） ----------
@@ -263,6 +267,14 @@ public class TradeOrderService {
         if (orderRepository.countByBuyerIdAndStage(buyerId, OrderStage.PENDING_RESPONSE)
                 >= props.getTrade().getMaxPendingOrders()) {
             throw new BizException(ErrorCode.PENDING_ORDER_LIMIT, "待响应订单已达上限");
+        }
+
+        // 来源求租需求（08 §3）：ACTIVE、未过期且属于当前用户
+        if (req.sourceDemandId() != null) {
+            long demandId = req.sourceDemandId();
+            if (!demandQueryPort.isOrderableDemand(demandId, buyerId)) {
+                throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "求租需求不可用");
+            }
         }
 
         // 1. 先插入订单行（幂等键 + 行锁）
@@ -494,7 +506,7 @@ public class TradeOrderService {
 
         return new OrderDto.DetailResponse(
                 String.valueOf(o.getId()), o.getOrderNo(), o.getOrderType().name(),
-                o.getStage().name(), o.getDisputeFlag(),
+                o.getStage().name(), o.getDisputeFlag(), o.getSourceDemandId(),
                 new OrderDto.DetailItem(String.valueOf(o.getItemId()),
                         (String) snapItem.get("title"), firstImageOf(snap), categoryNameOf(snap)),
                 new OrderDto.UserBrief(buyer.getId(), buyer.getNickname()),

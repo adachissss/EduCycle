@@ -66,6 +66,7 @@ public class CaseService {
     private final FundRecordRepository fundRepository;
     private final SanctionRepository sanctionRepository;
     private final AppealRepository appealRepository;
+    private final com.educycle.demand.repository.RentalDemandRepository demandRepository;
     private final UserCapabilityService capabilityService;
     private final RateLimiter rateLimiter;
     private final UserNotifier notifier;
@@ -83,6 +84,7 @@ public class CaseService {
                        FundRecordRepository fundRepository,
                        SanctionRepository sanctionRepository,
                        AppealRepository appealRepository,
+                       com.educycle.demand.repository.RentalDemandRepository demandRepository,
                        UserCapabilityService capabilityService,
                        RateLimiter rateLimiter,
                        UserNotifier notifier,
@@ -99,6 +101,7 @@ public class CaseService {
         this.fundRepository = fundRepository;
         this.sanctionRepository = sanctionRepository;
         this.appealRepository = appealRepository;
+        this.demandRepository = demandRepository;
         this.capabilityService = capabilityService;
         this.rateLimiter = rateLimiter;
         this.notifier = notifier;
@@ -372,7 +375,15 @@ public class CaseService {
                         .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
                 yield o.getBuyerId().equals(me) ? o.getOwnerId() : o.getBuyerId();
             }
-            case DEMAND -> throw new BizException(ErrorCode.VALIDATION_ERROR, "求购案件暂不支持");
+            case DEMAND -> {
+                com.educycle.demand.domain.RentalDemand demand =
+                        demandRepository.findById(targetId)
+                                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"));
+                if (demand.getPublisherId().equals(me)) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "不能举报自己的求租需求");
+                }
+                yield demand.getPublisherId();
+            }
         };
     }
 
@@ -385,6 +396,11 @@ public class CaseService {
             if (order.isPresent() && order.get().isParticipant(viewerId)) {
                 return true;
             }
+        }
+        if (c.getRefType() == CaseRefType.DEMAND) {
+            return demandRepository.findById(c.getRefId())
+                    .map(d -> d.getPublisherId().equals(viewerId))
+                    .orElse(false);
         }
         return false;
     }

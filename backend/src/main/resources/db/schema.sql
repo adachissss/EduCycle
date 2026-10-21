@@ -493,3 +493,31 @@ create table service_ledger (
 );
 create unique index uk_ledger_fund on service_ledger (fund_id) where fund_id is not null;
 create index idx_ledger_time on service_ledger (created_at desc);
+
+-- ---------- 08 求租需求 ----------
+create table rental_demand (
+    id                   bigint generated always as identity primary key,
+    publisher_id         bigint not null references app_user(id),
+    category_id          bigint not null references category(id),
+    title                varchar(80) not null,
+    purpose              text not null default '',
+    start_date           date not null,
+    return_date          date not null,
+    max_daily_rent_cents bigint not null,
+    required_attrs       jsonb not null default '{}',
+    deposit_budget_cents bigint,
+    meeting_place_id     bigint references meeting_place(id),
+    status               varchar(16) not null default 'PENDING',
+    review_reason        varchar(255),
+    reviewed_by          bigint references app_user(id),
+    reviewed_at          timestamptz,
+    expires_at           timestamptz not null,
+    resolved_at          timestamptz,
+    created_at           timestamptz not null default now(),
+    updated_at           timestamptz not null default now(),
+    constraint ck_demand_status check (status in ('DRAFT','PENDING','ACTIVE','RESOLVED','CLOSED','EXPIRED')),
+    constraint ck_demand_range check (return_date > start_date),
+    constraint ck_demand_budget check (max_daily_rent_cents > 0)
+);
+create index idx_demand_list on rental_demand (category_id, status, expires_at);
+create index idx_demand_publisher on rental_demand (publisher_id, status);

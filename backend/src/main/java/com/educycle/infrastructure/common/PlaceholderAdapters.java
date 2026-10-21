@@ -34,4 +34,10 @@ public class PlaceholderAdapters {
     public ServiceFeeLedgerPort placeholderServiceFeeLedgerPort() {
         return new EmptyServiceFeeLedgerPort();
     }
+
+    @Bean
+    @ConditionalOnMissingBean(DemandQueryPort.class)
+    public DemandQueryPort placeholderDemandQueryPort() {
+        return new EmptyDemandQueryPort();
+    }
 }

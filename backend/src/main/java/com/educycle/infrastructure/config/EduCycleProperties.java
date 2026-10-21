@@ -71,6 +71,7 @@ public class EduCycleProperties {
         private int messagePerMinute = 30;
         private int orderPerHour = 10;
         private int casePerDay = 5;
+        private int demandPerDay = 5;
         private int aiPerDay = 20;
     }
 

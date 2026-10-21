@@ -1,0 +1,109 @@
+package com.educycle.demand.dto;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+/** 求租需求接口 DTO（08 §2）。金额单位：分。 */
+public final class DemandDto {
+
+    private DemandDto() {
+    }
+
+    /** 发布 / 修改共用字段；submit=true 发布即进审核。 */
+    public record CreateRequest(
+            @NotBlank @Size(min = 1, max = 80) String title,
+            @Size(max = 500) String purpose,
+            @NotNull @JsonSerialize(using = ToStringSerializer.class) Long categoryId,
+            @NotNull LocalDate startDate,
+            @NotNull LocalDate returnDate,
+            @NotNull @Positive Long maxDailyRentCents,
+            Map<String, String> requiredAttrs,
+            Long depositBudgetCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
+            Boolean submit) {
+    }
+
+    public record CreateResponse(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String status) {
+    }
+
+    public record Publisher(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String nickname,
+            @JsonSerialize(using = ToStringSerializer.class) String avatarFileId) {
+    }
+
+    public record ListItem(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String title,
+            @JsonSerialize(using = ToStringSerializer.class) String categoryId,
+            String categoryName,
+            LocalDate startDate,
+            LocalDate returnDate,
+            Long maxDailyRentCents,
+            Map<String, String> requiredAttrs,
+            Publisher publisher) {
+    }
+
+    public record DetailResponse(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String title,
+            String purpose,
+            @JsonSerialize(using = ToStringSerializer.class) String categoryId,
+            String categoryName,
+            LocalDate startDate,
+            LocalDate returnDate,
+            Long maxDailyRentCents,
+            Map<String, String> requiredAttrs,
+            Long depositBudgetCents,
+            String meetingPlaceName,
+            Instant expiresAt,
+            String status,
+            String reviewReason,
+            Publisher publisher,
+            Instant createdAt) {
+    }
+
+    /** 候选商品（08 §2.1 规则匹配）：硬条件已过滤；unmet 仅提示不拦截。 */
+    public record MatchCandidate(
+            @JsonSerialize(using = ToStringSerializer.class) String itemId,
+            String title,
+            List<String> images,
+            Long dailyRentCents,
+            Long depositCents,
+            List<String> matchReasons,
+            List<String> unmet) {
+    }
+
+    public record MatchResponse(List<MatchCandidate> candidates, int count) {
+    }
+
+    public record AdminListItem(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String title,
+            String categoryName,
+            LocalDate startDate,
+            LocalDate returnDate,
+            Long maxDailyRentCents,
+            String status,
+            String reviewReason,
+            String publisherNickname,
+            Instant createdAt) {
+    }
+
+    public record RejectRequest(@NotBlank @Size(max = 255) String reason) {
+    }
+
+    public record CloseRequest(Boolean resolved) {
+    }
+}
