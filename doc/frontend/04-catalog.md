@@ -135,7 +135,7 @@
 - 操作栏：保存草稿（`submit=false`）/ 提交审核（`submit=true`）；编辑页同（`PATCH` 后按规则可能回 PENDING）。
 - 编辑页顶部提示条：
   - “修改标题、描述、图片、品类、瑕疵、属性、配件将触发重新审核；价格修改不触发”；
-  - `OCCUIED`/`RENTING_OUT`/`SOLD`：整页只读 + “当前状态不可编辑”。
+  - `OCCUPIED`/`RENTING_OUT`/`SOLD`：整页只读 + “当前状态不可编辑”。
 - AI 发布助手入口（12 §3.2）：页面顶部“拍照 AI 生成”卡（12 未接入时不显示）：选 ≤3 张图 + 品类提示 + 补充说明 → 任务完成后把 `title/description/categoryCode/conditionGrade` 写入表单（可修改），并展示 `conditionClues/unknownFields/questions` 提示区。
 
 错误分支（提交时）：
