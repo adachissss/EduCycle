@@ -33,6 +33,17 @@ public final class AuditActions {
     public static final String SANCTION_LIFT = "SANCTION_LIFT";
     public static final String APPEAL_SUBMIT = "APPEAL_SUBMIT";
     public static final String APPEAL_REVIEW = "APPEAL_REVIEW";
+    /** 服务台账（07 §2） */
+    public static final String LEDGER_EXPENSE_RECORD = "LEDGER_EXPENSE_RECORD";
+    public static final String LEDGER_EXPORT = "LEDGER_EXPORT";
+    /** 求租需求审核（08 §2.2） */
+    public static final String DEMAND_SUBMIT = "DEMAND_SUBMIT";
+    public static final String DEMAND_APPROVE = "DEMAND_APPROVE";
+    public static final String DEMAND_REJECT = "DEMAND_REJECT";
+    public static final String DEMAND_CLOSE = "DEMAND_CLOSE";
+    /** 评价治理（09 §2.2） */
+    public static final String REVIEW_HIDE = "REVIEW_HIDE";
+    public static final String REVIEW_SHOW = "REVIEW_SHOW";
 
     private AuditActions() {
     }

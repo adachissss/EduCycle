@@ -138,7 +138,8 @@ public class FundService {
     @Transactional
     public void declare(long actorId, long fundId, String note) {
         FundRecord fund = requireFund(fundId);
-        TradeOrder order = orderService.requireParticipant(fund.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
+                fund.getPayerId(), fund.getPayeeId());
         if (!fund.getPayerId().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅付款方可声明");
         }
@@ -158,7 +159,8 @@ public class FundService {
     @Transactional
     public void confirm(long actorId, long fundId, String note) {
         FundRecord fund = requireFund(fundId);
-        TradeOrder order = orderService.requireParticipant(fund.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
+                fund.getPayerId(), fund.getPayeeId());
         if (!fund.getPayeeId().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅收款方可确认");
         }
@@ -178,7 +180,8 @@ public class FundService {
     @Transactional
     public void dispute(long actorId, long fundId, String note) {
         FundRecord fund = requireFund(fundId);
-        TradeOrder order = orderService.requireParticipant(fund.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
+                fund.getPayerId(), fund.getPayeeId());
         if (Boolean.TRUE.equals(fund.getDisputed())) {
             throw new BizException(ErrorCode.FUND_STATE_CONFLICT, "款项已存在异议");
         }
@@ -203,7 +206,8 @@ public class FundService {
     @Transactional
     public void resolve(long actorId, long fundId, String note) {
         FundRecord fund = requireFund(fundId);
-        TradeOrder order = orderService.requireParticipant(fund.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
+                fund.getPayerId(), fund.getPayeeId());
         if (!Boolean.TRUE.equals(fund.getDisputed())) {
             throw new BizException(ErrorCode.FUND_STATE_CONFLICT, "款项不存在异议");
         }
@@ -224,7 +228,8 @@ public class FundService {
     @Transactional
     public void withdraw(long actorId, long fundId) {
         FundRecord fund = requireFund(fundId);
-        TradeOrder order = orderService.requireParticipant(fund.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
+                fund.getPayerId(), fund.getPayeeId());
         if (fund.getFundType() != FundType.ADJUSTMENT && fund.getFundType() != FundType.DEPOSIT_RETURN) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "核心款项不能撤回");
         }

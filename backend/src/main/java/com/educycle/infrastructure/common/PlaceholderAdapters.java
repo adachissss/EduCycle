@@ -28,4 +28,10 @@ public class PlaceholderAdapters {
     public OrderViewPort placeholderOrderViewPort() {
         return new EmptyOrderViewPort();
     }
+
+    @Bean
+    @ConditionalOnMissingBean(ServiceFeeLedgerPort.class)
+    public ServiceFeeLedgerPort placeholderServiceFeeLedgerPort() {
+        return new EmptyServiceFeeLedgerPort();
+    }
 }

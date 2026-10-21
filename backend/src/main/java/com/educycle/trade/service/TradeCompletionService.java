@@ -1,6 +1,7 @@
 package com.educycle.trade.service;
 
 import com.educycle.catalog.domain.Availability;
+import com.educycle.infrastructure.common.ServiceFeeLedgerPort;
 import com.educycle.catalog.domain.Item;
 import com.educycle.catalog.repository.ItemRepository;
 import com.educycle.trade.domain.FundConfirmState;
@@ -42,6 +43,7 @@ public class TradeCompletionService {
     private final HandoverConfirmationRepository handoverConfirmationRepository;
     private final ItemRepository itemRepository;
     private final TradeOrderService orderService;
+    private final ServiceFeeLedgerPort serviceFeeLedgerPort;
 
     public TradeCompletionService(TradeOrderRepository orderRepository,
                                   FundRecordRepository fundRepository,
@@ -49,7 +51,8 @@ public class TradeCompletionService {
                                   HandoverRecordRepository handoverRepository,
                                   HandoverConfirmationRepository handoverConfirmationRepository,
                                   ItemRepository itemRepository,
-                                  TradeOrderService orderService) {
+                                  TradeOrderService orderService,
+                                  ServiceFeeLedgerPort serviceFeeLedgerPort) {
         this.orderRepository = orderRepository;
         this.fundRepository = fundRepository;
         this.fundConfirmationRepository = fundConfirmationRepository;
@@ -57,6 +60,7 @@ public class TradeCompletionService {
         this.handoverConfirmationRepository = handoverConfirmationRepository;
         this.itemRepository = itemRepository;
         this.orderService = orderService;
+        this.serviceFeeLedgerPort = serviceFeeLedgerPort;
     }
 
     /** 阶段推进判定（05 §2 流转表）；调用方须持有订单行锁的同事务内调用。 */
@@ -118,6 +122,8 @@ public class TradeCompletionService {
         orderService.releaseOccupancy(order, itemTarget);
         Map<String, Object> details = new HashMap<>();
         details.put("itemAvailability", itemTarget.name());
+        // 07 §1：服务费款项结清且平台收款时同事务入账服务收入台账
+        serviceFeeLedgerPort.recordServiceFeeOnCompletion(order.getId());
         long eventId = orderService.recordEvent(order, "ORDER_COMPLETED",
                 OrderStage.AWAITING_SETTLEMENT.name(), OrderStage.COMPLETED.name(),
                 null, null, details);

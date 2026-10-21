@@ -526,6 +526,24 @@ public class TradeOrderService {
         orderRepository.save(order);
     }
 
+    /**
+     * 款项操作访问判定（05 §3.6）：参与者、本款项收付款人（如平台服务费收款账号）
+     * 或后台均可；其他用户视为不存在。
+     */
+    public TradeOrder requireFundAccess(long orderId, long userId, boolean writeLock,
+                                        long payerId, long payeeId) {
+        TradeOrder order = writeLock
+                ? orderRepository.lockById(orderId).orElseThrow(
+                        () -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"))
+                : orderRepository.findById(orderId)
+                        .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (!order.isParticipant(userId) && userId != payerId && userId != payeeId
+                && !isBackend(userId)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+        }
+        return order;
+    }
+
     public TradeOrder requireOrder(long orderId) {
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
