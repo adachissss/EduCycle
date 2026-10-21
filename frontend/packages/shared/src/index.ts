@@ -7,3 +7,4 @@ export * from './components/FileUpload';
 export * from './components/ReasonModal';
 export * from './components/PageHeader';
 export * from './hooks/useErrorHandler';
+export * from './hooks/useRhfInput';
