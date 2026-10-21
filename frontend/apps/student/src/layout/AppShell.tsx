@@ -58,11 +58,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [navigate, message]);
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout style={{ height: '100vh' }}>
       {!isMobile && (
         <LeftBar collapsed={collapsed} onCollapse={setCollapsed} disabled={disabled} onLogout={doLogout} />
       )}
-      <Layout>
+      <Layout style={{ overflow: 'hidden' }}>
         <TopBar onOpenMenu={isMobile ? () => setDrawerOpen(true) : undefined} />
         {suspended && (
           <Alert
@@ -74,7 +74,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             action={<a onClick={() => navigate('/sanctions')}>查看处罚</a>}
           />
         )}
-        <Layout.Content style={{ padding: isMobile ? 12 : 24, background: '#f5f5f5' }}>
+        <Layout.Content
+          style={{
+            padding: isMobile ? 12 : 24,
+            background: '#f5f5f5',
+            flex: 1,
+            overflowY: 'auto',
+            minHeight: 0,
+          }}
+        >
           {disabled && !inReadOnlyArea ? <DisabledAccountPanel /> : <>{children}</>}
         </Layout.Content>
       </Layout>

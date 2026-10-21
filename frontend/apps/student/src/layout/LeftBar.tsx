@@ -78,53 +78,54 @@ export function LeftBar({ collapsed, onCollapse, disabled, onLogout }: LeftBarPr
       onCollapse={onCollapse}
       collapsedWidth={64}
       theme="light"
-      style={{ borderRight: '1px solid #f0f0f0', position: 'relative' }}
+      style={{ borderRight: '1px solid #f0f0f0' }}
     >
-      <div
-        style={{
-          height: 56,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
-          fontWeight: 600,
-        }}
-      >
-        <ShopOutlined style={{ fontSize: 20, color: '#1677ff' }} />
-        {!collapsed && <span style={{ fontSize: 16 }}>{APP_TITLE}</span>}
-      </div>
-      <Menu
-        mode="inline"
-        selectedKeys={[selectedKey(location.pathname)]}
-        items={items}
-        onClick={({ key }) => navigate(key)}
-        style={{ borderRight: 0 }}
-      />
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          padding: 12,
-          borderTop: '1px solid #f0f0f0',
-          background: '#fff',
-        }}
-      >
-        <Space align="center" style={{ width: '100%' }}>
-          <AvatarImage fileId={user?.avatarFileId} size={36} />
-          {!collapsed && (
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <Typography.Text ellipsis style={{ display: 'block', maxWidth: 104 }}>
-                {user?.nickname ?? '—'}
-              </Typography.Text>
-              <StatusTag value={user?.authStatus ?? 'UNVERIFIED'} meta={AUTH_STATUS_META} />
-            </div>
-          )}
-          <Tooltip title="退出登录">
-            <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
-          </Tooltip>
-        </Space>
+      {/* flex 三段式：标题固定 / 菜单可滚动 / 用户卡固定底部，短窗口下菜单列表内部滚动 */}
+      <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <div
+          style={{
+            height: 56,
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            fontWeight: 600,
+          }}
+        >
+          <ShopOutlined style={{ fontSize: 20, color: '#1677ff' }} />
+          {!collapsed && <span style={{ fontSize: 16 }}>{APP_TITLE}</span>}
+        </div>
+        <Menu
+          mode="inline"
+          selectedKeys={[selectedKey(location.pathname)]}
+          items={items}
+          onClick={({ key }) => navigate(key)}
+          style={{ borderRight: 0, flex: 1, overflowY: 'auto' }}
+        />
+        <div
+          style={{
+            flexShrink: 0,
+            padding: 12,
+            borderTop: '1px solid #f0f0f0',
+            background: '#fff',
+          }}
+        >
+          <Space align="center" style={{ width: '100%' }}>
+            <AvatarImage fileId={user?.avatarFileId} size={36} />
+            {!collapsed && (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Typography.Text ellipsis style={{ display: 'block', maxWidth: 104 }}>
+                  {user?.nickname ?? '—'}
+                </Typography.Text>
+                <StatusTag value={user?.authStatus ?? 'UNVERIFIED'} meta={AUTH_STATUS_META} />
+              </div>
+            )}
+            <Tooltip title="退出登录">
+              <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
+            </Tooltip>
+          </Space>
+        </div>
       </div>
     </Layout.Sider>
   );
