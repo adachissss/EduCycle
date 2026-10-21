@@ -1,0 +1,100 @@
+import { PlusOutlined } from '@ant-design/icons';
+import { Button, message, Upload, UploadFile, UploadProps } from 'antd';
+import { useEffect, useState } from 'react';
+import type { FilePurpose } from '@educycle/api';
+import { uploadFile } from '@educycle/api';
+
+interface FileUploadProps {
+  purpose: FilePurpose;
+  /** 已上传的 fileId 列表（编辑态回填）。 */
+  value?: string[];
+  onChange?: (fileIds: string[]) => void;
+  maxCount?: number;
+  maxMB?: number;
+  accept?: string;
+  /** 图片用 picture-card 缩略图，非图片用文本列表。 */
+  image?: boolean;
+  tip?: string;
+}
+
+type Entry = UploadFile & { response?: string };
+
+/**
+ * 鉴权文件上传（POST /files，multipart file + purpose）。
+ * 成功返回 fileId 列表给表单；失败保留条目可重试。
+ */
+export function FileUpload({
+  purpose,
+  value = [],
+  onChange,
+  maxCount = 1,
+  maxMB = 5,
+  accept,
+  image = true,
+  tip,
+}: FileUploadProps) {
+  const [list, setList] = useState<Entry[]>([]);
+
+  // 挂载时回填已上传文件（仅初始化一次）
+  useEffect(() => {
+    if (value.length > 0) {
+      setList(
+        value.map((id) => ({
+          uid: `existing-${id}`,
+          name: `文件 ${id}`,
+          status: 'done',
+          response: id,
+        })),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const syncIds = (entries: Entry[]) => {
+    onChange?.(entries.filter((e) => e.response).map((e) => e.response as string));
+  };
+
+  const customRequest: UploadProps['customRequest'] = async ({ file, onSuccess, onError }) => {
+    try {
+      const res = await uploadFile(file as File, purpose);
+      onSuccess?.(res.fileId);
+    } catch (err) {
+      onError?.(err as Error);
+    }
+  };
+
+  return (
+    <div>
+      <Upload
+        listType={image ? 'picture-card' : 'text'}
+        fileList={list}
+        accept={accept}
+        maxCount={maxCount}
+        customRequest={customRequest}
+        beforeUpload={(file) => {
+          if (file.size > maxMB * 1024 * 1024) {
+            message.error(`文件大小不能超过 ${maxMB}MB`);
+            return Upload.LIST_IGNORE;
+          }
+          return true;
+        }}
+        onChange={({ fileList: next }) => {
+          setList(next as Entry[]);
+          syncIds(next as Entry[]);
+        }}
+      >
+        {list.length >= maxCount ? null : (
+          image ? (
+            <div>
+              <PlusOutlined />
+              <div style={{ marginTop: 4 }}>上传</div>
+            </div>
+          ) : (
+            <Button icon={<PlusOutlined />}>上传文件</Button>
+          )
+        )}
+      </Upload>
+      {tip ? <div style={{ marginTop: 8, color: '#8c8c8c', fontSize: 12 }}>{tip}</div> : null}
+    </div>
+  );
+}

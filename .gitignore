@@ -1,1 +1,9 @@
 .idea/
+node_modules/
+dist/
+*.local
+frontend/.pnpm-store/
+frontend/.corepack-home/
+.gradle-home/
+.corepack-home/
+.chrome-*/
