@@ -79,6 +79,7 @@ public class TradeCompletionService {
                     order.setStage(OrderStage.AWAITING_SETTLEMENT);
                     order.setHandoverAt(Instant.now());
                     orderRepository.save(order);
+                    settleIfReady(order);
                 } else if (order.getOrderType() == OrderType.RENTAL
                         && handoverConfirmed(order, HandoverKind.RENT_OUT)
                         && fundsSettled(order, true)) {
@@ -100,18 +101,26 @@ public class TradeCompletionService {
                     order.setReturnedAt(Instant.now());
                     orderRepository.save(order);
                 }
+                // 转入待结清后继续判定：款项已结清且押金等式成立（如 0 押金）时直接完成
+                settleIfReady(order);
             }
-            case AWAITING_SETTLEMENT -> {
-                if (!fundsSettled(order, false)) {
-                    return;
-                }
-                if (order.getOrderType() == OrderType.SALE) {
-                    complete(order, Availability.SOLD);
-                } else if (depositEquationHolds(order)) {
-                    complete(order, returnItemState(order));
-                }
-            }
+            case AWAITING_SETTLEMENT -> settleIfReady(order);
             default -> { }
+        }
+    }
+
+    /** 待结清状态下的完成判定（款项结清 + 押金等式）。 */
+    private void settleIfReady(TradeOrder order) {
+        if (order.getStage() != OrderStage.AWAITING_SETTLEMENT) {
+            return;
+        }
+        if (!fundsSettled(order, false)) {
+            return;
+        }
+        if (order.getOrderType() == OrderType.SALE) {
+            complete(order, Availability.SOLD);
+        } else if (depositEquationHolds(order)) {
+            complete(order, returnItemState(order));
         }
     }
 
