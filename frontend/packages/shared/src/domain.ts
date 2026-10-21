@@ -31,6 +31,29 @@ export const ROLE_META: Record<Role, EnumMeta> = {
   ADMIN: { label: '管理员', color: 'gold' },
 };
 
+// —— 商品（04） ——
+export const CONDITION_GRADE_META: Record<string, EnumMeta> = {
+  LIKE_NEW: { label: '几乎全新', color: 'success' },
+  VERY_GOOD: { label: '九成新', color: 'blue' },
+  GOOD: { label: '七成新', color: 'gold' },
+  FAIR: { label: '五成新及以下', color: 'default' },
+};
+
+export const ITEM_AVAILABILITY_META: Record<string, EnumMeta> = {
+  AVAILABLE: { label: '可交易', color: 'success' },
+  OCCUPIED: { label: '已预约', color: 'default' },
+  RENTING_OUT: { label: '租出中', color: 'default' },
+  SOLD: { label: '已售出', color: 'default' },
+  OFF_SHELF: { label: '已下架', color: 'warning' },
+};
+
+export const ITEM_REVIEW_STATUS_META: Record<string, EnumMeta> = {
+  DRAFT: { label: '草稿', color: 'default' },
+  PENDING: { label: '待审核', color: 'processing' },
+  APPROVED: { label: '已通过', color: 'success' },
+  REJECTED: { label: '已驳回', color: 'error' },
+};
+
 /** 处罚限制类型（后端 sanction_type）。 */
 export const SANCTION_TYPE_LABELS: Record<string, string> = {
   PUBLISH_BAN: '禁止发布',

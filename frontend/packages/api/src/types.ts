@@ -205,3 +205,300 @@ export interface AdminOverview {
   newOrders24h: number;
   activeItems: number;
 }
+
+// —— 品类（04） ——
+export type AttributeType = 'text' | 'select';
+
+export interface CategoryAttribute {
+  key: string;
+  label: string;
+  type: AttributeType;
+  /** type=select 时的取值列表。 */
+  options?: string[];
+  required?: boolean;
+}
+
+/** 参考价区间（分）。 */
+export interface ReferencePrice {
+  saleRange?: [number, number];
+  dailyRentRange?: [number, number];
+}
+
+/** 学生端品类视图（发布表单渲染）。 */
+export interface Category {
+  id: string;
+  code: string;
+  name: string;
+  saleEnabled: boolean;
+  rentalEnabled: boolean;
+  attributeSchema: CategoryAttribute[];
+}
+
+/** 管理端品类完整配置。 */
+export interface AdminCategory {
+  id: string;
+  code: string;
+  name: string;
+  saleEnabled: boolean;
+  rentalEnabled: boolean;
+  attributeSchema: CategoryAttribute[];
+  handoverTemplate: string[];
+  referencePrice: ReferencePrice | null;
+  sort: number;
+}
+
+/** 管理端品类更新（缺省字段不变更；code/name 不可改）。 */
+export interface AdminCategoryUpdateRequest {
+  saleEnabled?: boolean;
+  rentalEnabled?: boolean;
+  attributeSchema?: CategoryAttribute[];
+  handoverTemplate?: string[];
+  referencePrice?: ReferencePrice | null;
+  sort?: number;
+}
+
+// —— 商品（04） ——
+export type ConditionGrade = 'LIKE_NEW' | 'VERY_GOOD' | 'GOOD' | 'FAIR';
+export type ItemAvailability = 'AVAILABLE' | 'OCCUPIED' | 'RENTING_OUT' | 'SOLD' | 'OFF_SHELF';
+export type ItemReviewStatus = 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+
+/** 商品物主摘要（列表/详情）。 */
+export interface ItemOwner {
+  id: string;
+  nickname: string;
+  avatarFileId: string;
+  /** 评价聚合（09 未实现期间为 null）。 */
+  rating: { avgScore: string; count: number } | null;
+}
+
+/** 商品列表项（GET /items）。 */
+export interface ItemSummary {
+  id: string;
+  title: string;
+  images: string[];
+  categoryId: string;
+  categoryName: string;
+  conditionGrade: ConditionGrade;
+  forSale: boolean;
+  salePriceCents: number | null;
+  forRent: boolean;
+  dailyRentCents: number | null;
+  availability: ItemAvailability;
+  owner: ItemOwner;
+}
+
+/** 我的商品项（GET /items/mine，含审核状态）。 */
+export interface MyItem extends ItemSummary {
+  reviewStatus: ItemReviewStatus;
+  reviewReason: string | null;
+}
+
+/** 商品详情（GET /items/{id}）。 */
+export interface ItemDetail extends ItemSummary {
+  description: string;
+  flaws: string;
+  accessories: string[];
+  attrs: Record<string, string>;
+  depositCents: number;
+  minRentDays: number | null;
+  maxRentDays: number | null;
+  serviceFeeCents: number;
+  serviceFeeNote: string;
+  publishedAt: string | null;
+  /** 物主/后台视角返回。 */
+  reviewStatus?: ItemReviewStatus;
+  reviewReason?: string | null;
+}
+
+export interface ItemListParams {
+  keyword?: string;
+  categoryId?: string;
+  /** sale | rent（缺省=全部）。 */
+  mode?: 'sale' | 'rent';
+  /** 分，仅 mode 明确时有效。 */
+  priceMin?: number;
+  priceMax?: number;
+  page: number;
+  size: number;
+}
+
+export type MyItemStatus =
+  | 'all'
+  | 'draft'
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'off_shelf'
+  | 'sold'
+  | 'occupied'
+  | 'renting_out';
+
+/** 发布商品（POST /items）。 */
+export interface ItemCreateRequest {
+  categoryId: string;
+  title: string;
+  description?: string;
+  conditionGrade: ConditionGrade;
+  flaws?: string;
+  accessories?: string[];
+  imageFileIds?: string[];
+  attrs?: Record<string, string>;
+  forSale: boolean;
+  salePriceCents?: number;
+  forRent: boolean;
+  dailyRentCents?: number;
+  depositCents?: number;
+  minRentDays?: number;
+  maxRentDays?: number;
+  serviceFeeCents?: number;
+  serviceFeeNote?: string;
+  /** true=提交审核（PENDING），false=保存草稿（DRAFT）。 */
+  submit: boolean;
+}
+
+/** 编辑商品（PATCH /items/{id}，部分字段，缺省不变更）。 */
+export type ItemUpdateRequest = Partial<Omit<ItemCreateRequest, 'submit' | 'categoryId' | 'title' | 'conditionGrade'>> & {
+  categoryId?: string;
+  title?: string;
+  conditionGrade?: ConditionGrade;
+};
+
+export interface ItemPublishResponse {
+  id: string;
+  reviewStatus: ItemReviewStatus;
+}
+
+/** 编辑响应（内容类字段变更会回 PENDING）。 */
+export interface ItemEditResponse extends ItemPublishResponse {
+  availability: ItemAvailability;
+}
+
+export interface ItemShelfResponse {
+  id: string;
+  availability: ItemAvailability;
+}
+
+// —— 后台：商品审核 ——
+export interface AdminItemListItem {
+  id: string;
+  title: string;
+  categoryId: string;
+  categoryName: string;
+  conditionGrade: ConditionGrade;
+  forSale: boolean;
+  salePriceCents: number | null;
+  forRent: boolean;
+  dailyRentCents: number | null;
+  reviewStatus: ItemReviewStatus;
+  reviewReason: string | null;
+  availability: ItemAvailability;
+  createdAt: string;
+  publishedAt: string | null;
+  images: string[];
+  owner: { id: string; username: string; nickname: string; avatarFileId: string };
+}
+
+export interface AdminItemDetail extends Omit<ItemDetail, 'owner'> {
+  ownerUsername: string;
+  owner: ItemOwner;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  relatedOrderCount: number;
+}
+
+export interface AdminItemListParams {
+  reviewStatus?: ItemReviewStatus | 'ALL';
+  availability?: ItemAvailability;
+  categoryId?: string;
+  keyword?: string;
+  page: number;
+  size: number;
+}
+
+// —— 求租（03 首页预览用列表项） ——
+export interface DemandSummary {
+  id: string;
+  title: string;
+  categoryId: string;
+  categoryName: string;
+  /** YYYY-MM-DD。 */
+  startDate: string;
+  returnDate: string;
+  maxDailyRentCents: number | null;
+  requiredAttrs: Record<string, string>;
+  publisher: { id: string; nickname: string; avatarFileId: string };
+}
+
+export interface DemandListParams {
+  categoryId?: string;
+  keyword?: string;
+  page: number;
+  size: number;
+}
+
+// —— 订单（03 首页待办用列表项） ——
+export type OrderStage =
+  | 'PENDING_RESPONSE'
+  | 'AWAITING_HANDOVER'
+  | 'RENTING'
+  | 'AWAITING_RETURN'
+  | 'AWAITING_SETTLEMENT'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'ABNORMAL_CLOSED';
+
+export interface OrderSummary {
+  id: string;
+  orderNo: string;
+  orderType: string;
+  stage: OrderStage;
+  disputeFlag: boolean;
+  itemTitle: string;
+  itemImage: string | null;
+  counterparty: { id: string; nickname: string };
+  totalCents: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderListParams {
+  /** bought | sold | rented | rented_out（缺省=全部）。 */
+  tab?: string;
+  stage?: OrderStage;
+  page: number;
+  size: number;
+}
+
+// —— 处罚（03 首页横幅） ——
+export interface SanctionMineItem {
+  id: string;
+  level: string;
+  type: string;
+  reason: string;
+  effectiveAt: string;
+  /** 为空 = 至人工解除。 */
+  expiresAt: string | null;
+}
+
+export interface SanctionsMeResponse {
+  active: SanctionMineItem[];
+  recent: SanctionMineItem[];
+}
+
+// —— 会话（04 详情页“联系物主”） ——
+export interface Conversation {
+  id: string;
+  kind: 'ITEM' | 'ORDER';
+  partner: { id: string; nickname: string; avatarFileId: string };
+  item: { id: string; title: string; imageFileId: string | null } | null;
+  order: { id: string; orderNo: string; orderType: string; stage: string } | null;
+  lastMessage: { id: string; type: string; text: string | null; createdAt: string } | null;
+  unreadCount: number;
+  status: string;
+}
+
+export interface ConversationCreateRequest {
+  kind: 'ITEM' | 'ORDER';
+  itemId?: string;
+  orderId?: string;
+}

@@ -1,5 +1,10 @@
 import { api } from './client';
 import type {
+  AdminCategory,
+  AdminCategoryUpdateRequest,
+  AdminItemDetail,
+  AdminItemListParams,
+  AdminItemListItem,
   AdminOverview,
   AdminUserCreateRequest,
   AdminUserDetail,
@@ -8,14 +13,31 @@ import type {
   AdminUserRecovery,
   AdminVerificationItem,
   AdminVerificationListParams,
+  Category,
+  Conversation,
+  ConversationCreateRequest,
+  DemandListParams,
+  DemandSummary,
   FilePurpose,
   FileUploadResponse,
+  ItemCreateRequest,
+  ItemDetail,
+  ItemListParams,
+  ItemPublishResponse,
+  ItemShelfResponse,
+  ItemSummary,
+  ItemUpdateRequest,
   LoginResponse,
   MeResponse,
+  MyItem,
+  MyItemStatus,
   NoticeDto,
+  OrderListParams,
+  OrderSummary,
   Page,
   RegisterRequest,
   RegisterResponse,
+  SanctionsMeResponse,
   TokenPair,
   UnreadCountResponse,
   VerificationMeResponse,
@@ -112,3 +134,76 @@ export const approveVerification = (id: string) =>
 
 export const rejectVerification = (id: string, reason: string) =>
   api.post<void>(`/admin/verifications/${id}/reject`, { reason });
+
+// —— 品类（学生可读 + 发布表单） ——
+
+export const listCategories = () => api.get<Category[]>('/categories');
+
+// —— 商品（04） ——
+
+export const listItems = (params: ItemListParams) =>
+  api.get<Page<ItemSummary>>('/items', { params });
+
+export const listMyItems = (status: MyItemStatus = 'all', page = 0, size = 20) =>
+  api.get<Page<MyItem>>('/items/mine', { params: { status, page, size } });
+
+export const getItem = (id: string) => api.get<ItemDetail>(`/items/${id}`);
+
+/** 发布；submit=true 进 PENDING，false 存 DRAFT。 */
+export const createItem = (req: ItemCreateRequest) =>
+  api.post<ItemPublishResponse>('/items', req);
+
+export const updateItem = (id: string, req: ItemUpdateRequest) =>
+  api.patch<ItemPublishResponse>(`/items/${id}`, req);
+
+/** 草稿提交审核（仅 DRAFT → PENDING，其余 CONFLICT）。 */
+export const publishItem = (id: string) =>
+  api.post<ItemPublishResponse>(`/items/${id}/publish`);
+
+/** 上/下架（on=true 上架，需 APPROVED + OFF_SHELF）。 */
+export const setItemShelf = (id: string, on: boolean) =>
+  api.post<ItemShelfResponse>(`/items/${id}/shelf`, { on });
+
+// —— 求租（03 首页预览） ——
+
+export const listDemands = (params: DemandListParams) =>
+  api.get<Page<DemandSummary>>('/demands', { params });
+
+// —— 订单（03 首页待办；tab 缺省=全部） ——
+
+export const listOrders = (params: OrderListParams) =>
+  api.get<Page<OrderSummary>>('/orders', { params });
+
+// —— 处罚（03 首页横幅） ——
+
+export const getMySanctions = () => api.get<SanctionsMeResponse>('/sanctions/me');
+
+// —— 会话（04 详情页联系物主；幂等） ——
+
+export const createConversation = (req: ConversationCreateRequest) =>
+  api.post<Conversation>('/conversations', req);
+
+// —— 后台：商品审核（REVIEWER / ADMIN） ——
+
+export const listAdminItems = (params: AdminItemListParams) =>
+  api.get<Page<AdminItemListItem>>('/admin/items', { params });
+
+export const getAdminItem = (id: string) =>
+  api.get<AdminItemDetail>(`/admin/items/${id}`);
+
+/** 通过/驳回/下架均 204 无体。 */
+export const approveAdminItem = (id: string) =>
+  api.post<void>(`/admin/items/${id}/approve`);
+
+export const rejectAdminItem = (id: string, reason: string) =>
+  api.post<void>(`/admin/items/${id}/reject`, { reason });
+
+export const takedownAdminItem = (id: string, reason: string) =>
+  api.post<void>(`/admin/items/${id}/takedown`, { reason });
+
+// —— 后台：品类配置（ADMIN） ——
+
+export const listAdminCategories = () => api.get<AdminCategory[]>('/admin/categories');
+
+export const updateAdminCategory = (id: string, req: AdminCategoryUpdateRequest) =>
+  api.put<AdminCategory>(`/admin/categories/${id}`, req);
