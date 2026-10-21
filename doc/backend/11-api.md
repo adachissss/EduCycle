@@ -1,0 +1,345 @@
+# 11. 服务启动与接口总览
+
+面向前端开发与部署：服务如何启动、全局约定（认证/序列化/错误/分页）与全部接口清单。
+字段级细则与业务规则见各模块设计文档（02~10），本文不重复。
+
+## 1. 服务启动
+
+### 1.1 运行环境
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| JDK | 21 | 构建与运行 |
+| PostgreSQL | 18 | 唯一数据库（jsonb 承载属性/输出） |
+| Gradle | 9.3.x | 仓库自带 wrapper，无需另装 |
+
+### 1.2 环境变量
+
+| 变量 | 必填 | 默认值 | 说明 |
+|---|---|---|---|
+| `DB_URL` | 否 | `jdbc:postgresql://localhost:5432/educycle` | 数据库连接串 |
+| `DB_USER` / `DB_PASSWORD` | 否 | `educycle` / `educycle` | 数据库账号 |
+| `JWT_SECRET` | 生产必填 | 开发默认值 | 长度 ≥ 32 字节 |
+| `FILE_DIR` | 否 | `./data/files` | 文件存储目录（容器内 `/data/educycle/files`） |
+| `AI_API_KEY` | 否 | 空 | DeepSeek key；未设置时 AI 任务返回 `AI_NOT_CONFIGURED`，其余功能不受影响 |
+| `AI_BASE_URL` | 否 | `https://api.deepseek.com` | OpenAI 兼容端点 |
+| `AI_MODEL` | 否 | `deepseek-flash` | 模型 ID |
+| `EDUCYCLE_ADMIN_INITIAL_PASSWORD` | 否 | 空 | 设置且 `admin` 用户不存在时，启动创建初始管理员（账号 `admin`，ADMIN 角色、已认证）；未设置跳过并告警 |
+
+### 1.3 本地开发启动
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/temurin-21   # 无 PATH java 时
+cd backend
+DB_URL=jdbc:postgresql://localhost:5432/educycle \
+DB_USER=educycle DB_PASSWORD=educycle \
+JWT_SECRET='dev-local-secret-0123456789-0123456789abcdef' \
+AI_API_KEY='sk-...' \
+./gradlew bootRun
+```
+
+- 服务端口 `8080`；健康检查 `GET /actuator/health`（公开）。
+- **数据库初始化**：启动时执行 `db/schema.sql`（建表）+ `db/data.sql`（种子品类/面交点）。脚本面向空库、不做增量迁移——结构变化时改脚本并重建数据库。
+- AI 提示词为 classpath 资源 `ai/prompts/*.md`，随包发布，启动时缺失即启动失败。
+
+### 1.4 Docker 构建与运行
+
+```bash
+docker build -t educycle-backend -f backend/Dockerfile backend/
+docker run -d -p 8080:8080 \
+  -e DB_URL=... -e DB_USER=... -e DB_PASSWORD=... \
+  -e JWT_SECRET=... \
+  -e AI_API_KEY=... \
+  -e EDUCYCLE_ADMIN_INITIAL_PASSWORD='初始密码' \
+  -v educycle-files:/data/educycle/files \
+  educycle-backend
+```
+
+多阶段构建（gradle:9.3.1-jdk21 → temurin:21-jre，非 root），镜像自带 HEALTHCHECK。
+
+### 1.5 测试
+
+```bash
+cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 模型服务
+```
+
+## 2. 全局约定
+
+### 2.1 认证
+
+- 登录成功后，私有接口一律携带 `Authorization: Bearer <accessToken>`（access TTL 2h）。
+- access 过期：`POST /api/v1/auth/refresh` 换新令牌对（refresh TTL 30d，每次刷新轮换，旧 refresh 立即吊销）。
+- 公开接口（无需令牌）：`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/refresh`、`/api/v1/auth/recovery/apply`、`/actuator/health`。
+- 其余 `/api/v1/**` 均需登录；`/api/v1/admin/**` 需 `ADMIN` 或 `REVIEWER` 角色（学生请求返回 403）。
+- 未登录/令牌无效 → `401 UNAUTHENTICATED`；未通过校园认证发布/下单 → `403 VERIFICATION_REQUIRED`；处罚限制操作 → `403 SANCTION_BLOCKED`。
+
+### 2.2 序列化
+
+- **所有 Long ID 在 JSON 中为字符串**（防 JS 精度丢失），如 `"itemId": "12"`；请求体同样接受字符串或数字。
+- 时间 ISO-8601（`2026-10-21T07:49:22Z`）；纯日期 `yyyy-MM-dd`。
+- 金额一律**分（cents）**整数。
+
+### 2.3 错误响应
+
+```json
+{ "code": "QUOTE_CHANGED", "message": "金额已变化，请重新确认试算结果", "traceId": "9f2c1a" }
+```
+
+HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误码：
+
+| HTTP | code | 含义 |
+|---|---|---|
+| 400 | VALIDATION_ERROR | 入参校验失败（message 为具体原因） |
+| 400 | AI_PROVIDER_REQUEST_ERROR | 模型请求被供应商拒绝 |
+| 401 | UNAUTHENTICATED / REFRESH_TOKEN_INVALID | 未登录或令牌无效 / 刷新令牌无效 |
+| 401 | AI_PROVIDER_AUTH_ERROR | 模型服务鉴权失败 |
+| 402 | AI_PROVIDER_BILLING_ERROR | 模型服务欠费 |
+| 403 | FORBIDDEN | 无权限 |
+| 403 | VERIFICATION_REQUIRED | 需先完成校园认证 |
+| 403 | SANCTION_BLOCKED | 当前处罚限制该操作 |
+| 404 | NOT_FOUND | 资源不存在（他人私有资源同样 404，不暴露存在性） |
+| 409 | CONFLICT / DUPLICATE_CLIENT_KEY | 状态冲突 / 幂等键已用于不同内容 |
+| 409 | USERNAME_TAKEN | 用户名已占用 |
+| 409 | ITEM_OCCUPIED / ITEM_NOT_AVAILABLE | 商品被占用 / 不可交易 |
+| 409 | ORDER_STATE_CONFLICT / ORDER_RESPONSE_EXPIRED | 订单状态不符 / 响应超时 |
+| 409 | PENDING_ORDER_LIMIT | 待响应订单数超限（3） |
+| 409 | QUOTE_CHANGED | 试算金额已变化，需重新确认 |
+| 409 | HANDOVER_STAGE_MISMATCH / HANDOVER_REVISION_CHANGED | 交接阶段不符 / 交接单已被修订 |
+| 409 | FUND_STATE_CONFLICT / FUND_SETTLEMENT_IMBALANCED | 款项状态不符 / 结算不平 |
+| 409 | APPEAL_WINDOW_CLOSED | 申诉窗口已过 |
+| 409 | DEMAND_NOT_ACTIVE | 需求非生效中 |
+| 422 | AI_INVALID_OUTPUT | 模型输出无效（任务 FAILED，可重试） |
+| 429 | RATE_LIMITED | 触发限流（如登录 5 次/分钟/IP） |
+| 429 | AI_TASK_LIMIT | 当日 AI 次数用完（20 次/用户/流程） |
+| 429 | AI_PROVIDER_RATE_LIMITED | 模型供应商限流（重试后仍失败） |
+| 500 | INTERNAL_ERROR | 服务端异常（凭 traceId 排查） |
+| 503 | AI_NOT_CONFIGURED / AI_PROVIDER_UNAVAILABLE / AI_BUSY | 未配置 AI key / 服务不可用 / 队列已满 |
+| 504 | AI_TIMEOUT | 模型响应超时 |
+
+### 2.4 分页
+
+请求：`page`（0 起）、`size`（默认 20，最大 100）。响应统一：
+
+```json
+{ "items": [ ... ], "page": 0, "size": 20, "total": 57 }
+```
+
+### 2.5 幂等
+
+下单 `idempotencyKey`、发消息 `clientMsgId`：相同键重复提交返回原资源（200）而非新建；同键不同内容 → `DUPLICATE_CLIENT_KEY`。
+
+## 3. 接口清单
+
+权限列：`—` 公开 / `登录` 学生 / `后台` ADMIN 或 REVIEWER。带 `?page&size` 的 GET 均为分页接口（§2.4），下表从略。
+
+### 3.1 账号与认证（02）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/auth/register | — | `{username, password, nickname}` → 201 `{id, username, nickname, authStatus}` |
+| POST | /api/v1/auth/login | — | `{username, password}` → `{user, accessToken, refreshToken, accessExpiresAt}`；限流 5 次/分钟/IP |
+| POST | /api/v1/auth/refresh | — | `{refreshToken}` → 新令牌对（旧 refresh 吊销；重用已吊销令牌会吊销该用户全部 refresh） |
+| POST | /api/v1/auth/logout | 登录 | 吊销当前 refresh 令牌 |
+| POST | /api/v1/auth/recovery/apply | — | `{credential, newPassword}`：凭后台签发的恢复凭证自助改密 |
+| GET | /api/v1/me | 登录 | `{id, username, nickname, avatarFileId, authStatus, accountStatus, role, verification, activeSanctions}` |
+| PATCH | /api/v1/me | 登录 | `{nickname≤32?, avatarFileId?}`（头像需先上传，purpose=`avatar`） |
+| POST | /api/v1/verifications | 登录 | 提交校园认证 `{fullName≤32, studentNo≤32, proofFileId}`（purpose=`verification_proof`）；驳回后可换证明重提 |
+| GET | /api/v1/verifications/me | 登录 | 本人认证状态（含驳回原因） |
+| POST | /api/v1/admin/users | 后台 | 创建学生账号 |
+| GET | /api/v1/admin/users | 后台 | 用户列表（搜索/角色/认证状态筛选） |
+| GET | /api/v1/admin/users/{id} | 后台 | 用户详情（含认证与处罚） |
+| PUT | /api/v1/admin/users/{id}/role | 后台 | `{role}` |
+| POST | /api/v1/admin/users/{id}/status | 后台 | 停用/启用 `{status, reason?}` |
+| POST | /api/v1/admin/users/{id}/recovery | 后台 | 签发一次性密码恢复凭证 → `{credential, expiresAt}` |
+| GET | /api/v1/admin/verifications | 后台 | 认证审核列表（状态筛选） |
+| POST | /api/v1/admin/verifications/{id}/approve | 后台 | 通过 |
+| POST | /api/v1/admin/verifications/{id}/reject | 后台 | 驳回 `{reason}` |
+
+### 3.2 文件（01）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/files | 登录 | multipart `file` + `purpose` → `{fileId}`。purpose：`item_image` / `verification_proof` / `avatar` / `handover_photo` / `handover_video` / `chat_image` / `case_evidence` / `service_voucher`；大小按用途限制（图 5MB、视频 50MB），MIME 魔数校验 |
+| GET | /api/v1/files/{id}/content | 登录 | 鉴权取文件流（Content-Type + `Cache-Control: private, max-age=3600`）。归属/可见性校验：如聊天图片仅会话参与者可读，后台隐藏后参与者不可读 |
+
+### 3.3 品类与商品（03）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | /api/v1/categories | — | 品类列表：含属性 schema（动态表单数据源）、参考价区间、交接模板 |
+| GET | /api/v1/items | 登录 | 学生端商品列表：`keyword?` / `categoryId?` / `mode: sale\|rent?` / `priceMin?` / `priceMax?`（单位分）；每商品至多 3 张图；含物主名片 |
+| GET | /api/v1/items/mine | 登录 | 我的商品：`status?`（缺省 all） |
+| POST | /api/v1/items | 登录 | 发布/存草稿 `{categoryId, title≤80, description≤2000?, conditionGrade, flaws≤500?, accessories[≤20]?, imageFileIds[≤9]?, attrs?, forSale, salePriceCents?, forRent, dailyRentCents?, depositCents?, minRentDays?, maxRentDays?, serviceFeeCents?, serviceFeeNote≤128?, submit}` → `{itemId, reviewStatus}`（submit=true 进审核） |
+| GET | /api/v1/items/{id} | 登录 | 详情（他人仅见 APPROVED，否则 404） |
+| PATCH | /api/v1/items/{id} | 登录 | 物主编辑（占用中不可编辑；内容变更回 PENDING 重审） |
+| POST | /api/v1/items/{id}/publish | 登录 | 草稿提交审核（仅 DRAFT） |
+| POST | /api/v1/items/{id}/shelf | 登录 | 上/下架 `{on: true\|false}`（下架仅 AVAILABLE；上架需 APPROVED 且 OFF_SHELF） |
+| GET | /api/v1/admin/items | 后台 | 商品列表（状态/品类/关键词筛选） |
+| GET | /api/v1/admin/items/{id} | 后台 | 商品详情（含物主与图片） |
+| POST | /api/v1/admin/items/{id}/approve | 后台 | 审核通过 |
+| POST | /api/v1/admin/items/{id}/reject | 后台 | 驳回 `{reason}`（通知物主，可修改重提） |
+| POST | /api/v1/admin/items/{id}/takedown | 后台 | 强制下架/恢复 |
+| GET | /api/v1/admin/categories | 后台 | 品类列表（含停用） |
+| PUT | /api/v1/admin/categories/{id} | 后台 | 维护品类（schema/参考价/模板/启用停用） |
+
+### 3.4 求租与匹配（08）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | /api/v1/demands | 登录 | 生效中需求列表 |
+| POST | /api/v1/demands | 登录 | 发布/存草稿 `{title≤80, purpose≤500?, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs?, depositBudgetCents?, meetingPlaceId?, submit}` |
+| GET | /api/v1/demands/mine | 登录 | 我的需求（含驳回原因），`status?` |
+| GET | /api/v1/demands/{id} | 登录 | 详情 |
+| GET | /api/v1/demands/{id}/matches | 登录 | 规则匹配候选：`{candidates:[{itemId, title, images, dailyRentCents, depositCents, matchReasons, unmet}], count}`（硬条件过滤 + 未满足项提示） |
+| PATCH | /api/v1/demands/{id} | 登录 | 修改（DRAFT 保持草稿；ACTIVE 回 PENDING 重审） |
+| POST | /api/v1/demands/{id}/submit | 登录 | 草稿提交审核 |
+| POST | /api/v1/demands/{id}/close | 登录 | 关闭 `{resolved?}`（true 表示已满足） |
+| GET | /api/v1/admin/demands | 后台 | 需求列表（状态筛选） |
+| POST | /api/v1/admin/demands/{id}/approve | 后台 | 通过 |
+| POST | /api/v1/admin/demands/{id}/reject | 后台 | 驳回 `{reason}` |
+| POST | /api/v1/admin/demands/{id}/close | 后台 | 后台关闭 |
+
+### 3.5 交易：订单/交接/款项（05）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/orders/quote | 登录 | 试算 `{itemId, orderType: SALE\|RENTAL, startDate?, rentDays?, meetingPlaceId, meetingTime?}` → `{unitPriceCents, baseRentCents, depositCents, fees[], dueAtHandoverCents, dueAtReturnCents, returnDueDate?, item, owner, notice}`。**下单前必须先试算**并回传金额 |
+| POST | /api/v1/orders | 登录 | 下单：试算参数 + `idempotencyKey` + `expectedTotals:{dueAtHandoverCents, dueAtReturnCents, depositCents}` + `sourceDemandId?`。金额与当前试算不符 → `QUOTE_CHANGED`。`{id, orderNo, stage, responseDeadlineAt, created}` |
+| GET | /api/v1/orders | 登录 | 我的订单：`tab?`（买方/物主分组）、`stage?` |
+| GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/款项/阶段） |
+| POST | /api/v1/orders/{id}/accept | 登录 | 物主接单（响应窗口 30m，超时自动关单） |
+| POST | /api/v1/orders/{id}/reject | 登录 | 物主拒单 `{reason?}` |
+| POST | /api/v1/orders/{id}/withdraw | 登录 | 买方撤单（接单前） |
+| POST | /api/v1/orders/changes | 登录 | 发起变更协商（`DATE_CHANGE` 改期 / `AMOUNT_ADJUST` 调款，字段见 05） |
+| POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受 |
+| POST | /api/v1/orders/changes/{id}/reject | 登录 | 对方拒绝 `{reason?}` |
+| POST | /api/v1/orders/changes/{id}/withdraw | 登录 | 发起方撤回 |
+| GET | /api/v1/orders/{id}/handovers | 登录 | 交接单列表 |
+| GET | /api/v1/handovers/template?orderId=&kind= | 登录 | 交接模板 `{baseChecklist[], defects[], accessories[], aiExtraItems[], shootHints[]}`（AI 建议见 §3.11） |
+| POST | /api/v1/orders/{id}/handovers | 登录 | 提交/修订交接单 `{kind: SALE\|RENT_OUT\|RETURN, itemState?: AVAILABLE\|OFF_SHELF, checklist[], photoFileIds[], videoFileIds[]}`（提交人自动确认；已确认后修订生成新版本，旧版 SUPERSEDED） |
+| GET | /api/v1/handovers/{id} | 登录 | 交接单详情（含双方确认与附件） |
+| POST | /api/v1/handovers/{id}/confirm | 登录 | 对方确认（双方齐全 → 阶段推进/完成判定） |
+| GET | /api/v1/orders/{id}/funds | 登录 | 订单款项列表 |
+| POST | /api/v1/orders/{id}/funds | 登录 | 协商新增款项 `{fundType: ADJUSTMENT\|SERVICE_FEE\|DEPOSIT_RETURN, amountCents, payerId, payeeId, settlement, note?, againstFundId?}`（创建路径限制见 05） |
+| POST | /api/v1/funds/{id}/declare | 登录 | 付款方声明已付 |
+| POST | /api/v1/funds/{id}/confirm | 登录 | 收款方确认到账 |
+| POST | /api/v1/funds/{id}/dispute | 登录 | 对方提出异议 |
+| POST | /api/v1/funds/{id}/resolve | 登录 | 协商解决（撤销争议） |
+| POST | /api/v1/funds/{id}/withdraw | 登录 | 撤回自认（确认前） |
+| GET | /api/v1/admin/orders | 后台 | 订单监控（阶段/状态/关键词筛选） |
+| GET | /api/v1/admin/orders/{id} | 后台 | 订单详情（全量） |
+| POST | /api/v1/admin/orders/{id}/abnormal-close | 后台 | 异常关单 `{reason}`（释放占用与退款） |
+
+订单阶段：`PENDING_RESPONSE → AWAITING_HANDOVER → AWAITING_SETTLEMENT → COMPLETED`（另有 REJECTED/CLOSED 与争议态，见 05）。
+
+### 3.6 会话与通知（04）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | /api/v1/conversations | 登录 | 我的会话列表（按最近消息排序，含未读数） |
+| POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER, itemId?, orderId?}`（ITEM 按“商品+两人”去重，ORDER 按订单） |
+| GET | /api/v1/conversations/{id}/messages | 登录 | 消息：`beforeId?` 翻历史 / `afterId?` 拉新 / `limit≤50`（缺省最新）；`{items, hasMore, nextBeforeId?, nextAfterId?}` |
+| POST | /api/v1/conversations/{id}/messages | 登录 | 发消息 `{text≤2000?, fileId?, clientMsgId}`（text 与 fileId 二选一）→ 201；同 clientMsgId 重发 → 200 原消息 |
+| POST | /api/v1/conversations/{id}/read | 登录 | 已读 `{messageId}` → 204 |
+| GET | /api/v1/notifications | 登录 | 通知列表（类型/已读筛选） |
+| POST | /api/v1/notifications/{id}/read | 登录 | 标记已读 → 204 |
+| POST | /api/v1/notifications/read-all | 登录 | 全部已读 → 204 |
+| GET | /api/v1/notifications/unread-count | 登录 | 未读数（角标轮询） |
+| GET | /api/v1/admin/conversations | 后台 | 会话列表（订单/用户筛选） |
+| GET | /api/v1/admin/conversations/{id}/messages | 后台 | 全量消息 |
+| POST | /api/v1/admin/messages/{id}/hide | 后台 | 隐藏消息（参与者不可再读原文/原图） |
+| POST | /api/v1/admin/messages/{id}/show | 后台 | 恢复消息 |
+
+### 3.7 治理：举报/处罚/申诉（06）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/cases | 登录 | 举报/纠纷 `{kind: REPORT\|DISPUTE, targetType: ITEM\|ORDER\|MESSAGE\|USER, targetId, reasonType, description?, evidenceFileIds[]}` → 201 |
+| GET | /api/v1/cases/mine | 登录 | 我的案件：`tab?`（发起/被举报） |
+| GET | /api/v1/cases/{id} | 登录 | 案件详情（参与方） |
+| GET | /api/v1/sanctions/me | 登录 | 我的处罚 `{active[], recent[]}`（发布/下单前查禁言禁发） |
+| POST | /api/v1/sanctions/{id}/appeals | 登录 | 申诉 `{reason}`（72h 窗口，超窗 `APPEAL_WINDOW_CLOSED`）→ 201 |
+| GET | /api/v1/admin/cases | 后台 | 案件列表（状态/类型筛选） |
+| GET | /api/v1/admin/cases/{id} | 后台 | 案件详情（含证据与时间线） |
+| POST | /api/v1/admin/cases/{id}/process | 后台 | 处理 `{result: UPHELD\|DROPPED, note?}` |
+| POST | /api/v1/admin/cases/{id}/sanction | 后台 | 依能力矩阵给出处罚 `{sanctionType, days?, note?}` |
+| GET | /api/v1/admin/sanctions | 后台 | 处罚列表（生效/历史） |
+| POST | /api/v1/admin/sanctions/{id}/lift | 后台 | 提前解除 `{reason}` |
+| GET | /api/v1/admin/appeals | 后台 | 申诉列表 |
+| POST | /api/v1/admin/appeals/{id}/review | 后台 | 复核 `{upheld?, reduced?, reason}`（维持/减轻） |
+
+### 3.8 服务台账（07，全部后台）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | /api/v1/admin/ledger/funds | 线下款项台账：`from, to`（必填）+ `fundType?` / `orderNo?` / `settlement?` |
+| GET | /api/v1/admin/ledger/service | 服务收支台账：`from, to` + `direction?` |
+| POST | /api/v1/admin/ledger/service | 录入成本 `{amountCents, type, note, voucherFileId?}`（只允许 EXPENSE，须附凭证或说明）→ 201 |
+| GET | /api/v1/admin/ledger/export?type=FUNDS\|SERVICE\|ORDERS&from=&to= | CSV 导出（金额分列、脱敏、演示账号标记） |
+
+### 3.9 评价与统计（09）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/orders/{id}/reviews | 登录 | 订单评价 `{score 1~5, content≤200?}`（COMPLETED 订单，每人每单一次）→ 201 |
+| GET | /api/v1/orders/{id}/reviews | 登录 | 订单评价列表（参与者与后台） |
+| GET | /api/v1/users/{id}/reviews | 登录 | 用户公开评价页（聚合其被评价，剔除隐藏） |
+| GET | /api/v1/admin/reviews | 后台 | 评价列表（含隐藏筛选） |
+| POST | /api/v1/admin/reviews/{id}/hide | 后台 | 隐藏评价 |
+| POST | /api/v1/admin/reviews/{id}/show | 后台 | 恢复评价 |
+| GET | /api/v1/admin/overview | 后台 | 首页待办快照（待审商品/认证/纠纷/超时订单等计数） |
+| GET | /api/v1/admin/reports/funnel?from=&to= | 后台 | 转化漏斗（发布→审核→成交，同一发布批次） |
+| GET | /api/v1/admin/reports/summary?from=&to=&includeDemo= | 后台 | 汇总统计（默认剔除演示账号） |
+| GET | /api/v1/admin/reports/item-lifecycle?itemId= | 后台 | 单件资产周转（收益归属物主） |
+
+### 3.10 平台：面交点/公告/审计（01）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | /api/v1/meeting-places | 登录 | 有效面交点列表（下单选择） |
+| GET | /api/v1/notices/current | 登录 | 当前生效公告（首页横幅） |
+| GET | /api/v1/admin/meeting-places | 后台 | 面交点列表（含停用） |
+| POST | /api/v1/admin/meeting-places | 后台 | 新增 `{name, location, note?}` |
+| PUT | /api/v1/admin/meeting-places/{id} | 后台 | 编辑 |
+| PUT | /api/v1/admin/meeting-places/{id}/active | 后台 | 启用/停用 `{active}` |
+| GET | /api/v1/admin/notices | 后台 | 公告列表 |
+| POST | /api/v1/admin/notices | 后台 | 发布公告 `{title, content, effectiveFrom?, effectiveTo?}` |
+| GET | /api/v1/admin/audit-logs | 后台 | 后台操作审计日志（操作人/动作/对象/时间筛选） |
+
+### 3.11 AI 任务（10）
+
+统一入口 + 轮询。AI 只给建议，不改变业务状态；结果保存于任务记录。
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/ai/tasks | 登录 | 创建 `{flowType, input}` → 202 `{taskId, status: PENDING}` |
+| GET | /api/v1/ai/tasks/{id} | 登录 | 任务详情（仅发起人）：`{taskId, flowType, status, output?, error?, durationMs?, createdAt, finishedAt}`；终态 SUCCEEDED / FAILED |
+| GET | /api/v1/admin/ai/tasks | 后台 | 任务监控：`flowType?` / `status?` / `from?` / `to?` |
+
+`flowType` 与 `input`（细则见 10 各节）：
+
+| flowType | input | 成功时 output |
+|---|---|---|
+| PUBLISH_ASSIST | `{imageFileIds[≤3]?, categoryHint?, supplement≤500?}` | `{title, description, categoryCode, conditionGrade, conditionClues[], unknownFields[], questions[]}` |
+| DUAL_PRICING | `{itemId? 或 categoryId?}`（二选一；itemId 须为物主，categoryId 模式可附 `attrs?` / `conditionGrade?` / `title?` 供模型参考） | `{saleRange[min,max], dailyRentRange[min,max], basis, sampleCount, caveats[]}` |
+| DEMAND_MATCHING | `{demandId}`（须为自己 ACTIVE 需求） | `{candidates:[{itemId, score 0~100, reason, unmet[]}]}` 按 score 降序 |
+| CONTENT_REVIEW | `{targetType: ITEM\|DEMAND\|MESSAGE, targetId}`（须为本人/本会话） | `{riskTypes[], hits:[{content, type}], suggestedAction: PASS\|REVIEW\|HIDE, confidence}` |
+| HANDOVER_CHECKLIST | `{itemId, handoverKind: SALE\|RENT_OUT\|RETURN}`（须为物主） | `{extraItems[], shootHints[]}`（叠加到 §3.5 交接模板固定项之上） |
+
+前端交互：创建后按 ~1s 间隔轮询详情直至终态（通常 2~6s）；`FAILED` 按 `error` 展示文案并允许重试（`AI_NOT_CONFIGURED` 表示后台未配置，无需重试）；同一流程当日最多 20 次（`AI_TASK_LIMIT`）。
+
+## 4. 模块设计文档索引
+
+| 文档 | 内容 |
+|---|---|
+| [00-overview.md](00-overview.md) | 通用约定、错误码、分页、限流、认证 |
+| [01-infrastructure.md](01-infrastructure.md) | 文件、面交点、公告、审计、健康检查 |
+| [02-account.md](02-account.md) | 账号、JWT、校园认证、后台用户管理 |
+| [03-catalog.md](03-catalog.md) | 品类 schema、商品全生命周期 |
+| [04-messaging.md](04-messaging.md) | 会话消息、通知 |
+| [05-trade.md](05-trade.md) | 订单/占用/交接/款项全链路 |
+| [06-governance.md](06-governance.md) | 举报纠纷、能力矩阵、处罚、申诉 |
+| [07-ledger.md](07-ledger.md) | 服务台账与导出 |
+| [08-demand.md](08-demand.md) | 求租需求与匹配 |
+| [09-reporting.md](09-reporting.md) | 评价与运营统计 |
+| [10-ai.md](10-ai.md) | AI 任务体系与五类流程 |
