@@ -158,7 +158,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 
 - `ErrorCode` 枚举：全局错误码见 [00 §4](00-overview.md)，模块特有码在各模块注册。
 - `PageResponse<T>`：`{items, page, size, total}`；`PageRequest` 校验 page ≥ 0、1 ≤ size ≤ 100。
-- `EduCycleProperties`（@ConfigurationProperties "educycle"）：schoolName、trade{responseTimeout, maxPendingOrders, appealWindow, reviewSla}、file{dir, itemImageMax, itemImageCount, videoMax}、ai{baseUrl, apiKey, model, timeout, maxConcurrent, queue}、rateLimit{...}、platform.serviceUid。
+- `EduCycleProperties`（@ConfigurationProperties "educycle"）：schoolName、trade{responseTimeout, maxPendingOrders, appealWindow, reviewSla}、file{dir, itemImageMax, itemImageCount, videoMax}、ai{baseUrl=https://api.deepseek.com, apiKey, model=deepseek-flash, timeout, maxConcurrent, queue}、rateLimit{...}、platform.serviceUid。AI 配置通过 `AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL` 注入；请求协议和失败处理见 [10-ai](10-ai.md) §2。
 - `AuditService.record(actorId, action, targetType, targetId, reason, details)`。
 - 计费一律 `Asia/Shanghai`，存储一律 UTC。
 - traceId：客户端 `X-Trace-Id`（`[A-Za-z0-9-]{8,64}` 白名单内复用，否则生成短随机 ID）入 MDC，响应错误体与日志共用，并回写响应头 `X-Trace-Id`。

@@ -47,9 +47,9 @@ educycle:
     item-image-count: 9
     video-max: 50MB
   ai:
-    base-url: ${AI_BASE_URL:}
+    base-url: ${AI_BASE_URL:https://api.deepseek.com}
     api-key: ${AI_API_KEY:}
-    model: ${AI_MODEL:}
+    model: ${AI_MODEL:deepseek-flash}
     timeout: 30s
     max-concurrent: 4
     queue: 16

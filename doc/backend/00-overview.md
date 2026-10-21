@@ -38,7 +38,7 @@
 | 数据访问 | Spring Data JPA | Boot 管理 | 复杂统计用显式 SQL（@Query / native） |
 | 数据库 | PostgreSQL | 18（镜像 `postgres:18`） | JDBC 驱动 42.7.x |
 | 建库脚本 | Spring SQL init | 内置 | db/schema.sql + db/data.sql 随 Git 管理，无版本化迁移 |
-| 模型客户端 | RestClient | Boot 内置 | 对接 OpenAI 兼容 chat 接口 |
+| 模型客户端 | RestClient | Boot 内置 | 对接 DeepSeek OpenAI 兼容 Chat Completions，默认模型 `deepseek-flash` |
 | 定时任务 | Spring @Scheduled | 内置 | 任务清单见 [01](01-infrastructure.md) |
 | 序列化 | Jackson | 内置 | ID 字符串化、时间 ISO |
 | 日志 | SLF4J + Logback | 内置 | traceId 入 MDC |
@@ -230,12 +230,14 @@ EduCycle/
 | educycle.file.dir | /data/educycle/files | 持久化目录 |
 | educycle.file.item-image-max / item-image-count | 5MB / 9 | 商品图片 |
 | educycle.file.video-max | 50MB | 交接短视频 |
-| educycle.ai.base-url / api-key / model | 环境变量 | OpenAI 兼容端点 |
+| educycle.ai.base-url | `https://api.deepseek.com`（可由 `AI_BASE_URL` 覆盖） | DeepSeek API 基址；后端固定请求 `/chat/completions` |
+| educycle.ai.api-key | 环境变量 `AI_API_KEY` | DeepSeek Bearer 密钥，不提交到 Git |
+| educycle.ai.model | `deepseek-flash`（可由 `AI_MODEL` 覆盖） | DeepSeek API 模型名 |
 | educycle.ai.timeout / max-concurrent / queue | 30s / 4 / 16 | 模型调用保护 |
 | educycle.platform.service-uid | （运营账号建立后设置） | 平台服务费默认收款人 |
 | management.endpoints.web.exposure.include | health,info | 仅健康检查 |
 
-环境变量注入：`DB_URL`、`DB_USER`、`DB_PASSWORD`、`JWT_SECRET`、`AI_API_KEY`、`EDUCYCLE_ADMIN_INITIAL_PASSWORD`；仓库只提交示例配置，不提交实际密钥。
+环境变量注入：`DB_URL`、`DB_USER`、`DB_PASSWORD`、`JWT_SECRET`、`AI_BASE_URL`、`AI_API_KEY`、`AI_MODEL`、`EDUCYCLE_ADMIN_INITIAL_PASSWORD`；仓库只提交示例配置，不提交实际密钥。
 
 ### 7.2 拓扑
 
