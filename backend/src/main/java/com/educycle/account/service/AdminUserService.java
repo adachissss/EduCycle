@@ -88,7 +88,7 @@ public class AdminUserService {
                 verificationRepository.findByUserId(userId).orElse(null);
         AdminUserDto.VerificationView verification = v == null
                 ? new AdminUserDto.VerificationView("UNVERIFIED", null, null, null, null, null)
-                : new AdminUserDto.VerificationView(v.getStatus().name(), v.getFullName(),
+                : new AdminUserDto.VerificationView(VerificationService.authStatusOf(v.getStatus()), v.getFullName(),
                 VerificationService.maskStudentNo(v.getStudentNo()), v.getReason(),
                 v.getSubmittedAt(), v.getReviewedAt());
         Map<String, Object> stats = Map.of("items", 0, "orders", 0);

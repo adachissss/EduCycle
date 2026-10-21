@@ -108,10 +108,10 @@ public class VerificationService {
                 .orElseGet(VerificationMeResponse::unsubmitted);
     }
 
-    /** /me 内嵌的认证视图。 */
+    /** /me 内嵌的认证视图（status 面向用户，用 AuthStatus 语义：APPROVED→VERIFIED）。 */
     public MeResponse.VerificationView meView(AppUser user) {
         return verificationRepository.findByUserId(user.getId())
-                .map(v -> new MeResponse.VerificationView(v.getStatus().name(), v.getReason(),
+                .map(v -> new MeResponse.VerificationView(authStatusOf(v.getStatus()), v.getReason(),
                         v.getSubmittedAt(), v.getReviewedAt()))
                 .orElseGet(() -> new MeResponse.VerificationView("UNVERIFIED", null, null, null));
     }
@@ -180,8 +180,17 @@ public class VerificationService {
     }
 
     private VerificationMeResponse toMeResponse(CampusVerification v) {
-        return new VerificationMeResponse(v.getStatus().name(), v.getFullName(), maskStudentNo(v.getStudentNo()),
+        return new VerificationMeResponse(authStatusOf(v.getStatus()), v.getFullName(), maskStudentNo(v.getStudentNo()),
                 v.getReason(), v.getSubmittedAt(), v.getReviewedAt(), v.getProofFileId());
+    }
+
+    /** 认证记录状态 → 用户认证状态（02 §2.3：面向用户一律 AuthStatus 语义）。 */
+    public static String authStatusOf(CampusVerification.Status status) {
+        return switch (status) {
+            case PENDING -> "PENDING";
+            case APPROVED -> "VERIFIED";
+            case REJECTED -> "REJECTED";
+        };
     }
 
     /** 学号脱敏：保留前 4 位与后 2 位，中间以 * 代替；短号保留首尾、过短全遮掩（02 §2.3）。 */
