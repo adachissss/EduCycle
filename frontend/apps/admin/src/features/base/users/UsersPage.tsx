@@ -15,7 +15,7 @@ import {
 } from 'antd';
 import type { MenuProps } from 'antd';
 import { DownOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
-import { useForm } from 'react-hook-form';
+import { useForm, useController } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
@@ -42,6 +42,7 @@ import {
   useErrorHandler,
   useReasonModal,
   formatDateTime,
+  useRhfInput,
 } from '@educycle/shared';
 import { useSession } from '../../../store/session';
 
@@ -93,7 +94,7 @@ export function UsersPage() {
 
   // —— 创建账号 ——
   const {
-    register: rf,
+    control,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
@@ -101,6 +102,10 @@ export function UsersPage() {
     resolver: zodResolver(createSchema),
     defaultValues: { username: '', password: '', nickname: '', role: 'REVIEWER' },
   });
+  const username = useRhfInput(control, 'username');
+  const password = useRhfInput(control, 'password');
+  const nickname = useRhfInput(control, 'nickname');
+  const roleField = useController({ control, name: 'role' });
 
   const onCreate = async (values: CreateValues) => {
     try {
@@ -333,20 +338,20 @@ export function UsersPage() {
       >
         <Form layout="vertical" requiredMark={false} style={{ marginTop: 8 }}>
           <Form.Item label="用户名" validateStatus={errors.username ? 'error' : undefined} help={errors.username?.message}>
-            <Input placeholder="3–32 位字母、数字、下划线" {...rf('username')} />
+            <Input placeholder="3–32 位字母、数字、下划线" {...username} />
           </Form.Item>
           <Form.Item
             label="密码"
             validateStatus={errors.password ? 'error' : undefined}
             help={errors.password?.message ?? '仅此一次可见，提交后不可再查'}
           >
-            <Input.Password placeholder="8–64 位" {...rf('password')} autoComplete="new-password" />
+            <Input.Password placeholder="8–64 位" {...password} autoComplete="new-password" />
           </Form.Item>
           <Form.Item label="昵称" validateStatus={errors.nickname ? 'error' : undefined} help={errors.nickname?.message}>
-            <Input placeholder="1–32 位" {...rf('nickname')} />
+            <Input placeholder="1–32 位" {...nickname} />
           </Form.Item>
           <Form.Item label="角色" validateStatus={errors.role ? 'error' : undefined} help={errors.role?.message}>
-            <Select {...rf('role')} options={[{ label: '审核员（REVIEWER）', value: 'REVIEWER' }, { label: '管理员（ADMIN）', value: 'ADMIN' }]} />
+            <Select value={roleField.field.value} onChange={(v) => roleField.field.onChange(v)} options={[{ label: '审核员（REVIEWER）', value: 'REVIEWER' }, { label: '管理员（ADMIN）', value: 'ADMIN' }]} />
           </Form.Item>
         </Form>
       </Modal>
