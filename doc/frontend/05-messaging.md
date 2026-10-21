@@ -1,0 +1,142 @@
+# 校循环 AI 前端 · 05 会话与通知模块
+
+阶段 B。覆盖范围：学生端会话列表、会话详情（游标分页、新消息轮询、文本/图片消息、已读、幂等发送）、通知中心；管理端会话监管（列表、全量消息、隐藏/恢复）。
+
+边界：聊天只留痕，不改变订单状态（订单动作必须走 06 正式流程）；被隐藏消息学生端显示占位、不保留原文缓存；管理端监管视图为只读，不能代发消息。
+
+## 1. 页面与路由
+
+| 路由 | 端 | 登录要求 | 说明 |
+|---|---|---:|---|
+| `/conversations` | 学生 | 是 | 会话列表 |
+| `/conversations/:id` | 学生 | 是 | 会话详情（聊天） |
+| `/notifications` | 学生 | 是 | 通知中心 |
+| `/admin/conversations` | 管理 | 后台 | 会话监管列表 |
+| `/admin/conversations/:id` | 管理 | 后台 | 消息监管详情 |
+
+## 2. 接口使用
+
+学生端：
+
+| 接口 | 使用位置 |
+|---|---|
+| `GET /api/v1/conversations?page&size` | 会话列表 |
+| `POST /api/v1/conversations`（kind=ITEM/ORDER，幂等） | 商品详情“联系物主”、订单详情“联系对方” |
+| `GET /api/v1/conversations/{id}/messages?beforeId\|afterId&limit` | 消息加载 / 拉新 / 翻历史 |
+| `POST /api/v1/conversations/{id}/messages` | 发送（text 或 fileId，`clientMsgId`） |
+| `POST /api/v1/conversations/{id}/read` | 已读 |
+| `POST /api/v1/files`（purpose=chat_image） | 图片消息上传 |
+| `GET /api/v1/notifications?page&size&unreadOnly` | 通知列表 |
+| `POST /api/v1/notifications/{id}/read` / `read-all` | 标记已读 |
+| `GET /api/v1/notifications/unread-count` | TopBar 角标（30s 轮询） |
+
+管理端：
+
+| 接口 | 使用位置 |
+|---|---|
+| `GET /api/v1/admin/conversations?kind&participantId&page&size` | 监管列表 |
+| `GET /api/v1/admin/conversations/{id}/messages?beforeId&limit` | 全量消息（含 HIDDEN 原文） |
+| `POST /api/v1/admin/messages/{id}/hide` | 隐藏（原因必填） |
+| `POST /api/v1/admin/messages/{id}/show` | 恢复 |
+
+## 3. 页面设计
+
+### 3.1 会话列表 `/conversations`
+
+- 数据：`GET /conversations`（服务端按最近消息时间倒序）。
+- 行：对方头像 + 昵称；会话标题（ITEM：商品标题 + 首图缩略；ORDER：订单号 + 商品标题）；最近一条消息摘要（TEXT 显示文本、IMAGE 显示“[图片]”、被隐藏显示“[已隐藏消息]”）；未读数角标（`unreadCount`）；时间。
+- 点击 → `/conversations/:id`；进入时不立即清零未读（以详情页已读为准）。
+- 会话创建入口（幂等，不产生重复会话）：
+  - 商品详情“联系物主”：`POST /conversations {kind: ITEM, itemId}` → 成功直接跳详情页；
+  - 订单详情“联系对方”：`POST /conversations {kind: ORDER, orderId}` → 同上。
+  - 失败：`ITEM_NOT_AVAILABLE`/404 → toast“无法发起咨询（商品不可交易）”；`VERIFICATION_REQUIRED` → 认证入口。
+- 空状态：“还没有会话，去商品市场逛逛”→ `/items`。
+- 列表分页：加载更多（内部页码）。
+
+### 3.2 会话详情 `/conversations/:id`
+
+布局：头部（对方信息 + 关联对象入口：商品 → `/items/:id`；订单 → `/orders/:id`）+ 消息区（滚动容器）+ 输入栏。
+
+**消息加载与同步**
+
+- 初始：`GET messages`（不传游标，`limit=20` 取最新）正序渲染。
+- 翻历史：滚动到顶部且 `hasMoreOlder` → `beforeId = 当前最早消息 id` → 前插（保留滚动位置）。
+- 拉新：每 3s（`document.hidden` 时 5s）以 `afterId = 本地最新消息 id` 拉取；仅追加 `id > afterId` 的新消息（按 id 去重）；无新消息不触发重渲染；离开页面（含路由跳转）停止轮询。
+- 新消息到达且页面可见：自动滚动到底部（仅当用户已在底部附近时，否则显示“有新消息”悬浮按钮）。
+
+**消息渲染**
+
+- 气泡：本人右侧、对方左侧；显示发送时间（同一发送人连续消息 5 分钟内省略重复时间）；日期分隔线（跨天）。
+- TEXT：纯文本换行显示；IMAGE：`FileImage`（鉴权 blob，点击放大）；加载失败占位“图片加载失败，点击重试”。
+- `hidden = true`：灰色占位气泡“该消息已被隐藏”（不保留原文，刷新后同样为占位）。
+- 失败态：发送失败的消息显示红色“发送失败”+ 重发按钮（重发复用同一 `clientMsgId`）。
+
+**已读**
+
+- 页面可见时，每当渲染出 `id > 上次已读位置` 的消息，防抖（≤2s 一次）调用 `POST /read {messageId = 本地最大可见消息 id}`。
+- 路由离开/组件卸载前补一次已读（当前最大可见 id）。
+- 已读不影响列表未读清零的时机：列表与角标按各自拉取/轮询刷新。
+
+**发送**
+
+- 输入栏：多行文本（≤2000，实时计数）、图片按钮（`FileUpload` purpose=`chat_image`，1 张，选择后进入待发预览可移除）、发送按钮。
+- 发送流程：生成 `clientMsgId`（uuid）→ `POST messages`：
+  - 201 → 追加消息，清空输入；
+  - 200（同 key 重发返回原消息）→ 用服务端消息替换本地 pending 气泡（不产生重复）；
+  - `RATE_LIMITED`（30 条/分钟）→ 保留草稿，toast（message 含说明）；
+  - `DUPLICATE_CLIENT_KEY` → toast“消息内容已变更，请重新发送”（新 key 重发）；
+  - 网络失败 → 本地标记失败，可点重发（同 key）。
+- 不做乐观删除；消息不可编辑（后端无编辑接口）。
+- SUSPENDED 用户：已有订单会话可发送；新商品咨询发送失败按 `SANCTION_BLOCKED` 提示（后端裁决）。
+
+### 3.3 通知中心 `/notifications`
+
+- 布局：筛选（全部 / 未读）+ 列表 + 顶部“全部已读”按钮。
+- 行：标题、正文摘要（两行）、时间、未读点标记。
+- 点击行：`POST /notifications/{id}/read` → 按 `refType` 跳转：
+
+| refType | 跳转 |
+|---|---|
+| ORDER | `/orders/{refId}` |
+| ITEM | `/items/{refId}` |
+| FUND | 所属订单详情 `/orders/{orderId}`（通知 ref 为款项时按订单跳转；列表展示“款项”标签，跳转后用户可在款项区核对） |
+| CASE | `/cases/{refId}` |
+| SANCTION | `/sanctions` |
+| VERIFICATION | `/verification` |
+| DEMAND | `/demands/{refId}` |
+| 无 ref | 留在通知页 |
+
+- “全部已读”：`POST read-all` → 刷新列表 + 角标清零。
+- 分页：加载更多。
+
+**TopBar 角标（学生端，00 §8 登记）**
+
+- 30s 轮询 `unread-count`；badge 显示数字（>99 显示 99+）；点击 → `/notifications`；进入通知页后停止独立轮询（以页面数据为准）。
+
+### 3.4 管理端会话监管 `/admin/conversations`
+
+- 筛选栏：`kind`（ALL/ITEM/ORDER）、参与者（输入用户名/昵称 → 先 `GET /admin/users?keyword=` 搜索，选择后传 `participantId`）。
+- 表格列：会话类型、关联对象（商品标题 / 订单号）、参与者 1、参与者 2、最近消息、创建时间、操作（详情）。
+- 分页：服务端分页。
+
+### 3.5 管理端消息详情 `/admin/conversations/:id`
+
+- 数据：`GET /admin/conversations/{id}/messages`（游标翻页，含 HIDDEN 原文）。
+- 消息行：发送人、时间、类型、内容（TEXT 原文 / IMAGE 预览）、状态（VISIBLE / HIDDEN 标签）。
+- 行操作：
+  - 隐藏（VISIBLE 行）：`ReasonModal`（必填）→ `POST /admin/messages/{id}/hide`；
+  - 恢复（HIDDEN 行）：确认 Modal → `POST /admin/messages/{id}/show`。
+- 操作后刷新消息列表（学生端重进会话页看到占位）。
+- 页面只读：无输入栏、无发送按钮；顶部显示双方与关联对象（商品/订单入口）。
+
+## 4. 验收点
+
+- 两个账号从同一商品发起咨询得到同一会话（幂等）；订单会话按订单唯一。
+- 刷新、重新登录后消息与未读数可恢复；游标翻页（上翻历史、下拉拉新）无遗漏、无重复。
+- 同 `clientMsgId` 重复提交返回原消息（界面不出现重复气泡）；同 key 不同内容提示重新发送。
+- 发送限流（30/分钟）触发时草稿保留；网络失败可重发且最终只产生一条。
+- 已读后：会话列表未读清零、TopBar 角标清零；未读消息在会话内可见时自动已读。
+- 后台隐藏消息：学生端立即（重取后）显示占位且无原文缓存；管理端监管页可见原文并可恢复。
+- 通知点击跳转目标正确并标记已读；“全部已读”后列表与角标同步。
+- 聊天中约定改价不改变订单：订单详情金额以接口为准（与 06 联调）。
+- 会话详情页面隐藏时轮询降频；离开页面后不再拉取。
