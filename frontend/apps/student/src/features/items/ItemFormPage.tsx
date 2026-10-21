@@ -89,7 +89,10 @@ export function ItemFormPage() {
 
   const submitMut = useMutation({
     mutationFn: async (submit: boolean) => {
-      const v = await form.validateFields();
+      // 表单校验失败不视为网络错误（字段错误已在表内提示）
+      const v = await form.validateFields().catch(() => {
+        throw new Error('FORM_VALIDATION');
+      });
       // 只保留当前品类 schema 内的属性键（切换品类后清理残留）
       const schemaKeys = new Set(category?.attributeSchema.map((a) => a.key) ?? []);
       const attrs: Record<string, string> = {};
@@ -141,6 +144,7 @@ export function ItemFormPage() {
       navigate('/my/items', { state: { tab: res.reviewStatus === 'PENDING' ? 'pending' : 'draft' } });
     },
     onError: (err) => {
+      if (err instanceof Error && err.message === 'FORM_VALIDATION') return; // 字段错误已内联提示
       const code = errorCode(err);
       if (code === 'VERIFICATION_REQUIRED') {
         message.warning('完成校园认证后即可发布商品');
