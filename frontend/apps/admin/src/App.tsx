@@ -1,0 +1,59 @@
+import { useEffect } from 'react';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { bindSession } from '@educycle/api';
+import { AdminAppShell } from './layout/AppShell';
+import { RequireAdmin, RequireAuth } from './layout/guards';
+import { queryClient } from './query';
+import { useSession } from './store/session';
+import { AdminLoginPage } from './features/auth/LoginPage';
+import { OverviewPage } from './features/base/OverviewPage';
+import { UsersPage } from './features/base/users/UsersPage';
+import { UserDetailPage } from './features/base/users/UserDetailPage';
+import { VerificationsPage } from './features/base/verifications/VerificationsPage';
+import { VerificationDetailPage } from './features/base/verifications/VerificationDetailPage';
+import { PlaceholderPage } from './pages/PlaceholderPage';
+
+/**
+ * 管理端路由（00 §5.2）：/admin/login 公开；其余 RequireAuth + RequireAdmin。
+ */
+export default function App() {
+  useEffect(() => {
+    bindSession({
+      getTokens: () => useSession.getState().tokens,
+      setTokens: (t) => useSession.getState().setTokens(t),
+      onSessionExpired: () => {
+        queryClient.clear();
+        useSession.getState().reset();
+        if (window.location.pathname !== '/admin/login') {
+          window.history.replaceState(null, '', '/admin/login');
+        }
+      },
+    });
+    void useSession.getState().loadInitial();
+  }, []);
+
+  return (
+    <Routes>
+      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route
+        element={
+          <RequireAuth>
+            <RequireAdmin>
+              <AdminAppShell>
+                <Outlet />
+              </AdminAppShell>
+            </RequireAdmin>
+          </RequireAuth>
+        }
+      >
+        <Route path="/admin" element={<OverviewPage />} />
+        <Route path="/admin/users" element={<UsersPage />} />
+        <Route path="/admin/users/:id" element={<UserDetailPage />} />
+        <Route path="/admin/verifications" element={<VerificationsPage />} />
+        <Route path="/admin/verifications/:id" element={<VerificationDetailPage />} />
+        <Route path="/admin/*" element={<PlaceholderPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/admin" replace />} />
+    </Routes>
+  );
+}
