@@ -30,12 +30,17 @@ export function AdminAppShell({ children }: { children: ReactNode }) {
     navigate('/admin/login', { replace: true });
   }, [navigate, message]);
 
+  // 固定 100vh：侧栏菜单/主内容各自内部滚动，窗口变矮时不整体外溢
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout style={{ height: '100vh' }}>
       <AdminLeftBar collapsed={collapsed} onCollapse={setCollapsed} onLogout={doLogout} />
-      <Layout>
+      <Layout style={{ overflow: 'hidden' }}>
         <AdminTopBar />
-        <Layout.Content style={{ padding: 20, background: '#f5f5f5' }}>{children}</Layout.Content>
+        <Layout.Content
+          style={{ padding: 20, background: '#f5f5f5', flex: 1, overflowY: 'auto', minHeight: 0 }}
+        >
+          {children}
+        </Layout.Content>
       </Layout>
     </Layout>
   );
