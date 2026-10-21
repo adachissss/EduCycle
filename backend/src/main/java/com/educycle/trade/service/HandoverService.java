@@ -42,6 +42,7 @@ public class HandoverService {
     private final CategoryRepository categoryRepository;
     private final TradeOrderService orderService;
     private final TradeCompletionService completionService;
+    private final com.educycle.ai.service.AiSuggestionService aiSuggestionService;
 
     public HandoverService(HandoverRecordRepository handoverRepository,
                            HandoverConfirmationRepository confirmationRepository,
@@ -50,7 +51,8 @@ public class HandoverService {
                            ItemRepository itemRepository,
                            CategoryRepository categoryRepository,
                            TradeOrderService orderService,
-                           TradeCompletionService completionService) {
+                           TradeCompletionService completionService,
+                           com.educycle.ai.service.AiSuggestionService aiSuggestionService) {
         this.handoverRepository = handoverRepository;
         this.confirmationRepository = confirmationRepository;
         this.attachmentRepository = attachmentRepository;
@@ -59,6 +61,7 @@ public class HandoverService {
         this.categoryRepository = categoryRepository;
         this.orderService = orderService;
         this.completionService = completionService;
+        this.aiSuggestionService = aiSuggestionService;
     }
 
     /** 提交交接单：阶段约束 + 修订规则 + 提交人自动确认。 */
@@ -212,7 +215,10 @@ public class HandoverService {
                 confirmedBy, fileIds, videoIds, h.getCreatedAt());
     }
 
-    /** 模板（05 §3.5）：品类交接模板 + 商品固有缺陷/配件。 */
+    /**
+     * 模板（05 §3.5 / 10 §4.5）：品类交接模板 + 商品固有缺陷/配件 + 最新成功 AI 建议；
+     * 无 AI 结果（失败或未生成）时 aiExtraItems/shootHints 为空，只返回固定模板。
+     */
     @Transactional(readOnly = true)
     public HandoverDto.TemplateResponse template(long userId, long orderId, String kind) {
         TradeOrder order = orderService.requireParticipant(orderId, userId, false);
@@ -225,7 +231,11 @@ public class HandoverService {
         List<String> defects = new ArrayList<>(item.getFlaws() == null ? List.of()
                 : List.of(item.getFlaws().split(",")));
         List<String> accessories = new ArrayList<>(item.getAccessories());
-        return new HandoverDto.TemplateResponse(base, defects, accessories);
+        com.educycle.ai.dto.AiFlowOutput.HandoverChecklist ai =
+                aiSuggestionService.latestHandoverChecklist(item.getId(), kind);
+        List<String> aiExtra = ai == null ? List.of() : ai.extraItems();
+        List<String> hints = ai == null ? List.of() : ai.shootHints();
+        return new HandoverDto.TemplateResponse(base, defects, accessories, aiExtra, hints);
     }
 
     private String filePurpose(Long fileId) {

@@ -196,6 +196,13 @@ public class DemandService {
 
     @Transactional(readOnly = true)
     public DemandDto.MatchResponse matches(long viewerId, long demandId) {
+        List<DemandDto.MatchCandidate> candidates = ruleMatchCandidates(demandId);
+        return new DemandDto.MatchResponse(candidates, candidates.size());
+    }
+
+    /** 规则匹配候选集（08 §2.1；10 §4.3 AI 求租撮合复用同一结果集，需求须 ACTIVE 且未过期）。 */
+    @Transactional(readOnly = true)
+    public List<DemandDto.MatchCandidate> ruleMatchCandidates(long demandId) {
         RentalDemand demand = requireDemand(demandId);
         if (demand.getStatus() != DemandStatus.ACTIVE || !demand.getExpiresAt().isAfter(Instant.now())) {
             throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "需求不处于有效状态");
@@ -204,7 +211,7 @@ public class DemandService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "品类不存在"));
         List<Long> itemIds = matchCandidateIds(demand);
         if (itemIds.isEmpty()) {
-            return new DemandDto.MatchResponse(List.of(), 0);
+            return List.of();
         }
         List<Item> items = itemRepository.findAllById(itemIds);
         Map<Long, Item> byId = new HashMap<>();
@@ -218,7 +225,7 @@ public class DemandService {
                 candidates.add(toCandidate(demand, category, item));
             }
         }
-        return new DemandDto.MatchResponse(candidates, candidates.size());
+        return candidates;
     }
 
     /** 候选 SQL：硬条件即 08 §2.1 四条规则；必要规格 key 存在且值一致。 */

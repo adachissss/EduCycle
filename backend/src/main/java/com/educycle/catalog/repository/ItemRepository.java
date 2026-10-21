@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 public interface ItemRepository extends JpaRepository<Item, Long> {
@@ -101,6 +102,16 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
     /** 处罚下架（06 §2.2 ITEM_TAKEDOWN）：用户全部在售商品。 */
     java.util.List<Item> findByOwnerIdAndAvailability(long ownerId, Availability availability);
+
+    /** 双轨定价站内样本（10 §4.2）：同品类、审核通过、含出售或日租价格，排除指定商品，按上架时间倒序。 */
+    @Query("select i from Item i where i.categoryId = :categoryId "
+            + "and i.reviewStatus = com.educycle.catalog.domain.ReviewStatus.APPROVED "
+            + "and (:excludeId is null or i.id <> :excludeId) "
+            + "and ((i.forSale and i.salePriceCents is not null) "
+            + "or (i.forRent and i.dailyRentCents is not null)) "
+            + "order by i.publishedAt desc nulls last, i.createdAt desc, i.id desc")
+    List<Item> pricingSamples(@Param("categoryId") long categoryId,
+                              @Param("excludeId") Long excludeId, Pageable pageable);
 
     /** 学生端列表行（每商品一行；图片由 Java 侧批量富化）。 */
     interface StudentRow {

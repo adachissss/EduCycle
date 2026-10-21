@@ -410,8 +410,8 @@ stateDiagram-v2
 - 效果：写入确认行；双方齐全 → status CONFIRMED + 阶段推进/完成判定 + 事件 HANDOVER_CONFIRMED + 通知对方。
 
 #### GET /api/v1/handovers/template?orderId=&kind= — 检查项模板
-- 响应：`{baseItems: string[], accessories: string[], flaws: string}`
-- 来源：品类 `handover_template` + 商品配件清单与瑕疵描述；AI 辅助（10 模块）可在同接口追加建议项，无 AI 时仅返回固定模板。
+- 响应：`{baseChecklist: string[], defects: string[], accessories: string[], aiExtraItems: string[], shootHints: string[]}`
+- 来源：品类 `handover_template` + 商品瑕疵/配件描述；AI 建议（10 模块）追加 `aiExtraItems`/`shootHints`（取该商品同 kind 最新成功的交接清单任务输出），无 AI 结果时两者为空数组，只返回固定模板。
 
 ### 3.6 款项
 

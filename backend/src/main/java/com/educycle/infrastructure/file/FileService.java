@@ -59,6 +59,10 @@ public class FileService {
     public record OpenFile(Resource resource, String mimeType, long sizeBytes) {
     }
 
+    /** AI 发布助手读取的结果（10 §2.3）：文件归属与用途校验通过后在内存中取回。 */
+    public record AiImage(String mimeType, byte[] bytes) {
+    }
+
     /** 上传文件（登录）：魔数校验真实类型，存储路径服务端生成。 */
     @Transactional
     public FileUploadResponse upload(MultipartFile file, String purposeValue, CurrentUser user) {
@@ -143,6 +147,31 @@ public class FileService {
             return new OpenFile(new InputStreamResource(in), obj.getMimeType(), obj.getSizeBytes());
         } catch (IOException e) {
             throw new BizException(ErrorCode.INTERNAL_ERROR, "文件读取失败");
+        }
+    }
+
+    /**
+     * AI 发布助手读图（10 §2.3）：校验文件归属、用途（商品图）与大小后在内存中读取，
+     * 不向模型发送本地路径或公开 URL。不可见一律 404，不暴露存在性。
+     */
+    @Transactional(readOnly = true)
+    public AiImage openImageForAi(Long fileId, CurrentUser user) {
+        FileObject obj = fileRepository.findById(fileId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
+        if (!canRead(obj, user)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文件不存在");
+        }
+        if (!FilePurpose.ITEM_IMAGE.name().equals(obj.getPurpose())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "发布助手仅支持商品图片文件");
+        }
+        if (obj.getSizeBytes() > props.getFile().getItemImageMax().toBytes()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "图片大小超出上限");
+        }
+        Path path = props.getFile().getDir().resolve(obj.getStorageKey()).normalize();
+        try {
+            return new AiImage(obj.getMimeType(), Files.readAllBytes(path));
+        } catch (IOException e) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文件不存在");
         }
     }
 

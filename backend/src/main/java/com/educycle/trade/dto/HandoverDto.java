@@ -23,7 +23,9 @@ public final class HandoverDto {
     public record TemplateResponse(
             List<String> baseChecklist,
             List<String> defects,
-            List<String> accessories) {
+            List<String> accessories,
+            List<String> aiExtraItems,
+            List<String> shootHints) {
     }
 
     public record ListItem(
