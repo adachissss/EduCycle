@@ -207,9 +207,9 @@ EduCycle/
 | 03、04 | category（含首批三品类种子）、item、conversation、chat_message、conversation_read、notification |
 | 05 | trade_order、item_occupancy、order_event、order_change、handover_record、handover_confirmation、fund_record、fund_confirmation |
 | 06 | case_record、sanction、appeal |
-| 07（规划） | service_ledger |
-| 08、09（规划） | rental_demand、review |
-| 10（规划） | ai_task |
+| 07 | service_ledger |
+| 08 | rental_demand |
+| 09 | review、ai_task（统计读取，10 模块写入） |
 
 结构变化直接修改 `schema.sql`/`data.sql` 并重建数据库（测试环境为每次新容器，天然满足）。
 

@@ -521,3 +521,41 @@ create table rental_demand (
 );
 create index idx_demand_list on rental_demand (category_id, status, expires_at);
 create index idx_demand_publisher on rental_demand (publisher_id, status);
+
+-- ---------- 09 评价 ----------
+create table review (
+    id          bigint generated always as identity primary key,
+    order_id    bigint not null references trade_order(id),
+    reviewer_id bigint not null references app_user(id),
+    target_id   bigint not null references app_user(id),
+    score       smallint not null,
+    content     text not null default '',
+    status      varchar(8) not null default 'VISIBLE',
+    created_at  timestamptz not null default now(),
+    constraint uk_review unique (order_id, reviewer_id),
+    constraint ck_review_score check (score between 1 and 5),
+    constraint ck_review_status check (status in ('VISIBLE','HIDDEN'))
+);
+create index idx_review_target on review (target_id, status);
+
+-- ---------- 10 AI 任务（09 运营统计读取调用指标） ----------
+create table ai_task (
+    id                bigint generated always as identity primary key,
+    flow_type         varchar(20) not null,
+    initiator_id      bigint not null references app_user(id),
+    ref_type          varchar(16),
+    ref_id            bigint,
+    input_summary     jsonb not null default '{}',
+    prompt_config_key varchar(64) not null,
+    model_id          varchar(64) not null,
+    output            jsonb,
+    status            varchar(12) not null default 'PENDING',
+    error_message     text,
+    duration_ms       int,
+    created_at        timestamptz not null default now(),
+    finished_at       timestamptz,
+    constraint ck_ai_status check (status in ('PENDING','PROCESSING','SUCCEEDED','FAILED')),
+    constraint ck_ai_ref check (ref_type is null or ref_type in ('ITEM','DEMAND','ORDER','MESSAGE','CATEGORY'))
+);
+create index idx_ai_task_user on ai_task (initiator_id, flow_type, created_at desc);
+create index idx_ai_task_status on ai_task (status);
