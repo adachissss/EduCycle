@@ -20,6 +20,12 @@ export function yuanToCents(yuan: number): number {
   return Math.round(yuan * 100);
 }
 
+/** 分 → 元（编辑回显用）；空值保持 undefined。 */
+export function centsToYuan(cents: number | null | undefined): number | undefined {
+  if (cents == null) return undefined;
+  return Math.round(cents) / 100;
+}
+
 /** ISO-8601（UTC）→ 本地时间展示；纯日期展示用 withTime=false。 */
 export function formatDateTime(iso: string | null | undefined, withTime = true): string {
   if (!iso) return '—';

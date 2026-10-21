@@ -11,6 +11,10 @@ import { RecoveryPage } from './features/account/RecoveryPage';
 import { ProfilePage } from './features/account/ProfilePage';
 import { VerificationPage } from './features/account/VerificationPage';
 import { HomePage } from './features/home/HomePage';
+import { ItemsPage } from './features/items/ItemsPage';
+import { ItemDetailPage } from './features/items/ItemDetailPage';
+import { ItemFormPage } from './features/items/ItemFormPage';
+import { MyItemsPage } from './features/myitems/MyItemsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -51,6 +55,12 @@ export default function App() {
         <Route path="/home" element={<HomePage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/verification" element={<VerificationPage />} />
+        {/* 04 商品目录（/items/new 必须先于 /items/:id 匹配） */}
+        <Route path="/items" element={<ItemsPage />} />
+        <Route path="/items/new" element={<ItemFormPage />} />
+        <Route path="/items/:id" element={<ItemDetailPage />} />
+        <Route path="/items/:id/edit" element={<ItemFormPage />} />
+        <Route path="/my/items" element={<MyItemsPage />} />
         <Route path="/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/home" replace />} />

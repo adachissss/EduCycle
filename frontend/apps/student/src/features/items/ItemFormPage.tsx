@@ -1,0 +1,519 @@
+import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Col,
+  Divider,
+  Form,
+  Input,
+  InputNumber,
+  Row,
+  Select,
+  Space,
+  Switch,
+  Tooltip,
+  Typography,
+} from 'antd';
+import { EyeOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
+import { useNavigate, useParams } from 'react-router-dom';
+import type { Category, ItemCreateRequest, ItemSummary } from '@educycle/api';
+import { createItem, errorCode, getItem, listCategories, updateItem } from '@educycle/api';
+import {
+  ItemCard,
+  LoadingBlock,
+  PageHeader,
+  centsToYuan,
+  yuanToCents,
+} from '@educycle/shared';
+import { useSession } from '../../store/session';
+import { ItemImagePicker } from './ItemImagePicker';
+
+/**
+ * 发布/编辑商品（04 §3.3）：五段式表单（基本信息/品类与属性/图片/租售设置/预览提交）。
+ * 动态属性按品类 schema 渲染；价格元录入、提交转分；
+ * 提交分支：保存草稿（DRAFT）/ 提交审核（PENDING）。
+ */
+export function ItemFormPage() {
+  const { id } = useParams<{ id: string }>();
+  const isEdit = !!id;
+  const navigate = useNavigate();
+  const { message } = App.useApp();
+  const queryClient = useQueryClient();
+  const user = useSession((s) => s.user);
+  const [form] = Form.useForm();
+
+  const itemQ = useQuery({
+    queryKey: ['items', 'detail', id],
+    queryFn: () => getItem(id!),
+    enabled: isEdit,
+  });
+  const categoriesQ = useQuery({ queryKey: ['categories'], queryFn: listCategories });
+
+  const categoryId = Form.useWatch('categoryId', form);
+  const forSale = Form.useWatch('forSale', form) ?? false;
+  const forRent = Form.useWatch('forRent', form) ?? false;
+  const salePriceYuan = Form.useWatch('salePriceYuan', form);
+  const dailyRentYuan = Form.useWatch('dailyRentYuan', form);
+  const previewTitle = Form.useWatch('title', form);
+  const condWatch = Form.useWatch('conditionGrade', form);
+  const imageWatch = Form.useWatch('imageFileIds', form);
+  const category = categoriesQ.data?.find((c) => c.id === categoryId);
+
+  // 编辑回显
+  useEffect(() => {
+    const it = itemQ.data;
+    if (!it) return;
+    form.setFieldsValue({
+      categoryId: it.categoryId,
+      title: it.title,
+      description: it.description,
+      conditionGrade: it.conditionGrade,
+      flaws: it.flaws,
+      accessories: it.accessories,
+      imageFileIds: it.images,
+      attrs: it.attrs,
+      forSale: it.forSale,
+      salePriceYuan: centsToYuan(it.salePriceCents),
+      forRent: it.forRent,
+      dailyRentYuan: centsToYuan(it.dailyRentCents),
+      depositYuan: centsToYuan(it.depositCents),
+      minRentDays: it.minRentDays,
+      maxRentDays: it.maxRentDays,
+      serviceFeeYuan: centsToYuan(it.serviceFeeCents),
+      serviceFeeNote: it.serviceFeeNote,
+    });
+  }, [itemQ.data, form]);
+
+  const submitMut = useMutation({
+    mutationFn: async (submit: boolean) => {
+      const v = await form.validateFields();
+      // 只保留当前品类 schema 内的属性键（切换品类后清理残留）
+      const schemaKeys = new Set(category?.attributeSchema.map((a) => a.key) ?? []);
+      const attrs: Record<string, string> = {};
+      for (const [k, val] of Object.entries(v.attrs ?? {})) {
+        const s = String(val).trim();
+        if (schemaKeys.has(k) && s !== '') attrs[k] = s;
+      }
+      const base = {
+        categoryId: v.categoryId,
+        title: String(v.title).trim(),
+        description: v.description?.trim() ?? '',
+        flaws: v.flaws?.trim() ?? '',
+        accessories: v.accessories ?? [],
+        imageFileIds: v.imageFileIds ?? [],
+        attrs,
+        // 品类未开放的租售方式强制关闭（开关禁用时可能残留旧值）
+        forSale: v.forSale && (category ? category.saleEnabled : true),
+        salePriceCents: v.forSale && (category ? category.saleEnabled : true)
+          ? yuanToCents(v.salePriceYuan)
+          : undefined,
+        forRent: v.forRent && (category ? category.rentalEnabled : true),
+        dailyRentCents: v.forRent && (category ? category.rentalEnabled : true)
+          ? yuanToCents(v.dailyRentYuan)
+          : undefined,
+        depositCents:
+          v.forRent && (category ? category.rentalEnabled : true)
+            ? yuanToCents(v.depositYuan ?? 0)
+            : undefined,
+        minRentDays:
+          v.forRent && (category ? category.rentalEnabled : true) ? v.minRentDays ?? undefined : undefined,
+        maxRentDays:
+          v.forRent && (category ? category.rentalEnabled : true) ? v.maxRentDays ?? undefined : undefined,
+        serviceFeeCents:
+          v.forRent && (category ? category.rentalEnabled : true)
+            ? yuanToCents(v.serviceFeeYuan ?? 0)
+            : undefined,
+        serviceFeeNote:
+          v.forRent && (category ? category.rentalEnabled : true)
+            ? v.serviceFeeNote?.trim()
+            : undefined,
+      };
+      // 编辑不可改 conditionGrade（EditRequest 无此字段）
+      if (isEdit) return updateItem(id!, base);
+      return createItem({ ...base, conditionGrade: v.conditionGrade, submit });
+    },
+    onSuccess: (res, submit) => {
+      void queryClient.invalidateQueries({ queryKey: ['items'] });
+      message.success(res.reviewStatus === 'PENDING' ? '已提交审核' : '已保存草稿');
+      navigate('/my/items', { state: { tab: res.reviewStatus === 'PENDING' ? 'pending' : 'draft' } });
+    },
+    onError: (err) => {
+      const code = errorCode(err);
+      if (code === 'VERIFICATION_REQUIRED') {
+        message.warning('完成校园认证后即可发布商品');
+        navigate('/verification');
+      } else if (code === 'SANCTION_BLOCKED') {
+        message.warning('当前处于发布限制期，无法发布/提交');
+        navigate('/sanctions');
+      } else if (code === 'CONFLICT') {
+        message.warning('商品状态已变化，请刷新后重试');
+        if (isEdit) void itemQ.refetch();
+      } else {
+        message.error(err instanceof Error ? err.message : '保存失败，请重试');
+      }
+    },
+  });
+
+  if (isEdit && itemQ.isLoading) return <LoadingBlock tip="商品加载中" />;
+  if (isEdit && itemQ.isError) {
+    return (
+      <div style={{ maxWidth: 840, margin: '0 auto' }}>
+        <Alert type="error" showIcon message="商品加载失败" description="请返回我的商品重试" />
+        <div style={{ marginTop: 12 }}>
+          <Button onClick={() => navigate('/my/items')}>返回我的商品</Button>
+        </div>
+      </div>
+    );
+  }
+
+  const locked = isEdit && !!itemQ.data && ['OCCUPIED', 'RENTING_OUT', 'SOLD'].includes(itemQ.data.availability);
+
+  const preview: ItemSummary | null = user
+    ? {
+        id: 'preview',
+        title: previewTitle || '（未填写标题）',
+        images: imageWatch ?? [],
+        categoryId: categoryId ?? '',
+        categoryName: category?.name ?? '',
+        conditionGrade: condWatch ?? 'LIKE_NEW',
+        forSale,
+        salePriceCents: forSale ? yuanToCents(salePriceYuan ?? 0) : null,
+        forRent,
+        dailyRentCents: forRent ? yuanToCents(dailyRentYuan ?? 0) : null,
+        availability: 'AVAILABLE',
+        owner: { id: user.id, nickname: user.nickname, avatarFileId: user.avatarFileId ?? '', rating: null },
+      }
+    : null;
+
+  return (
+    <div style={{ maxWidth: 840, margin: '0 auto' }}>
+      <PageHeader title={isEdit ? '编辑商品' : '发布商品'} />
+
+      {isEdit && (
+        <Alert
+          type={locked ? 'warning' : 'info'}
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={
+            locked
+              ? '当前状态不可编辑（已预约/租出中/已售出）'
+              : '修改标题、描述、图片、品类、瑕疵、属性或配件将重新进入审核；仅改价格类设置不触发。'
+          }
+        />
+      )}
+
+      <Form form={form} layout="vertical" disabled={locked} requiredMark="optional">
+        {/* ① 基本信息 */}
+        <Card size="small" title="基本信息" style={{ marginBottom: 16 }}>
+          <Form.Item
+            name="title"
+            label="标题"
+            rules={[
+              { required: true, message: '请输入标题' },
+              { max: 80, message: '标题不超过 80 字' },
+            ]}
+          >
+            <Input maxLength={80} showCount placeholder="例：九成新山地自行车，适合通勤" />
+          </Form.Item>
+          <Form.Item name="description" label="描述">
+            <Input.TextArea rows={4} maxLength={2000} showCount placeholder="物品情况、入手渠道、使用感受…" />
+          </Form.Item>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="conditionGrade"
+                label={
+                  isEdit ? (
+                    <Space>
+                      成色
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        不可修改
+                      </Typography.Text>
+                    </Space>
+                  ) : (
+                    '成色'
+                  )
+                }
+                rules={[{ required: true, message: '请选择成色' }]}
+              >
+                <Select
+                  disabled={isEdit}
+                  placeholder="选择成色"
+                  options={[
+                    { label: '几乎全新', value: 'LIKE_NEW' },
+                    { label: '九成新', value: 'VERY_GOOD' },
+                    { label: '七成新', value: 'GOOD' },
+                    { label: '五成新及以下', value: 'FAIR' },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="accessories"
+                label="配件"
+                rules={[{ max: 20, message: '最多 20 个配件' }]}
+              >
+                <Select
+                  mode="tags"
+                  placeholder="回车添加，如：充电器、说明书"
+                  tokenSeparators={[',', '，']}
+                  maxTagCount="responsive"
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+          <Form.Item name="flaws" label="瑕疵说明">
+            <Input.TextArea rows={2} maxLength={500} showCount placeholder="如实描述影响，降低纠纷" />
+          </Form.Item>
+        </Card>
+
+        {/* ② 品类与属性 */}
+        <Card size="small" title="品类与属性" style={{ marginBottom: 16 }}>
+          <Form.Item
+            name="categoryId"
+            label="品类"
+            rules={[{ required: true, message: '请选择品类' }]}
+          >
+            <Select
+              placeholder="选择品类"
+              options={categoriesQ.data?.map((c) => ({
+                label: c.name,
+                value: c.id,
+                disabled: !c.saleEnabled && !c.rentalEnabled,
+              }))}
+              notFoundContent={categoriesQ.isLoading ? '加载中…' : '暂无品类'}
+            />
+          </Form.Item>
+          {category && (
+            <CategoryAttrs category={category} form={form} />
+          )}
+        </Card>
+
+        {/* ③ 图片 */}
+        <Card size="small" title="图片" style={{ marginBottom: 16 }}>
+          <Form.Item name="imageFileIds" valuePropName="value" initialValue={[]}>
+            <ItemImagePicker />
+          </Form.Item>
+        </Card>
+
+        {/* ④ 租售设置 */}
+        <Card size="small" title="租售设置" style={{ marginBottom: 16 }}>
+          <SaleRentSection form={form} category={category} forSale={forSale} forRent={forRent} />
+        </Card>
+
+        <Divider />
+
+        {/* ⑤ 预览提交 */}
+        <Card size="small" title="预览" style={{ marginBottom: 16 }}>
+          {preview ? (
+            <div style={{ maxWidth: 320 }}>
+              <ItemCard item={preview} />
+            </div>
+          ) : (
+            <Typography.Text type="secondary">登录信息加载中…</Typography.Text>
+          )}
+        </Card>
+
+        {!locked && (
+          <Space>
+            <Button icon={<SaveOutlined />} loading={submitMut.isPending} onClick={() => submitMut.mutate(false)}>
+              保存草稿
+            </Button>
+            <Button type="primary" icon={<SendOutlined />} loading={submitMut.isPending} onClick={() => submitMut.mutate(true)}>
+              提交审核
+            </Button>
+            <Button icon={<EyeOutlined />} type="link" onClick={() => form.validateFields().catch(() => undefined)}>
+              校验表单
+            </Button>
+          </Space>
+        )}
+        {locked && (
+          <Button onClick={() => navigate(`/items/${id}`)}>返回商品详情</Button>
+        )}
+      </Form>
+    </div>
+  );
+}
+
+/** 动态属性：按品类 attributeSchema 渲染 text/select，required 校验。 */
+function CategoryAttrs({ category, form }: { category: Category; form: ReturnType<typeof Form.useForm>[0] }) {
+  const schema = category.attributeSchema ?? [];
+  if (schema.length === 0) {
+    return <Typography.Text type="secondary">该品类无自定义属性。</Typography.Text>;
+  }
+  return (
+    <Row gutter={16}>
+      {schema.map((attr) => (
+        <Col xs={24} sm={12} key={attr.key}>
+          <Form.Item
+            name={['attrs', attr.key]}
+            label={attr.label}
+            rules={attr.required ? [{ required: true, message: `请填写${attr.label}` }] : undefined}
+          >
+            {attr.type === 'select' ? (
+              <Select
+                allowClear
+                placeholder={`选择${attr.label}`}
+                options={(attr.options ?? []).map((o) => ({ label: o, value: o }))}
+              />
+            ) : (
+              <Input placeholder={`输入${attr.label}`} />
+            )}
+          </Form.Item>
+        </Col>
+      ))}
+    </Row>
+  );
+}
+
+/** 租售设置：出售/出租开关 + 对应价格字段；至少启用其一。 */
+function SaleRentSection({
+  form,
+  category,
+  forSale,
+  forRent,
+}: {
+  form: ReturnType<typeof Form.useForm>[0];
+  category?: Category;
+  forSale: boolean;
+  forRent: boolean;
+}) {
+  const serviceFeeYuan = Form.useWatch('serviceFeeYuan', form);
+  const saleEnabled = category ? category.saleEnabled : true;
+  const rentEnabled = category ? category.rentalEnabled : true;
+
+  return (
+    <Space direction="vertical" size={4} style={{ width: '100%' }}>
+      <Row gutter={16} align="top">
+        <Col xs={24} sm={12}>
+          <Form.Item
+            name="forSale"
+            valuePropName="checked"
+            initialValue={false}
+            rules={[
+              {
+                validator: () =>
+                  forSale || forRent ? Promise.resolve() : Promise.reject(new Error('至少开启出售或出租其中一项')),
+              },
+            ]}
+            label={
+              <Space>
+                出售
+                {!saleEnabled && (
+                  <Tooltip title="该品类未开放出售">
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      品类未开放
+                    </Typography.Text>
+                  </Tooltip>
+                )}
+              </Space>
+            }
+          >
+            <Switch disabled={!saleEnabled} />
+          </Form.Item>
+          {forSale && saleEnabled && (
+            <Form.Item
+              name="salePriceYuan"
+              label="售价（元）"
+              rules={[{ required: true, message: '请输入售价' }]}
+            >
+              <InputNumber min={0.01} step={1} precision={2} style={{ width: '100%' }} placeholder="0.00" />
+            </Form.Item>
+          )}
+        </Col>
+        <Col xs={24} sm={12}>
+          <Form.Item
+            name="forRent"
+            valuePropName="checked"
+            initialValue={false}
+            dependencies={['forSale']}
+            rules={[
+              {
+                validator: () =>
+                  forSale || forRent ? Promise.resolve() : Promise.reject(new Error('至少开启出售或出租其中一项')),
+              },
+            ]}
+            label={
+              <Space>
+                出租
+                {!rentEnabled && (
+                  <Tooltip title="该品类未开放出租">
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      品类未开放
+                    </Typography.Text>
+                  </Tooltip>
+                )}
+              </Space>
+            }
+          >
+            <Switch disabled={!rentEnabled} />
+          </Form.Item>
+          {forRent && rentEnabled && (
+            <>
+              <Form.Item
+                name="dailyRentYuan"
+                label="日租（元）"
+                rules={[{ required: true, message: '请输入日租' }]}
+              >
+                <InputNumber min={0.01} step={1} precision={2} style={{ width: '100%' }} placeholder="0.00" />
+              </Form.Item>
+              <Row gutter={16}>
+                <Col span={8}>
+                  <Form.Item name="depositYuan" label="押金（元）">
+                    <InputNumber min={0} step={10} style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item name="minRentDays" label="最短租期（天）">
+                    <InputNumber min={1} style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+                <Col span={8}>
+                  <Form.Item
+                    name="maxRentDays"
+                    label="最长租期（天）"
+                    dependencies={['minRentDays']}
+                    rules={[
+                      ({ getFieldValue }) => ({
+                        validator: (_, v) => {
+                          const minV = getFieldValue('minRentDays');
+                          if (v != null && minV != null && v < minV) return Promise.reject(new Error('不能短于最短租期'));
+                          return Promise.resolve();
+                        },
+                      }),
+                    ]}
+                  >
+                    <InputNumber min={1} style={{ width: '100%' }} />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Form.Item
+                name="serviceFeeYuan"
+                label="一次性服务费（元）"
+                rules={[{ required: false }]}
+              >
+                <InputNumber min={0} step={1} precision={2} style={{ width: '100%' }} />
+              </Form.Item>
+              {(serviceFeeYuan ?? 0) > 0 && (
+                <Form.Item
+                  name="serviceFeeNote"
+                  label="服务费说明"
+                  rules={[{ required: true, message: '填写了服务费请说明用途' }]}
+                >
+                  <Input maxLength={128} showCount placeholder="例：含清洁与消毒" />
+                </Form.Item>
+              )}
+            </>
+          )}
+        </Col>
+      </Row>
+      {!forSale && !forRent && (
+        <Alert type="warning" showIcon message="至少开启出售或出租其中一项" />
+      )}
+    </Space>
+  );
+}
