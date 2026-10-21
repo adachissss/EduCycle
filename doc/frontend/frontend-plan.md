@@ -6,9 +6,11 @@
 
 本方案以 `doc/api.md` 的现有接口为实现边界，覆盖账号、校园认证、商品、求租、订单、交接、款项、会话、通知、治理、台账、评价、统计、平台配置和 AI 任务。页面先保证接口能力完整可达，视觉主题、品牌动效和复杂运营组件放在基础功能稳定后处理。
 
+页面级详细设计按模块拆分为实现基线，见同目录 [00-overview](00-overview.md) 起的模块文档（每份结构：页面与路由 → 接口使用 → 页面设计 → 验收点，按文档单位实现与验收）。
+
 前端需要遵守以下原则：
 
-- 学生端优先手机单手操作，所有关键流程可以在窄屏完成；管理端优先桌面宽屏，支持表格、筛选、批量查看和多栏详情。
+- 两端统一“左侧 bar + 右侧 main”布局（学生端窄屏下左侧 bar 折叠为顶栏 + 抽屉，见 [00 §4](00-overview.md)）；学生端关键流程可在窄屏完成，管理端优先桌面宽屏，支持表格、筛选、批量查看和多栏详情。
 - 页面按钮由资源状态、当前身份和 `allowedActions` 共同决定，后端仍是最终权限判断。
 - 认证材料、聊天图片、交接照片和视频均通过带登录态的文件接口读取，不拼接公开文件地址。
 - 金额以分传输、以元展示；Long ID 作为字符串保存和传递；UTC 时间转换为用户本地时间显示。
@@ -65,7 +67,7 @@
 | `/cases/:id` | 案件详情 | 是 | 时间线、证据、处理结果 |
 | `/sanctions` | 我的处罚 | 是 | 当前处罚、历史处罚和申诉入口 |
 
-`/items/:id`、`/demands/:id`、`/orders/:id` 和 `/cases/:id` 在手机端使用单列分段布局；桌面浏览器可以增加侧栏，但不改变接口和操作顺序。
+`/items/:id`、`/demands/:id`、`/orders/:id` 和 `/cases/:id` 在右侧 main 内使用单列分段布局；两端保持“左侧 bar + 右侧 main”布局（见 [00 §4](00-overview.md)），不改变接口和操作顺序。
 
 ### 3.2 管理端路由
 
@@ -482,31 +484,30 @@
 | 本地状态 | Zustand | 认证会话、用户信息、页面级 UI 状态 |
 | 表单 | React Hook Form + Zod | 发布、下单、审核、处罚等表单校验 |
 | 日期 | date-fns | 日期格式化和时区显示，不负责业务计费计算 |
-| 学生端组件 | Ant Design Mobile | 手机端表单、抽屉、步骤、上传和列表 |
-| 管理端组件 | Ant Design + Pro Components | 表格、筛选、抽屉、详情和后台布局 |
+| 组件库 | Ant Design 5（两端统一） | 左侧 bar + 右侧 main 的 Layout 侧栏、表格、表单、抽屉、步骤、上传和列表 |
 
 学生端和管理端共享 TypeScript 类型、API 客户端、错误处理、金额/时间格式化和文件预览模块；不共享业务页面和导航组件，避免后台表格逻辑进入手机端。
 
 ### 7.2 代码组织
 
-建议前端目录如下：
+前端目录如下（与 [00 §3](00-overview.md) 一致）：
 
 ```text
 frontend/
 ├── apps/
-│   ├── student/                 # /，手机端 H5
-│   └── admin/                   # /admin/，管理端 Web
+│   ├── student/                 # /，学生端 SPA（dev 5173）
+│   │   └── src/{layout,features,store,config}
+│   └── admin/                   # /admin/，管理端 SPA（dev 5174）
+│       └── src/{layout,features,store,config}
 ├── packages/
-│   ├── api/                     # Axios 客户端、接口函数、响应类型
-│   ├── domain/                  # 枚举、状态文案、动作判断、金额时间工具
-│   ├── auth/                    # token、刷新、路由守卫、角色能力
-│   ├── file/                    # 上传、鉴权预览、object URL 生命周期
-│   └── config/                  # 环境变量与构建配置
+│   ├── api/                     # Axios 客户端（Bearer/刷新/错误归一）、接口函数、请求/响应类型
+│   └── shared/                  # 枚举与文案、金额/时间工具、allowedActions 判断、
+│                                # 文件上传/预览、AiTaskPanel、通用状态组件
 ├── package.json
 └── pnpm-workspace.yaml
 ```
 
-业务代码按页面领域拆分：`account`、`catalog`、`demand`、`trade`、`messaging`、`governance`、`ledger`、`reporting`、`platform`、`ai`。每个领域包含 query、mutation、表单 schema、页面和局部组件，API 函数集中在 `packages/api`。
+每个应用内业务代码按页面领域拆分（`features/<domain>`）：`account`、`catalog`、`demand`、`trade`、`messaging`、`governance`、`ledger`、`reporting`、`platform`、`ai`。每个领域包含 query、mutation、表单 schema、页面和局部组件；接口函数集中在 `packages/api`，与端无关的公共组件集中在 `packages/shared`。两端不共享业务页面与导航。
 
 ### 7.3 生产部署路径
 
