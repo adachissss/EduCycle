@@ -11,6 +11,9 @@ import { UsersPage } from './features/base/users/UsersPage';
 import { UserDetailPage } from './features/base/users/UserDetailPage';
 import { VerificationsPage } from './features/base/verifications/VerificationsPage';
 import { VerificationDetailPage } from './features/base/verifications/VerificationDetailPage';
+import { AdminItemsPage } from './features/base/items/AdminItemsPage';
+import { AdminItemDetailPage } from './features/base/items/AdminItemDetailPage';
+import { CategoriesPage } from './features/base/categories/CategoriesPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -51,6 +54,9 @@ export default function App() {
         <Route path="/admin/users/:id" element={<UserDetailPage />} />
         <Route path="/admin/verifications" element={<VerificationsPage />} />
         <Route path="/admin/verifications/:id" element={<VerificationDetailPage />} />
+        <Route path="/admin/items" element={<AdminItemsPage />} />
+        <Route path="/admin/items/:id" element={<AdminItemDetailPage />} />
+        <Route path="/admin/categories" element={<CategoriesPage />} />
         <Route path="/admin/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />

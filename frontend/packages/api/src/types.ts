@@ -398,11 +398,13 @@ export interface AdminItemListItem {
   owner: { id: string; username: string; nickname: string; avatarFileId: string };
 }
 
-export interface AdminItemDetail extends Omit<ItemDetail, 'owner'> {
+/** 后台商品详情（后端 NON_NULL：可空字段可能缺省；reviewStatus 恒有值）。 */
+export interface AdminItemDetail extends Omit<ItemDetail, 'owner' | 'reviewStatus'> {
+  reviewStatus: ItemReviewStatus;
   ownerUsername: string;
   owner: ItemOwner;
-  reviewedBy: string | null;
-  reviewedAt: string | null;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
   relatedOrderCount: number;
 }
 
