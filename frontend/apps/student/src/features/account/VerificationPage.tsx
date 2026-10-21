@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { getMyVerification, submitVerification } from '@educycle/api';
 import { errorCode, isApiError } from '@educycle/api';
-import { FileImage, FileUpload, LoadingBlock, PageHeader, useErrorHandler } from '@educycle/shared';
+import { FileImage, FileUpload, LoadingBlock, PageHeader, useErrorHandler, useRhfInput } from '@educycle/shared';
 import { formatDateTime } from '@educycle/shared';
 
 const schema = z.object({
@@ -33,7 +33,7 @@ export function VerificationPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const {
-    register: rf,
+    control,
     handleSubmit,
     setValue,
     watch,
@@ -43,6 +43,8 @@ export function VerificationPage() {
     defaultValues: { fullName: '', studentNo: '', proofFileId: '' },
   });
   const proofFileId = watch('proofFileId');
+  const fullName = useRhfInput(control, 'fullName');
+  const studentNo = useRhfInput(control, 'studentNo');
 
   const onSubmit = async (values: FormValues) => {
     setSubmitting(true);
@@ -96,10 +98,10 @@ export function VerificationPage() {
       )}
       <Form layout="vertical" requiredMark={false} onFinish={(f) => void handleSubmit(onSubmit)(f)}>
         <Form.Item label="姓名" validateStatus={errors.fullName ? 'error' : undefined} help={errors.fullName?.message}>
-          <Input placeholder="真实姓名" maxLength={32} {...rf('fullName')} />
+          <Input placeholder="真实姓名" maxLength={32} {...fullName} />
         </Form.Item>
         <Form.Item label="学号" validateStatus={errors.studentNo ? 'error' : undefined} help={errors.studentNo?.message}>
-          <Input placeholder="学号" maxLength={32} {...rf('studentNo')} />
+          <Input placeholder="学号" maxLength={32} {...studentNo} />
         </Form.Item>
         <Form.Item
           label="证明图（学生证 / 校园卡截图）"

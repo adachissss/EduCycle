@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
 import { applyRecovery, errorCode } from '@educycle/api';
+import { useRhfInput } from '@educycle/shared';
 import { AuthLayout } from './AuthLayout';
 import { useSession } from '../../store/session';
 import { queryClient } from '../../query';
@@ -31,10 +32,13 @@ export function RecoveryPage() {
   const navigate = useNavigate();
 
   const {
-    register: rf,
+    control,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const credential = useRhfInput(control, 'credential');
+  const newPassword = useRhfInput(control, 'newPassword');
+  const confirmPassword = useRhfInput(control, 'confirmPassword');
 
   const onSubmit = async (values: FormValues) => {
     try {
@@ -62,13 +66,13 @@ export function RecoveryPage() {
           validateStatus={errors.credential ? 'error' : undefined}
           help={errors.credential?.message ?? '由运营人员在后台签发，24 小时有效、单次使用'}
         >
-          <Input.TextArea rows={2} placeholder="粘贴恢复凭证" {...rf('credential')} />
+          <Input.TextArea rows={2} placeholder="粘贴恢复凭证" {...credential} />
         </Form.Item>
         <Form.Item label="新密码" validateStatus={errors.newPassword ? 'error' : undefined} help={errors.newPassword?.message}>
-          <Input.Password placeholder="8–64 位" size="large" prefix={<LockOutlined />} {...rf('newPassword')} autoComplete="new-password" />
+          <Input.Password placeholder="8–64 位" size="large" prefix={<LockOutlined />} {...newPassword} autoComplete="new-password" />
         </Form.Item>
         <Form.Item label="确认新密码" validateStatus={errors.confirmPassword ? 'error' : undefined} help={errors.confirmPassword?.message}>
-          <Input.Password placeholder="再次输入新密码" size="large" prefix={<LockOutlined />} {...rf('confirmPassword')} autoComplete="new-password" />
+          <Input.Password placeholder="再次输入新密码" size="large" prefix={<LockOutlined />} {...confirmPassword} autoComplete="new-password" />
         </Form.Item>
         <Button type="primary" htmlType="submit" size="large" block icon={<SafetyCertificateOutlined />} loading={isSubmitting}>
           确认修改

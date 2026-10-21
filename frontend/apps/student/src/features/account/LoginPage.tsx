@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getMe, isApiError, login } from '@educycle/api';
 import { errorCode } from '@educycle/api';
+import { useRhfInput } from '@educycle/shared';
 import { AuthLayout } from './AuthLayout';
 import { ADMIN_URL } from '../../config';
 import { useSession } from '../../store/session';
@@ -34,10 +35,12 @@ export function LoginPage() {
   const [topError, setTopError] = useState<string | null>(null);
 
   const {
-    register: rf,
+    control,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const username = useRhfInput(control, 'username');
+  const password = useRhfInput(control, 'password');
 
   const onSubmit = async (values: FormValues) => {
     setTopError(null);
@@ -93,10 +96,10 @@ export function LoginPage() {
       />
       <Form layout="vertical" requiredMark={false} onFinish={(v) => void handleSubmit(onSubmit)(v)}>
         <Form.Item label="用户名" validateStatus={errors.username ? 'error' : undefined} help={errors.username?.message}>
-          <Input placeholder="用户名" size="large" prefix={<UserOutlined />} {...rf('username')} autoComplete="username" />
+          <Input placeholder="用户名" size="large" prefix={<UserOutlined />} {...username} autoComplete="username" />
         </Form.Item>
         <Form.Item label="密码" validateStatus={errors.password ? 'error' : undefined} help={errors.password?.message}>
-          <Input.Password placeholder="密码" size="large" prefix={<LockOutlined />} {...rf('password')} autoComplete="current-password" />
+          <Input.Password placeholder="密码" size="large" prefix={<LockOutlined />} {...password} autoComplete="current-password" />
         </Form.Item>
         <Button type="primary" htmlType="submit" size="large" block loading={isSubmitting}>
           登录

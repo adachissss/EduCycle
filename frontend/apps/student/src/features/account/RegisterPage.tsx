@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
 import { errorCode, isApiError, register } from '@educycle/api';
+import { useRhfInput } from '@educycle/shared';
 import { AuthLayout } from './AuthLayout';
 
 const schema = z
@@ -33,11 +34,15 @@ export function RegisterPage() {
   const [success, setSuccess] = useState(false);
 
   const {
-    register: rf,
+    control,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
+  const username = useRhfInput(control, 'username');
+  const nickname = useRhfInput(control, 'nickname');
+  const password = useRhfInput(control, 'password');
+  const password2 = useRhfInput(control, 'password2');
 
   const onSubmit = async (values: FormValues) => {
     try {
@@ -81,16 +86,16 @@ export function RegisterPage() {
     <AuthLayout title="注册">
       <Form layout="vertical" requiredMark={false} onFinish={(v) => void handleSubmit(onSubmit)(v)}>
         <Form.Item label="用户名" validateStatus={errors.username ? 'error' : undefined} help={errors.username?.message}>
-          <Input placeholder="3–32 位字母、数字、下划线" size="large" prefix={<UserOutlined />} {...rf('username')} autoComplete="username" />
+          <Input placeholder="3–32 位字母、数字、下划线" size="large" prefix={<UserOutlined />} {...username} autoComplete="username" />
         </Form.Item>
         <Form.Item label="昵称" validateStatus={errors.nickname ? 'error' : undefined} help={errors.nickname?.message}>
-          <Input placeholder="1–32 位" size="large" prefix={<SmileOutlined />} {...rf('nickname')} />
+          <Input placeholder="1–32 位" size="large" prefix={<SmileOutlined />} {...nickname} />
         </Form.Item>
         <Form.Item label="密码" validateStatus={errors.password ? 'error' : undefined} help={errors.password?.message}>
-          <Input.Password placeholder="8–64 位" size="large" prefix={<LockOutlined />} {...rf('password')} autoComplete="new-password" />
+          <Input.Password placeholder="8–64 位" size="large" prefix={<LockOutlined />} {...password} autoComplete="new-password" />
         </Form.Item>
         <Form.Item label="确认密码" validateStatus={errors.password2 ? 'error' : undefined} help={errors.password2?.message}>
-          <Input.Password placeholder="再次输入密码" size="large" prefix={<LockOutlined />} {...rf('password2')} autoComplete="new-password" />
+          <Input.Password placeholder="再次输入密码" size="large" prefix={<LockOutlined />} {...password2} autoComplete="new-password" />
         </Form.Item>
         <Button type="primary" htmlType="submit" size="large" block loading={isSubmitting}>
           注册
