@@ -2,6 +2,7 @@ package com.educycle.ai.repository;
 
 import com.educycle.ai.domain.AiFlowType;
 import com.educycle.ai.domain.AiTask;
+import com.educycle.ai.domain.AiTaskStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,12 +11,33 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
+
+import org.springframework.transaction.annotation.Transactional;
 
 public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
 
     /** 当日（按 Asia/Shanghai 日界）该用户该流程已创建任务数（10 §3 限额）。 */
     long countByInitiatorIdAndFlowTypeAndCreatedAtAfter(long initiatorId, AiFlowType flowType, Instant after);
+
+    /** PENDING → PROCESSING 条件更新；0 行 = 已终止/已被启动恢复接管。 */
+    @Modifying
+    @Transactional
+    @Query("update AiTask t set t.status = com.educycle.ai.domain.AiTaskStatus.PROCESSING "
+            + "where t.id = :id and t.status = com.educycle.ai.domain.AiTaskStatus.PENDING")
+    int markProcessing(@Param("id") long id);
+
+    /** PENDING/PROCESSING → 终态条件更新；0 行 = 已终结，不覆盖。 */
+    @Modifying
+    @Transactional
+    @Query("update AiTask t set t.status = :status, t.output = :output, t.errorMessage = :errorMessage, "
+            + "t.durationMs = :durationMs, t.finishedAt = :finishedAt "
+            + "where t.id = :id and (t.status = com.educycle.ai.domain.AiTaskStatus.PENDING "
+            + "or t.status = com.educycle.ai.domain.AiTaskStatus.PROCESSING)")
+    int finish(@Param("id") long id, @Param("status") AiTaskStatus status,
+               @Param("output") Map<String, Object> output, @Param("errorMessage") String errorMessage,
+               @Param("durationMs") Integer durationMs, @Param("finishedAt") Instant finishedAt);
 
     /** 应用启动恢复：未完成任务（PENDING/PROCESSING）置 FAILED，允许用户重试（10 §3）。 */
     @Modifying

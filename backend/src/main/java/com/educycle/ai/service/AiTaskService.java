@@ -21,6 +21,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -84,11 +86,17 @@ public class AiTaskService {
         task.setStatus(AiTaskStatus.PENDING);
         AiTask saved = taskRepository.saveAndFlush(task);
 
-        try {
-            executor.execute(() -> run(saved.getId(), flowType, flow, ctx));
-        } catch (RejectedExecutionException e) {
-            finish(saved.getId(), AiTaskStatus.FAILED, null, ErrorCode.AI_BUSY.name(), 0);
-        }
+        // 提交后再入队：worker 读不到未提交行会卡死在 PENDING
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    executor.execute(() -> run(saved.getId(), flowType, flow, ctx));
+                } catch (RejectedExecutionException e) {
+                    finish(saved.getId(), AiTaskStatus.FAILED, null, ErrorCode.AI_BUSY.name(), 0);
+                }
+            }
+        });
         return new AiTaskDto.Created(String.valueOf(saved.getId()), AiTaskStatus.PENDING.name());
     }
 
@@ -158,22 +166,12 @@ public class AiTaskService {
     }
 
     private void markProcessing(long taskId) {
-        taskRepository.findById(taskId).ifPresent(task -> {
-            task.setStatus(AiTaskStatus.PROCESSING);
-            taskRepository.save(task);
-        });
+        taskRepository.markProcessing(taskId);
     }
 
     private void finish(long taskId, AiTaskStatus status, Map<String, Object> output,
                         String errorCode, int durationMs) {
-        taskRepository.findById(taskId).ifPresent(task -> {
-            task.setStatus(status);
-            task.setOutput(output);
-            task.setErrorMessage(errorCode);
-            task.setDurationMs(durationMs);
-            task.setFinishedAt(Instant.now());
-            taskRepository.save(task);
-        });
+        taskRepository.finish(taskId, status, output, errorCode, durationMs, Instant.now());
     }
 
     private AiTask requireOwned(long me, long taskId) {

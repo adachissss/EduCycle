@@ -1,5 +1,6 @@
 package com.educycle.ai.controller;
 
+import jakarta.validation.Valid;
 import com.educycle.ai.dto.AiTaskDto;
 import com.educycle.ai.service.AiTaskService;
 import com.educycle.infrastructure.web.PageQuery;
@@ -33,7 +34,7 @@ public class AdminAiTaskController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(name = "to", required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return aiTaskService.adminList(flowType, status, from, to, query.toPageable());
     }
 }
