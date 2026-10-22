@@ -48,7 +48,7 @@ export function AdminAppealsPage() {
 
   // —— 复核弹窗 ——
   const [reviewFor, setReviewFor] = useState<AdminAppealListItem | null>(null);
-  const [result, setResult] = useState<'UPHELD' | 'REDUCED' | 'REVERSED'>('UPHELD');
+  const [result, setResult] = useState<'UPHOLDED' | 'REDUCED' | 'REVERSED'>('UPHOLDED');
   const [note, setNote] = useState('');
   const [rLevel, setRLevel] = useState<string | undefined>(undefined);
   const [rTypes, setRTypes] = useState<string[]>([]);
@@ -164,7 +164,7 @@ export function AdminAppealsPage() {
             type="primary"
             onClick={() => {
               setReviewFor(r);
-              setResult('UPHELD');
+              setResult('UPHOLDED');
               setNote('');
               setRLevel(undefined);
               setRTypes([]);

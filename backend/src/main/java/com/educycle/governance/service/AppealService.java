@@ -142,7 +142,7 @@ public class AppealService {
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }
 
-    /** 复核：UPHELDED 维持 / REDUCED 减轻 / REVERSED 撤销（含账号状态恢复）。 */
+    /** 复核：UPHOLDED 维持 / REDUCED 减轻 / REVERSED 撤销（含账号状态恢复）。 */
     @Transactional
     public void review(long adminId, long appealId, AppealDto.ReviewRequest req) {
         Appeal a = appealRepository.findById(appealId)

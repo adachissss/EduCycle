@@ -67,7 +67,7 @@ create table appeal (
     reviewed_at     timestamptz,
     constraint uk_appeal_sanction unique (sanction_id),
     constraint ck_appeal_status check (status in ('PENDING','REVIEWED')),
-    constraint ck_appeal_result check (result is null or result in ('UPHELDED','REDUCED','REVERSED'))
+    constraint ck_appeal_result check (result is null or result in ('UPHOLDED','REDUCED','REVERSED'))
 );
 ```
 
@@ -131,7 +131,7 @@ create table appeal (
   - PUBLISH_BAN / NEW_ORDER_BAN：不改动业务实体，限制由 §3.1 能力判断推导。
   - ACCOUNT_SUSPENDED：`app_user.account_status → SUSPENDED`（推导与恢复规则见 §3.1）。
 - 撤销（lift）：ACTIVE → LIFTED；同事务重算账号状态（§3.1）。
-- 申诉复核效果：UPHELDED 维持；REDUCED 按 `reduced {level?, sanctionTypes?, durationDays?}` 更新处罚；REVERSED 处罚置 LIFTED（含账号状态恢复）。
+- 申诉复核效果：UPHOLDED 维持；REDUCED 按 `reduced {level?, sanctionTypes?, durationDays?}` 更新处罚；REVERSED 处罚置 LIFTED（含账号状态恢复）。
 - 申诉提交截止提醒任务见 [01 §4](01-infrastructure.md)。
 
 ## 3. 核心逻辑

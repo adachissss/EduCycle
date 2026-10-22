@@ -169,7 +169,7 @@ export const APPEAL_STATUS_META: Record<string, EnumMeta> = {
 };
 
 export const APPEAL_RESULT_META: Record<string, EnumMeta> = {
-  UPHELD: { label: '维持', color: 'default' },
+  UPHOLDED: { label: '维持', color: 'default' },
   REDUCED: { label: '减轻', color: 'warning' },
   REVERSED: { label: '撤销', color: 'success' },
 };

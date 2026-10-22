@@ -374,7 +374,7 @@
 
 - 列表/详情：`GET /api/v1/admin/cases`、`GET /api/v1/admin/cases/{id}`。
 - 详情分为目标快照、证据、相关订单/会话、时间线和处理区。
-- 结案处理：`POST /process`，结果 UPHELD/DROPPED，可填说明。
+- 结案处理：`POST /process`，`{status, result}`（结案必填 result 处理说明，自由文本）。
 - 处罚：`POST /sanction`，按能力矩阵选择处罚类型和天数；处罚结果与 AI 建议分开保存。
 
 **处罚管理**

@@ -1154,7 +1154,7 @@ export interface AdminAppealListParams {
 
 /** POST /admin/appeals/{id}/review */
 export interface AppealReviewRequest {
-  result: 'UPHELD' | 'REDUCED' | 'REVERSED';
+  result: 'UPHOLDED' | 'REDUCED' | 'REVERSED';
   note: string;
   reduced?: {
     level?: string;

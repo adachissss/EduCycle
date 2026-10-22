@@ -151,7 +151,7 @@
 
 | 字段 | 控件 | 规则 |
 |---|---|---|
-| `result` | Select | 必填；UPHELD 维持 / REDUCED 减轻 / REVERSED 撤销 |
+| `result` | Select | 必填；UPHOLDED 维持 / REDUCED 减轻 / REVERSED 撤销 |
 | `note` | TextArea | 必填（复核说明） |
 | `reduced`（仅 REDUCED） | 子表单 | `level`（可空）、`sanctionTypes`（可空 multi）、`durationDays`（可空）——留空项保持原值 |
 

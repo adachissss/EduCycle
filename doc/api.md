@@ -264,12 +264,12 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | POST | /api/v1/sanctions/{id}/appeals | 登录 | 申诉 `{reason}`（72h 窗口，超窗 `APPEAL_WINDOW_CLOSED`）→ 201 |
 | GET | /api/v1/admin/cases | 后台 | 案件列表（状态/类型筛选） |
 | GET | /api/v1/admin/cases/{id} | 后台 | 案件详情（含证据与时间线） |
-| POST | /api/v1/admin/cases/{id}/process | 后台 | 处理 `{result: UPHELD\|DROPPED, note?}` |
+| POST | /api/v1/admin/cases/{id}/process | 后台 | 处理 `{status: PROCESSING\|RESOLVED\|DISMISSED, result?}`（结案必填 result 说明） |
 | POST | /api/v1/admin/cases/{id}/sanction | 后台 | 依能力矩阵给出处罚 `{sanctionType, days?, note?}` |
 | GET | /api/v1/admin/sanctions | 后台 | 处罚列表（生效/历史） |
 | POST | /api/v1/admin/sanctions/{id}/lift | 后台 | 提前解除 `{reason}` |
 | GET | /api/v1/admin/appeals | 后台 | 申诉列表 |
-| POST | /api/v1/admin/appeals/{id}/review | 后台 | 复核 `{upheld?, reduced?, reason}`（维持/减轻） |
+| POST | /api/v1/admin/appeals/{id}/review | 后台 | 复核 `{result: UPHOLDED\|REDUCED\|REVERSED, note?, reduced?}` |
 
 ### 3.8 服务台账（07，全部后台）
 

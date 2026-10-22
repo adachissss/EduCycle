@@ -471,7 +471,7 @@ create table if not exists appeal (
     reviewed_at     timestamptz,
     constraint uk_appeal_sanction unique (sanction_id),
     constraint ck_appeal_status check (status in ('PENDING','REVIEWED')),
-    constraint ck_appeal_result check (result is null or result in ('UPHELDED','REDUCED','REVERSED'))
+    constraint ck_appeal_result check (result is null or result in ('UPHOLDED','REDUCED','REVERSED'))
 );
 
 -- ---------- 07 服务台账 ----------
