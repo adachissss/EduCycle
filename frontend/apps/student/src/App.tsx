@@ -18,6 +18,11 @@ import { ItemsPage } from './features/items/ItemsPage';
 import { ItemDetailPage } from './features/items/ItemDetailPage';
 import { ItemFormPage } from './features/items/ItemFormPage';
 import { MyItemsPage } from './features/myitems/MyItemsPage';
+import { DemandWallPage } from './features/demands/DemandWallPage';
+import { DemandFormPage } from './features/demands/DemandFormPage';
+import { DemandDetailPage } from './features/demands/DemandDetailPage';
+import { DemandMatchesPage } from './features/demands/DemandMatchesPage';
+import { MyDemandsPage } from './features/demands/MyDemandsPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { OrderDetailPage } from './features/orders/OrderDetailPage';
 import { HandoverPage } from './features/orders/HandoverPage';
@@ -70,6 +75,12 @@ export default function App() {
         <Route path="/items/:id" element={<ItemDetailPage />} />
         <Route path="/items/:id/edit" element={<ItemFormPage />} />
         <Route path="/my/items" element={<MyItemsPage />} />
+        {/* 09 求租（/demands/new 先于 /demands/:id 匹配） */}
+        <Route path="/demands" element={<DemandWallPage />} />
+        <Route path="/demands/new" element={<DemandFormPage />} />
+        <Route path="/demands/:id" element={<DemandDetailPage />} />
+        <Route path="/demands/:id/matches" element={<DemandMatchesPage />} />
+        <Route path="/my/demands" element={<MyDemandsPage />} />
         {/* 06 交易：订单 + 07 交接单 */}
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/orders/:id" element={<OrderDetailPage />} />
