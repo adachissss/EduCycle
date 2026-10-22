@@ -2,6 +2,8 @@ import { api } from './client';
 import type {
   AdminCategory,
   AdminCategoryUpdateRequest,
+  AdminConversationItem,
+  AdminConversationListParams,
   AdminItemDetail,
   AdminItemListParams,
   AdminItemListItem,
@@ -16,6 +18,8 @@ import type {
   Category,
   Conversation,
   ConversationCreateRequest,
+  ConversationListParams,
+  ConversationMessageQuery,
   DemandListParams,
   DemandSummary,
   FilePurpose,
@@ -29,9 +33,14 @@ import type {
   ItemUpdateRequest,
   LoginResponse,
   MeResponse,
+  Message,
+  MessagePage,
+  MessageSendRequest,
   MyItem,
   MyItemStatus,
   NoticeDto,
+  NotificationItem,
+  NotificationListParams,
   OrderListParams,
   OrderSummary,
   Page,
@@ -99,6 +108,18 @@ export const getCurrentNotice = () => api.get<NoticeDto>('/notices/current');
 
 export const getUnreadCount = () =>
   api.get<UnreadCountResponse>('/notifications/unread-count');
+
+// —— 通知（05） ——
+
+export const listNotifications = (params: NotificationListParams) =>
+  api.get<Page<NotificationItem>>('/notifications', { params });
+
+/** 标记已读 → 204。 */
+export const markNotificationRead = (id: string) =>
+  api.post<void>(`/notifications/${id}/read`);
+
+/** 全部已读 → 204。 */
+export const markAllNotificationsRead = () => api.post<void>('/notifications/read-all');
 
 // —— 后台：工作台 ——
 
@@ -178,10 +199,41 @@ export const listOrders = (params: OrderListParams) =>
 
 export const getMySanctions = () => api.get<SanctionsMeResponse>('/sanctions/me');
 
-// —— 会话（04 详情页联系物主；幂等） ——
+// —— 会话（04 详情页联系物主；05 会话与通知；幂等） ——
 
 export const createConversation = (req: ConversationCreateRequest) =>
   api.post<Conversation>('/conversations', req);
+
+export const listConversations = (params: ConversationListParams) =>
+  api.get<Page<Conversation>>('/conversations', { params });
+
+/** 单会话详情（对方、关联对象、未读数；详情页刷新后自足）。 */
+export const getConversation = (id: string) => api.get<Conversation>(`/conversations/${id}`);
+
+/** 后台单会话详情（参与者、关联对象、最近消息）。 */
+export const getAdminConversation = (id: string) =>
+  api.get<AdminConversationItem>(`/admin/conversations/${id}`);
+
+/** 消息查询：beforeId 翻历史 / afterId 拉新 / 缺省最新 limit 条。 */
+export const listConversationMessages = (
+  conversationId: string,
+  query: ConversationMessageQuery = {},
+) =>
+  api.get<MessagePage>(`/conversations/${conversationId}/messages`, {
+    params: {
+      beforeId: query.beforeId,
+      afterId: query.afterId,
+      limit: query.limit ?? 20,
+    },
+  });
+
+/** 发送消息（201 新建；同 clientMsgId 重发 200 返回原消息）。 */
+export const sendMessage = (conversationId: string, req: MessageSendRequest) =>
+  api.post<Message>(`/conversations/${conversationId}/messages`, req);
+
+/** 已读游标（只进不退）→ 204。 */
+export const markConversationRead = (conversationId: string, messageId: string) =>
+  api.post<void>(`/conversations/${conversationId}/read`, { messageId });
 
 // —— 后台：商品审核（REVIEWER / ADMIN） ——
 
@@ -207,3 +259,25 @@ export const listAdminCategories = () => api.get<AdminCategory[]>('/admin/catego
 
 export const updateAdminCategory = (id: string, req: AdminCategoryUpdateRequest) =>
   api.put<AdminCategory>(`/admin/categories/${id}`, req);
+
+// —— 后台：会话监管（REVIEWER / ADMIN，05） ——
+
+export const listAdminConversations = (params: AdminConversationListParams) =>
+  api.get<Page<AdminConversationItem>>('/admin/conversations', { params });
+
+/** 全量消息（含 HIDDEN 原文），游标翻页。 */
+export const listAdminConversationMessages = (
+  conversationId: string,
+  query: { beforeId?: string; limit?: number } = {},
+) =>
+  api.get<MessagePage>(`/admin/conversations/${conversationId}/messages`, {
+    params: { beforeId: query.beforeId, limit: query.limit ?? 20 },
+  });
+
+/** 隐藏消息（原因必填）→ 204。 */
+export const hideAdminMessage = (messageId: string, reason: string) =>
+  api.post<void>(`/admin/messages/${messageId}/hide`, { reason });
+
+/** 恢复显示 → 204。 */
+export const showAdminMessage = (messageId: string) =>
+  api.post<void>(`/admin/messages/${messageId}/show`);

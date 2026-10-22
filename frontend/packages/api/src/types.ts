@@ -487,14 +487,22 @@ export interface SanctionsMeResponse {
   recent: SanctionMineItem[];
 }
 
-// —— 会话（04 详情页“联系物主”） ——
+// —— 会话（04 详情页“联系物主”；05 会话与通知） ——
 export interface Conversation {
   id: string;
   kind: 'ITEM' | 'ORDER';
   partner: { id: string; nickname: string; avatarFileId: string };
   item: { id: string; title: string; imageFileId: string | null } | null;
   order: { id: string; orderNo: string; orderType: string; stage: string } | null;
-  lastMessage: { id: string; type: string; text: string | null; createdAt: string } | null;
+  /** 学生端 HIDDEN 消息 text/fileId 不下发（NON_NULL）。 */
+  lastMessage: {
+    id: string;
+    type: string;
+    text: string | null;
+    fileId: string | null;
+    hidden: boolean;
+    createdAt: string;
+  } | null;
   unreadCount: number;
   status: string;
 }
@@ -503,4 +511,81 @@ export interface ConversationCreateRequest {
   kind: 'ITEM' | 'ORDER';
   itemId?: string;
   orderId?: string;
+}
+
+export interface ConversationListParams {
+  page: number;
+  size: number;
+}
+
+/** 聊天消息（学生端：HIDDEN 时 text/fileId 缺省；后台视图含原文）。 */
+export interface Message {
+  id: string;
+  senderId: string;
+  type: 'TEXT' | 'IMAGE';
+  text?: string | null;
+  fileId?: string | null;
+  hidden: boolean;
+  createdAt: string;
+}
+
+/** 消息查询响应：messages 按 ID 正序；hasMoreOlder 表示还有更早消息。 */
+export interface MessagePage {
+  messages: Message[];
+  hasMoreOlder: boolean;
+}
+
+/** 发送消息：text 与 fileId 二选一；clientMsgId 幂等键。 */
+export interface MessageSendRequest {
+  text?: string;
+  fileId?: string;
+  clientMsgId: string;
+}
+
+export interface ConversationMessageQuery {
+  /** 翻历史（取更早）与 afterId 互斥。 */
+  beforeId?: string;
+  /** 拉新（取更新）。 */
+  afterId?: string;
+  /** ≤50，缺省 20。 */
+  limit?: number;
+}
+
+/** 后台会话排查列表项（双参与者）。 */
+export interface AdminConversationItem {
+  id: string;
+  kind: 'ITEM' | 'ORDER';
+  participant1: { id: string; nickname: string; avatarFileId: string };
+  participant2: { id: string; nickname: string; avatarFileId: string };
+  item: { id: string; title: string; imageFileId: string | null } | null;
+  order: { id: string; orderNo: string; orderType: string; stage: string } | null;
+  lastMessage: Conversation['lastMessage'];
+  status: string;
+  createdAt: string;
+}
+
+export interface AdminConversationListParams {
+  kind?: 'ITEM' | 'ORDER';
+  participantId?: string;
+  page: number;
+  size: number;
+}
+
+// —— 通知（05） ——
+export interface NotificationItem {
+  id: string;
+  eventType: string;
+  /** ORDER/ITEM/FUND/CASE/SANCTION/VERIFICATION/DEMAND；无关联对象时缺省。 */
+  refType?: string | null;
+  refId?: string | null;
+  title: string;
+  body: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationListParams {
+  unreadOnly?: boolean;
+  page: number;
+  size: number;
 }

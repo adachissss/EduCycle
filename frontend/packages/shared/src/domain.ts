@@ -54,6 +54,31 @@ export const ITEM_REVIEW_STATUS_META: Record<string, EnumMeta> = {
   REJECTED: { label: '已驳回', color: 'error' },
 };
 
+// —— 会话与通知（05） ——
+
+/** 会话类型（kind）。 */
+export const CONVERSATION_KIND_META: Record<string, EnumMeta> = {
+  ITEM: { label: '商品咨询', color: 'blue' },
+  ORDER: { label: '订单会话', color: 'cyan' },
+};
+
+/** 消息可见状态（后台监管视图）。 */
+export const MESSAGE_VISIBILITY_META: Record<string, EnumMeta> = {
+  VISIBLE: { label: '可见', color: 'default' },
+  HIDDEN: { label: '已隐藏', color: 'warning' },
+};
+
+/** 通知关联对象类型（点击跳转用，文案用于列表标签）。 */
+export const NOTIFICATION_REF_META: Record<string, EnumMeta> = {
+  ORDER: { label: '订单', color: 'blue' },
+  ITEM: { label: '商品', color: 'cyan' },
+  FUND: { label: '款项', color: 'gold' },
+  CASE: { label: '案件', color: 'purple' },
+  SANCTION: { label: '处罚', color: 'volcano' },
+  VERIFICATION: { label: '认证', color: 'green' },
+  DEMAND: { label: '求租', color: 'geekblue' },
+};
+
 /** 处罚限制类型（后端 sanction_type）。 */
 export const SANCTION_TYPE_LABELS: Record<string, string> = {
   PUBLISH_BAN: '禁止发布',

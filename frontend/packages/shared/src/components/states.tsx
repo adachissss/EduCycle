@@ -18,8 +18,20 @@ export function FullScreenLoading() {
   );
 }
 
-export function EmptyState({ description = '暂无数据' }: { description?: string }) {
-  return <Empty description={description} image={Empty.PRESENTED_IMAGE_SIMPLE} />;
+export function EmptyState({
+  description = '暂无数据',
+  children,
+}: {
+  description?: string;
+  /** 空状态下的操作入口（如“去商品市场逛逛”）。 */
+  children?: React.ReactNode;
+}) {
+  return (
+    <div style={{ paddingTop: 12 }}>
+      <Empty description={description} image={Empty.PRESENTED_IMAGE_SIMPLE} />
+      {children ? <div style={{ textAlign: 'center', marginTop: 8 }}>{children}</div> : null}
+    </div>
+  );
 }
 
 /** 错误态：展示 message，500 时展示 traceId（可复制）；可重试。 */
