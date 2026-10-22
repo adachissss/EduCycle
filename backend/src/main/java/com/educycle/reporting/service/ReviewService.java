@@ -29,13 +29,16 @@ public class ReviewService {
     private final ReviewRepository reviewRepository;
     private final TradeOrderRepository orderRepository;
     private final AppUserRepository userRepository;
+    private final com.educycle.governance.service.UserCapabilityService capabilityService;
 
     public ReviewService(ReviewRepository reviewRepository,
                          TradeOrderRepository orderRepository,
-                         AppUserRepository userRepository) {
+                         AppUserRepository userRepository,
+                         com.educycle.governance.service.UserCapabilityService capabilityService) {
         this.reviewRepository = reviewRepository;
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
+        this.capabilityService = capabilityService;
     }
 
     @Transactional
@@ -47,6 +50,9 @@ public class ReviewService {
         if (!order.isParticipant(me)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅订单参与者可评价");
         }
+        AppUser user = userRepository.findById(me)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
+        capabilityService.requireEvaluable(user);
         long targetId = order.getBuyerId().equals(me) ? order.getOwnerId() : order.getBuyerId();
         if (reviewRepository.existsByOrderIdAndReviewerId(orderId, me)) {
             throw new BizException(ErrorCode.CONFLICT, "每单只能评价一次");

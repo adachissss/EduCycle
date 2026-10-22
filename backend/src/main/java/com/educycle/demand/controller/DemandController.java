@@ -34,7 +34,7 @@ public class DemandController {
     public PageResponse<DemandDto.ListItem> list(
             @RequestParam(name = "categoryId", required = false) Long categoryId,
             @RequestParam(name = "keyword", required = false) String keyword,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return demandService.listPage(categoryId, keyword, query);
     }
 
@@ -50,14 +50,14 @@ public class DemandController {
     @GetMapping("/mine")
     public PageResponse<DemandDto.DetailResponse> mine(
             @RequestParam(name = "status", required = false) String status,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return demandService.myPage(CurrentUser.require().id(), status, query);
     }
 
     /** 候选商品（规则匹配）：硬条件过滤 + 软条件提示。 */
     @GetMapping("/{id}/matches")
     public DemandDto.MatchResponse matches(@PathVariable("id") long id) {
-        return demandService.matches(CurrentUser.require().id(), id);
+        return demandService.matches(id);
     }
 
     @GetMapping("/{id}")

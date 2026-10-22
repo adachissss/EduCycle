@@ -53,6 +53,9 @@ public class DemandMatchingFlow implements AiFlow {
         long demandId = AiInput.id(input, "demandId", true);
         RentalDemand demand = demandRepository.findById(demandId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"));
+        if (!demand.getPublisherId().equals(user.id()) && !user.isBackend()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅求租发布者可使用 AI 撮合");
+        }
         if (demand.getStatus() != DemandStatus.ACTIVE || !demand.getExpiresAt().isAfter(Instant.now())) {
             throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "需求不处于有效状态");
         }

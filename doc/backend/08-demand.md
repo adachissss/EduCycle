@@ -54,7 +54,7 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 #### POST /api/v1/demands — 发布需求
 - 请求：`{title, purpose, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs, depositBudgetCents?, meetingPlaceId?, submit?}`
 - 响应：201 `{id, status}`
-- 规则：需认证通过；`return_date > start_date` 且 `start_date ≥ 今天`；`requiredAttrs` 的 key 必须属于品类属性定义；限流 5 次/天；`submit=true` 进入 PENDING，否则 DRAFT。
+- 规则：需认证通过且账号未被暂停（发布能力，见 [06 §3.1](06-governance.md)）；`return_date > start_date` 且 `start_date ≥ 今天`；`requiredAttrs` 的 key 必须属于品类属性定义；限流 5 次/天；`submit=true` 进入 PENDING，否则 DRAFT。
 
 #### GET /api/v1/demands/mine — 我的需求
 - 查询参数：`status`（all|draft|pending|active|resolved|closed|expired）
@@ -64,10 +64,10 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 - 响应：列表字段 + `purpose`、`meetingPlace`、`depositBudgetCents`、`expiresAt`、`status`。
 
 #### PATCH /api/v1/demands/{id} — 修改需求（发布者）
-- 仅 DRAFT（含被驳回退回的）/ ACTIVE 可修改；修改 ACTIVE 需求回到 PENDING 重新审核（内容变化可能影响匹配）；修改 DRAFT 保持 DRAFT，由提交接口进入审核。
+- 发布者身份 + 发布能力（认证通过且未暂停）；仅 DRAFT（含被驳回退回的）/ ACTIVE 可修改；修改 ACTIVE 需求回到 PENDING 重新审核（内容变化可能影响匹配）；修改 DRAFT 保持 DRAFT，由提交接口进入审核。
 
 #### POST /api/v1/demands/{id}/submit — 提交审核（发布者）
-- 仅 DRAFT → PENDING，同时清空 `reviewReason`；重新校验与发布相同（日期、属性 key）；通知后台。
+- 发布者身份 + 发布能力（认证通过且未暂停）；仅 DRAFT → PENDING，同时清空 `reviewReason`；重新校验与发布相同（日期、属性 key）；通知后台。
 - 被驳回的需求修改后通过此接口重新提交，形成完整的“驳回 → 修改 → 重新提交”路径。
 
 #### POST /api/v1/demands/{id}/close — 关闭需求（发布者）

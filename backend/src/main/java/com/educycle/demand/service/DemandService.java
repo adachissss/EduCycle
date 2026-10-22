@@ -63,6 +63,7 @@ public class DemandService {
     private final FileAttachmentRepository attachmentRepository;
     private final RateLimiter rateLimiter;
     private final AuditService auditService;
+    private final com.educycle.governance.service.UserCapabilityService capabilityService;
 
     @PersistenceContext
     private EntityManager em;
@@ -74,7 +75,8 @@ public class DemandService {
                          MeetingPlaceRepository meetingPlaceRepository,
                          FileAttachmentRepository attachmentRepository,
                          RateLimiter rateLimiter,
-                         AuditService auditService) {
+                         AuditService auditService,
+                         com.educycle.governance.service.UserCapabilityService capabilityService) {
         this.demandRepository = demandRepository;
         this.categoryRepository = categoryRepository;
         this.itemRepository = itemRepository;
@@ -83,6 +85,7 @@ public class DemandService {
         this.attachmentRepository = attachmentRepository;
         this.rateLimiter = rateLimiter;
         this.auditService = auditService;
+        this.capabilityService = capabilityService;
     }
 
     // ---------- 学生端（08 §2.1） ----------
@@ -109,7 +112,9 @@ public class DemandService {
 
     @Transactional
     public DemandDto.CreateResponse publish(long me, DemandDto.CreateRequest req) {
-        requireVerified(me);
+        AppUser user = userRepository.findById(me)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
+        capabilityService.requirePublishable(user);
         rateLimiter.check(RateLimitScenario.DEMAND_CREATE, String.valueOf(me));
         RentalDemand demand = new RentalDemand();
         demand.setPublisherId(me);
@@ -142,6 +147,7 @@ public class DemandService {
     /** 修改：DRAFT 保持 DRAFT；ACTIVE 回到 PENDING 重新审核（内容变化影响匹配）。 */
     @Transactional
     public DemandDto.CreateResponse patch(long me, long demandId, DemandDto.CreateRequest req) {
+        requirePublishable(me);
         RentalDemand demand = requireMine(demandId, me);
         boolean active = demand.getStatus() == DemandStatus.ACTIVE;
         if (!active && demand.getStatus() != DemandStatus.DRAFT) {
@@ -160,6 +166,7 @@ public class DemandService {
     /** 提交审核：DRAFT → PENDING，清空驳回原因；重新校验与发布一致。 */
     @Transactional
     public DemandDto.CreateResponse submit(long me, long demandId) {
+        requirePublishable(me);
         RentalDemand demand = requireMine(demandId, me);
         if (demand.getStatus() != DemandStatus.DRAFT) {
             throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "仅草稿可提交审核");
@@ -195,7 +202,7 @@ public class DemandService {
     // ---------- 规则匹配（08 §2.1 GET /{id}/matches） ----------
 
     @Transactional(readOnly = true)
-    public DemandDto.MatchResponse matches(long viewerId, long demandId) {
+    public DemandDto.MatchResponse matches(long demandId) {
         List<DemandDto.MatchCandidate> candidates = ruleMatchCandidates(demandId);
         return new DemandDto.MatchResponse(candidates, candidates.size());
     }
@@ -373,13 +380,10 @@ public class DemandService {
         validateDepositBudget(demand);
     }
 
-    private AppUser requireVerified(long userId) {
+    private void requirePublishable(long userId) {
         AppUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
-        if (user.getAuthStatus() != AuthStatus.VERIFIED) {
-            throw new BizException(ErrorCode.VERIFICATION_REQUIRED, "需完成校园身份认证后才能发布求租需求");
-        }
-        return user;
+        capabilityService.requirePublishable(user);
     }
 
     private RentalDemand requireDemand(long demandId) {
