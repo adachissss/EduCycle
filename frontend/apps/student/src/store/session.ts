@@ -8,6 +8,8 @@ interface SessionState {
   user: MeResponse | null;
   tokens: TokenPair | null;
   status: SessionStatus;
+  /** 会话存活：登录成功/启动恢复后为 true，reset 后为 false（桥 isLive 读取）。 */
+  live: boolean;
   setTokens: (tokens: TokenPair | null) => void;
   setUser: (user: MeResponse) => void;
   reset: () => void;
@@ -33,36 +35,64 @@ export const useSession = create<SessionState>((set, get) => ({
   user: null,
   tokens: readStored(),
   status: 'loading',
+  live: false,
 
   setTokens: (tokens) => {
     persist(tokens);
-    set({ tokens });
+    set({ tokens, live: tokens != null });
   },
 
-  setUser: (user) => set({ user, status: 'authenticated' }),
+  setUser: (user) => set({ user, status: 'authenticated', live: true }),
 
   reset: () => {
     persist(null);
-    set({ user: null, tokens: null, status: 'anonymous' });
+    set({ user: null, tokens: null, status: 'anonymous', live: false });
   },
 
   loadInitial: async () => {
     const tokens = readStored();
     if (!tokens) {
-      set({ status: 'anonymous', tokens: null });
+      set({ status: 'anonymous', tokens: null, live: false });
       return;
     }
     try {
       const me = await getMe();
-      set({ user: me, status: 'authenticated' });
+      set({ user: me, status: 'authenticated', live: true });
     } catch {
       // 刷新失败时 onSessionExpired 已清会话（tokens 为 null）→ 匿名
       if (get().tokens == null) {
-        set({ status: 'anonymous' });
+        set({ status: 'anonymous', live: false });
       } else {
         // 非 401 错误：保留会话，/me 失败不阻塞渲染，页面按需重取
-        set({ status: 'authenticated', user: null });
+        set({ status: 'authenticated', user: null, live: true });
       }
     }
   },
 }));
+
+/**
+ * 跨标签页同步：其他标签页轮换/登出（storage 事件，仅其他标签页触发）→ 本标签页内存同步。
+ * 与 BroadcastChannel 刷新单飞互补：后者在途采用，这里兜底最终一致。
+ */
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key !== SESSION_KEY) return;
+    const s = useSession.getState();
+    const next: TokenPair | null = e.newValue ? (() => {
+      try {
+        return JSON.parse(e.newValue as string) as TokenPair;
+      } catch {
+        return null;
+      }
+    })() : null;
+    const current = s.tokens;
+    if (!next && current) {
+      // 其他标签页登出/清会话
+      s.reset();
+    } else if (next && (!current || current.refreshToken !== next.refreshToken)) {
+      // 其他标签页登录或令牌轮换
+      s.setTokens(next);
+      if (s.status === 'anonymous') s.setUser(s.user as MeResponse);
+    }
+  });
+}

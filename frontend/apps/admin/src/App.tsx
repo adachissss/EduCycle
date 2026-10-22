@@ -40,6 +40,7 @@ export default function App() {
     bindSession({
       getTokens: () => useSession.getState().tokens,
       setTokens: (t) => useSession.getState().setTokens(t),
+      isLive: () => useSession.getState().live,
       onSessionExpired: () => {
         queryClient.clear();
         useSession.getState().reset();

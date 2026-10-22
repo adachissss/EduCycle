@@ -216,11 +216,13 @@ frontend/
 - 请求拦截器：注入 `Authorization: Bearer <accessToken>` 与 `Content-Type: application/json`；文件上传用 `multipart/form-data`，文件读取响应类型 `blob`。
 - 响应拦截器保留业务错误体 `{code, message, traceId}`，归一为 `ApiError {code, message, traceId, status}`；不把业务错误转成普通字符串。
 
-### 6.2 令牌刷新（单飞队列）
+### 6.2 令牌刷新（单飞队列，含跨标签页）
 
-- 请求返回 401（除登录/注册/刷新/改密接口本身）→ 进入刷新队列：只有一个刷新请求在飞（`POST /auth/refresh`），其余 401 请求挂起等待。
-- 刷新成功：更新会话令牌，重放全部挂起请求与原 401 请求。
+- 请求返回 401（除登录/注册/刷新/改密接口本身）→ 进入刷新队列：同一标签页内只有一个刷新请求在飞（`POST /auth/refresh`），其余 401 请求挂起等待。
+- 跨标签页单飞：刷新开始/结束经 `BroadcastChannel('educycle-auth')` 广播（`refresh-start`/`refresh-done` 带 tabId+nonce）；其他标签页 401 时若已有他页刷新在途则挂起采用其结果（10s 未收到则自行刷新，后端 60s 宽限窗口兜底轮换竞态）。
+- 刷新成功：写回会话令牌（需会话桥 `isLive() === true`，防登出后迟到响应使会话复活），重放全部挂起请求与原 401 请求。
 - 刷新失败（`REFRESH_TOKEN_INVALID` 等）：清会话（token + Query 缓存），跳登录页；挂起请求以 `UNAUTHENTICATED` 结束。
+- 会话 store（zustand）监听 `storage` 事件：其他标签页登出/轮换令牌时同步本标签页内存令牌，保证多标签页最终一致。
 
 ### 6.3 错误分支（全局映射，组件不重复写判断）
 
