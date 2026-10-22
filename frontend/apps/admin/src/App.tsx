@@ -18,6 +18,10 @@ import { AdminOrdersPage } from './features/orders/AdminOrdersPage';
 import { AdminOrderDetailPage } from './features/orders/AdminOrderDetailPage';
 import { AdminConversationsPage } from './features/conversations/AdminConversationsPage';
 import { AdminConversationDetailPage } from './features/conversations/AdminConversationDetailPage';
+import { AdminCasesPage } from './features/cases/AdminCasesPage';
+import { AdminCaseDetailPage } from './features/cases/AdminCaseDetailPage';
+import { AdminSanctionsPage } from './features/sanctions/AdminSanctionsPage';
+import { AdminAppealsPage } from './features/appeals/AdminAppealsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -67,6 +71,11 @@ export default function App() {
         {/* 05 会话监管（REVIEWER / ADMIN） */}
         <Route path="/admin/conversations" element={<AdminConversationsPage />} />
         <Route path="/admin/conversations/:id" element={<AdminConversationDetailPage />} />
+        {/* 08 治理：案件 / 处罚 / 申诉 */}
+        <Route path="/admin/cases" element={<AdminCasesPage />} />
+        <Route path="/admin/cases/:id" element={<AdminCaseDetailPage />} />
+        <Route path="/admin/sanctions" element={<AdminSanctionsPage />} />
+        <Route path="/admin/appeals" element={<AdminAppealsPage />} />
         <Route path="/admin/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />

@@ -69,7 +69,7 @@
 
 - 提交：`POST /cases` → 成功“案件已提交，等待平台处理”→ 关闭弹窗 + 按钮“查看我的案件”（`/cases`）。
 - 错误分支：限流 5 次/天（`RATE_LIMITED` → toast，保留草稿）；`VERIFICATION_REQUIRED` → 认证入口；DISPUTE 发起人不满足条件（非订单参与者）→ 403/`VALIDATION_ERROR` 提示。
-- SUSPENDED 用户仍可发起（履约与申诉能力保留）；DISABLED 不可（入口禁用）。
+- SUSPENDED 用户仍可发起（履约与申诉能力保留）；DISABLED 不可（后端 403，统一错误提示）。
 
 ### 3.2 我的案件 `/cases`
 
@@ -97,7 +97,6 @@
 - 生效处罚（`active[]`，每卡片）：
   - 级别（L1–L4 标签）+ 类型文案：限制发布 / 商品下架 / 限制新订单 / 账号暂停；
   - 原因 `reason`、生效时间 → 到期时间（“剩余 X 天”；`expiresAt` 为空 → “至人工解除”）；
-  - 来源案件（`caseId` 非空时 → `/cases/:id`）；
   - 申诉按钮：
     - 窗口内（`effectiveAt + 72h`，本地计算展示；最终裁决在后端）→ 申诉 Modal：
       - 理由 `content`：必填 TextArea ≤1000；
@@ -147,7 +146,7 @@
 
 - 筛选栏：`status`（全部/PENDING/REVIEWED）。
 - 表格列：用户、处罚（级别 + 类型 + 原因摘要）、申诉内容（摘要）、提交时间、复核目标时间 `reviewDueAt`（`overdue = true` → 红色“超目标时限”标签）、状态、操作。
-- 行展开/详情区：处罚完整信息 + 申诉理由全文 + 证据预览（鉴权 blob）+ 来源处罚/案件链接。
+- 行展开/详情区：原处罚理由全文 + 申诉理由全文 + 证据预览（鉴权 blob，`EvidenceList`）；申诉人列链接 `/admin/users/{userId}`。
 - 复核 Modal：
 
 | 字段 | 控件 | 规则 |
