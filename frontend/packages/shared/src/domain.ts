@@ -54,6 +54,16 @@ export const ITEM_REVIEW_STATUS_META: Record<string, EnumMeta> = {
   REJECTED: { label: '已驳回', color: 'error' },
 };
 
+// —— 求租（09） ——
+export const DEMAND_STATUS_META: Record<string, EnumMeta> = {
+  DRAFT: { label: '草稿', color: 'default' },
+  PENDING: { label: '待审核', color: 'processing' },
+  ACTIVE: { label: '生效中', color: 'success' },
+  RESOLVED: { label: '已解决', color: 'green' },
+  CLOSED: { label: '已关闭', color: 'default' },
+  EXPIRED: { label: '已过期', color: 'warning' },
+};
+
 // —— 会话与通知（05） ——
 
 /** 会话类型（kind）。 */

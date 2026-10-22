@@ -417,7 +417,7 @@ export interface AdminItemListParams {
   size: number;
 }
 
-// —— 求租（03 首页预览用列表项） ——
+// —— 求租（03 首页预览 / 09 求租墙列表项） ——
 export interface DemandSummary {
   id: string;
   title: string;
@@ -428,12 +428,136 @@ export interface DemandSummary {
   returnDate: string;
   maxDailyRentCents: number | null;
   requiredAttrs: Record<string, string>;
-  publisher: { id: string; nickname: string; avatarFileId: string };
+  publisher: { id: string; nickname: string; avatarFileId: string | null };
+  createdAt: string;
 }
 
 export interface DemandListParams {
   categoryId?: string;
   keyword?: string;
+  page: number;
+  size: number;
+}
+
+// —— 求租（09） ——
+export type DemandStatus = 'DRAFT' | 'PENDING' | 'ACTIVE' | 'RESOLVED' | 'CLOSED' | 'EXPIRED';
+
+export interface DemandPublisher {
+  id: string;
+  nickname: string;
+  avatarFileId: string | null;
+}
+
+/** 求租需求详情 / 我的求租列表项（GET /demands/{id}、/demands/mine）。 */
+export interface Demand {
+  id: string;
+  title: string;
+  purpose: string;
+  categoryId: string;
+  categoryName: string;
+  /** YYYY-MM-DD。 */
+  startDate: string;
+  /** YYYY-MM-DD。 */
+  returnDate: string;
+  maxDailyRentCents: number;
+  /** key 必须来自品类 attributeSchema。 */
+  requiredAttrs: Record<string, string>;
+  /** 软条件，仅提示不拦截。 */
+  depositBudgetCents: number | null;
+  meetingPlaceName: string | null;
+  /** 有效期 = 归还日期 + 7 天。 */
+  expiresAt: string;
+  status: DemandStatus;
+  /** 驳回退回草稿时保留。 */
+  reviewReason: string | null;
+  publisher: DemandPublisher;
+  createdAt: string;
+}
+
+/** 发布 / 修改求租共用（POST /demands、PATCH /demands/{id}）。 */
+export interface DemandCreateRequest {
+  title: string;
+  purpose?: string;
+  categoryId: string;
+  /** YYYY-MM-DD（≥ 今天）。 */
+  startDate: string;
+  /** YYYY-MM-DD（> startDate，租期 ≤ 30 天）。 */
+  returnDate: string;
+  maxDailyRentCents: number;
+  requiredAttrs?: Record<string, string>;
+  depositBudgetCents?: number;
+  meetingPlaceId?: string;
+  /** true=提交审核（PENDING），false=保存草稿（DRAFT）。 */
+  submit?: boolean;
+}
+
+export interface DemandCreateResponse {
+  id: string;
+  status: DemandStatus;
+}
+
+export interface DemandMineListParams {
+  /** all / draft / pending / active / resolved / closed / expired。 */
+  status?: DemandStatus | 'all';
+  page: number;
+  size: number;
+}
+
+/** 规则匹配候选（硬条件已过滤；unmet 为软条件提示，不拦截）。 */
+export interface DemandMatchCandidate {
+  itemId: string;
+  title: string;
+  images: string[];
+  dailyRentCents: number;
+  depositCents: number;
+  matchReasons: string[];
+  unmet: string[];
+}
+
+export interface DemandMatchResponse {
+  candidates: DemandMatchCandidate[];
+  count: number;
+}
+
+// —— 后台：求租审核（09） ——
+export interface AdminDemandListItem {
+  id: string;
+  title: string;
+  categoryName: string;
+  startDate: string;
+  returnDate: string;
+  maxDailyRentCents: number;
+  status: DemandStatus;
+  reviewReason: string | null;
+  publisherNickname: string;
+  createdAt: string;
+}
+
+/** 管理端求租详情（GET /admin/demands/{id}，审核 Drawer 用）。 */
+export interface AdminDemandDetail {
+  id: string;
+  title: string;
+  purpose: string;
+  categoryId: string;
+  categoryName: string;
+  startDate: string;
+  returnDate: string;
+  maxDailyRentCents: number;
+  requiredAttrs: Record<string, string>;
+  depositBudgetCents: number | null;
+  meetingPlaceName: string | null;
+  expiresAt: string;
+  status: DemandStatus;
+  reviewReason: string | null;
+  /** 审核人昵称（审核过才有值）。 */
+  reviewerName: string | null;
+  reviewedAt: string | null;
+  publisher: DemandPublisher;
+  createdAt: string;
+}
+
+export interface AdminDemandListParams {
+  status?: DemandStatus;
   page: number;
   size: number;
 }

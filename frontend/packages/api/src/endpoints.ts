@@ -20,7 +20,15 @@ import type {
   ConversationCreateRequest,
   ConversationListParams,
   ConversationMessageQuery,
+  AdminDemandDetail,
+  AdminDemandListItem,
+  AdminDemandListParams,
+  Demand,
+  DemandCreateRequest,
+  DemandCreateResponse,
   DemandListParams,
+  DemandMatchResponse,
+  DemandMineListParams,
   DemandSummary,
   FilePurpose,
   FileUploadResponse,
@@ -223,10 +231,52 @@ export const publishItem = (id: string) =>
 export const setItemShelf = (id: string, on: boolean) =>
   api.post<ItemShelfResponse>(`/items/${id}/shelf`, { on });
 
-// —— 求租（03 首页预览） ——
+// —— 求租（03 首页预览 / 09 求租墙） ——
 
 export const listDemands = (params: DemandListParams) =>
   api.get<Page<DemandSummary>>('/demands', { params });
+
+export const createDemand = (req: DemandCreateRequest) =>
+  api.post<DemandCreateResponse>('/demands', req);
+
+export const listMyDemands = (params: DemandMineListParams) =>
+  api.get<Page<Demand>>('/demands/mine', { params });
+
+export const getDemand = (id: string) => api.get<Demand>(`/demands/${id}`);
+
+/** 规则匹配候选（仅 ACTIVE 且未过期需求；硬条件已过滤）。 */
+export const getDemandMatches = (id: string) =>
+  api.get<DemandMatchResponse>(`/demands/${id}/matches`);
+
+/** 修改：DRAFT 保持草稿；ACTIVE 回到 PENDING 重新审核。 */
+export const updateDemand = (id: string, req: DemandCreateRequest) =>
+  api.patch<DemandCreateResponse>(`/demands/${id}`, req);
+
+/** 草稿提交审核（清空驳回原因）。 */
+export const submitDemand = (id: string) =>
+  api.post<DemandCreateResponse>(`/demands/${id}/submit`);
+
+/** 关闭：resolved=true 已满足（RESOLVED），false 关闭（CLOSED）。 */
+export const closeDemand = (id: string, resolved?: boolean) =>
+  api.post<DemandCreateResponse>(`/demands/${id}/close`, { resolved });
+
+// —— 后台：求租审核（09） ——
+
+export const listAdminDemands = (params: AdminDemandListParams) =>
+  api.get<Page<AdminDemandListItem>>('/admin/demands', { params });
+
+export const getAdminDemand = (id: string) =>
+  api.get<AdminDemandDetail>(`/admin/demands/${id}`);
+
+/** 通过 → 学生端 ACTIVE 并通知发布者。 */
+export const approveAdminDemand = (id: string) =>
+  api.post<Record<string, string>>(`/admin/demands/${id}/approve`);
+
+export const rejectAdminDemand = (id: string, reason: string) =>
+  api.post<Record<string, string>>(`/admin/demands/${id}/reject`, { reason });
+
+export const closeAdminDemand = (id: string, reason: string) =>
+  api.post<Record<string, string>>(`/admin/demands/${id}/close`, { reason });
 
 // —— 订单（03 首页待办；tab 缺省=全部） ——
 
