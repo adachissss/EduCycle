@@ -238,15 +238,17 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 |---|---|---|---|
 | GET | /api/v1/conversations | 登录 | 我的会话列表（按最近消息排序，含未读数） |
 | POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER, itemId?, orderId?}`（ITEM 按“商品+两人”去重，ORDER 按订单） |
-| GET | /api/v1/conversations/{id}/messages | 登录 | 消息：`beforeId?` 翻历史 / `afterId?` 拉新 / `limit≤50`（缺省最新）；`{items, hasMore, nextBeforeId?, nextAfterId?}` |
+| GET | /api/v1/conversations/{id} | 登录 | 会话详情（对方/关联对象/最近一条/未读数）；非参与者 → 404 |
+| GET | /api/v1/conversations/{id}/messages | 登录 | 消息：`beforeId?` 翻历史 / `afterId?` 拉新 / `limit≤50`（缺省最新）；`{messages[], hasMoreOlder}`，HIDDEN 消息省略 text/fileId 并带 `hidden:true` |
 | POST | /api/v1/conversations/{id}/messages | 登录 | 发消息 `{text≤2000?, fileId?, clientMsgId}`（text 与 fileId 二选一）→ 201；同 clientMsgId 重发 → 200 原消息 |
 | POST | /api/v1/conversations/{id}/read | 登录 | 已读 `{messageId}` → 204 |
 | GET | /api/v1/notifications | 登录 | 通知列表（类型/已读筛选） |
 | POST | /api/v1/notifications/{id}/read | 登录 | 标记已读 → 204 |
 | POST | /api/v1/notifications/read-all | 登录 | 全部已读 → 204 |
 | GET | /api/v1/notifications/unread-count | 登录 | 未读数（角标轮询） |
-| GET | /api/v1/admin/conversations | 后台 | 会话列表（订单/用户筛选） |
-| GET | /api/v1/admin/conversations/{id}/messages | 后台 | 全量消息 |
+| GET | /api/v1/admin/conversations | 后台 | 会话列表（类型/参与者筛选） |
+| GET | /api/v1/admin/conversations/{id} | 后台 | 会话详情（双方/关联对象/最近一条） |
+| GET | /api/v1/admin/conversations/{id}/messages | 后台 | 全量消息（含 HIDDEN 原文，`beforeId` 游标翻页） |
 | POST | /api/v1/admin/messages/{id}/hide | 后台 | 隐藏消息（参与者不可再读原文/原图） |
 | POST | /api/v1/admin/messages/{id}/show | 后台 | 恢复消息 |
 

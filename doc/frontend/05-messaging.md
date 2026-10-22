@@ -21,6 +21,7 @@
 | 接口 | 使用位置 |
 |---|---|
 | `GET /api/v1/conversations?page&size` | 会话列表 |
+| `GET /api/v1/conversations/{id}` | 详情头部（对方/关联对象/最近一条） |
 | `POST /api/v1/conversations`（kind=ITEM/ORDER，幂等） | 商品详情“联系物主”、订单详情“联系对方” |
 | `GET /api/v1/conversations/{id}/messages?beforeId\|afterId&limit` | 消息加载 / 拉新 / 翻历史 |
 | `POST /api/v1/conversations/{id}/messages` | 发送（text 或 fileId，`clientMsgId`） |
@@ -35,6 +36,7 @@
 | 接口 | 使用位置 |
 |---|---|
 | `GET /api/v1/admin/conversations?kind&participantId&page&size` | 监管列表 |
+| `GET /api/v1/admin/conversations/{id}` | 监管详情头部（双方/关联对象/最近一条） |
 | `GET /api/v1/admin/conversations/{id}/messages?beforeId&limit` | 全量消息（含 HIDDEN 原文） |
 | `POST /api/v1/admin/messages/{id}/hide` | 隐藏（原因必填） |
 | `POST /api/v1/admin/messages/{id}/show` | 恢复 |
@@ -55,7 +57,7 @@
 
 ### 3.2 会话详情 `/conversations/:id`
 
-布局：头部（对方信息 + 关联对象入口：商品 → `/items/:id`；订单 → `/orders/:id`）+ 消息区（滚动容器）+ 输入栏。
+布局：头部（数据 `GET /conversations/{id}`：对方信息 + 关联对象入口：商品 → `/items/:id`；订单 → `/orders/:id`）+ 消息区（滚动容器）+ 输入栏。切换会话（路由 `:id` 变化）重置每会话状态并重新加载。
 
 **消息加载与同步**
 
@@ -121,7 +123,8 @@
 
 ### 3.5 管理端消息详情 `/admin/conversations/:id`
 
-- 数据：`GET /admin/conversations/{id}/messages`（游标翻页，含 HIDDEN 原文）。
+- 头部：`GET /admin/conversations/{id}`（双方 + 关联对象入口：商品 → `/admin/items/:id`；订单 → `/admin/orders/:id`）。
+- 数据：`GET /admin/conversations/{id}/messages`（游标翻页，含 HIDDEN 原文，上翻累积加载）。
 - 消息行：发送人、时间、类型、内容（TEXT 原文 / IMAGE 预览）、状态（VISIBLE / HIDDEN 标签）。
 - 行操作：
   - 隐藏（VISIBLE 行）：`ReasonModal`（必填）→ `POST /admin/messages/{id}/hide`；

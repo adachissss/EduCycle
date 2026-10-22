@@ -14,6 +14,8 @@ import { VerificationDetailPage } from './features/base/verifications/Verificati
 import { AdminItemsPage } from './features/base/items/AdminItemsPage';
 import { AdminItemDetailPage } from './features/base/items/AdminItemDetailPage';
 import { CategoriesPage } from './features/base/categories/CategoriesPage';
+import { AdminConversationsPage } from './features/conversations/AdminConversationsPage';
+import { AdminConversationDetailPage } from './features/conversations/AdminConversationDetailPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -57,6 +59,9 @@ export default function App() {
         <Route path="/admin/items" element={<AdminItemsPage />} />
         <Route path="/admin/items/:id" element={<AdminItemDetailPage />} />
         <Route path="/admin/categories" element={<CategoriesPage />} />
+        {/* 05 会话监管（REVIEWER / ADMIN） */}
+        <Route path="/admin/conversations" element={<AdminConversationsPage />} />
+        <Route path="/admin/conversations/:id" element={<AdminConversationDetailPage />} />
         <Route path="/admin/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />
