@@ -7,12 +7,16 @@ import { getFileBlob } from '@educycle/api';
  * 鉴权 blob 的 object URL 生命周期管理：
  * fileId 变化重新获取，组件卸载或替换时 revoke。
  */
-export function useFileUrl(fileId: string | null | undefined): { url: string | null; error: boolean } {
-  const [state, setState] = useState<{ url: string | null; error: boolean }>({ url: null, error: false });
+export function useFileUrl(fileId: string | null | undefined): { url: string | null; error: boolean; type: string | null } {
+  const [state, setState] = useState<{ url: string | null; error: boolean; type: string | null }>({
+    url: null,
+    error: false,
+    type: null,
+  });
 
   useEffect(() => {
     if (!fileId) {
-      setState({ url: null, error: false });
+      setState({ url: null, error: false, type: null });
       return;
     }
     let alive = true;
@@ -21,10 +25,10 @@ export function useFileUrl(fileId: string | null | undefined): { url: string | n
       .then((blob) => {
         if (!alive) return;
         objectUrl = URL.createObjectURL(blob);
-        setState({ url: objectUrl, error: false });
+        setState({ url: objectUrl, error: false, type: blob.type || null });
       })
       .catch(() => {
-        if (alive) setState({ url: null, error: true });
+        if (alive) setState({ url: null, error: true, type: null });
       });
     return () => {
       alive = false;

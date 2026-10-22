@@ -823,7 +823,9 @@ export interface AdminCaseListItem {
   refType: string | null;
   refId: string | null;
   orderId: string | null;
+  reporterId: string;
   reporterName: string;
+  targetUserId: string;
   targetUserName: string;
   description: string;
   evidenceCount: number;
@@ -846,7 +848,111 @@ export interface AbnormalCloseRequest {
   caseIds?: string[];
 }
 
-// —— 处罚（03 首页横幅） ——
+// —— 案件（08 治理） ——
+export interface CaseBriefUser {
+  id: string;
+  nickname: string;
+}
+
+export interface CaseBriefOrder {
+  id: string;
+  orderNo: string;
+  stage: string;
+}
+
+/** GET /cases/mine 列表项（学生端）。 */
+export interface MyCaseListItem {
+  id: string;
+  kind: string;
+  reasonType: string;
+  status: string;
+  refType: string | null;
+  refId: string | null;
+  orderId: string | null;
+  reporterId: string;
+  reporterName: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface MyCaseListParams {
+  tab?: 'REPORTED' | 'INVOLVED';
+  page: number;
+  size: number;
+}
+
+/** GET /cases/{id}（学生端详情；targetUser/order 可能为 null）。 */
+export interface CaseDetail {
+  id: string;
+  kind: string;
+  targetType: string;
+  targetId: string;
+  reasonType: string;
+  description: string | null;
+  status: string;
+  result: string | null;
+  reporter: CaseBriefUser | null;
+  targetUser: CaseBriefUser | null;
+  order: CaseBriefOrder | null;
+  evidence: string[];
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface CaseSanctionBrief {
+  id: string;
+  level: string;
+  type: string;
+  reason: string;
+  status: string;
+  expiresAt: string | null;
+  effectiveAt: string | null;
+}
+
+export interface CaseAppealBrief {
+  id: string;
+  sanctionId: string;
+  content: string;
+  status: string;
+  result: string | null;
+  reviewNote: string | null;
+  submittedAt: string;
+}
+
+export interface CaseEventBrief {
+  id: string;
+  eventType: string;
+  fromStage: string | null;
+  toStage: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+/** GET /admin/cases/{id}（管理端详情）。 */
+export interface AdminCaseDetail {
+  caseDetail: CaseDetail;
+  evidence: string[];
+  sanctions: CaseSanctionBrief[];
+  appeals: CaseAppealBrief[];
+  orderEvents: CaseEventBrief[];
+  sanctionIds: string[];
+}
+
+/** POST /admin/cases/{id}/process。 */
+export interface CaseProcessRequest {
+  status: 'PROCESSING' | 'RESOLVED' | 'DISMISSED';
+  result?: string;
+}
+
+/** POST /admin/cases/{id}/sanction。 */
+export interface CaseIssueSanctionRequest {
+  level: 'L1' | 'L2' | 'L3' | 'L4';
+  sanctionTypes: string[];
+  reason: string;
+  durationDays?: number;
+}
+
+// —— 处罚（03 首页横幅 / 08 治理） ——
 export interface SanctionMineItem {
   id: string;
   level: string;
@@ -860,6 +966,78 @@ export interface SanctionMineItem {
 export interface SanctionsMeResponse {
   active: SanctionMineItem[];
   recent: SanctionMineItem[];
+}
+
+// —— 处罚 / 申诉（08 管理端） ——
+export interface AdminSanctionListItem {
+  id: string;
+  userId: string;
+  userName: string;
+  level: string;
+  type: string;
+  reason: string;
+  status: string;
+  effectiveAt: string;
+  expiresAt: string | null;
+  caseId: string | null;
+  createdAt: string;
+}
+
+export interface AdminSanctionListParams {
+  status?: string;
+  userId?: string;
+  page: number;
+  size: number;
+}
+
+/** POST /admin/sanctions/{id}/lift */
+export interface SanctionLiftRequest {
+  reason: string;
+}
+
+/** POST /sanctions/{id}/appeals */
+export interface AppealSubmitRequest {
+  content: string;
+  evidenceFileIds?: string[];
+}
+
+export interface AppealSubmitResponse {
+  id: string;
+  status: string;
+  reviewDueAt: string;
+}
+
+export interface AdminAppealListItem {
+  id: string;
+  userId: string;
+  userName: string;
+  userNickname: string;
+  sanctionLevel: string;
+  sanctionType: string;
+  sanctionReason: string;
+  content: string;
+  evidenceFileIds: string[];
+  submittedAt: string;
+  reviewDueAt: string;
+  overdue: boolean;
+  status: string;
+}
+
+export interface AdminAppealListParams {
+  status?: string;
+  page: number;
+  size: number;
+}
+
+/** POST /admin/appeals/{id}/review */
+export interface AppealReviewRequest {
+  result: 'UPHELD' | 'REDUCED' | 'REVERSED';
+  note: string;
+  reduced?: {
+    level?: string;
+    sanctionTypes?: string[];
+    durationDays?: number;
+  };
 }
 
 // —— 会话（04 详情页“联系物主”；05 会话与通知） ——

@@ -42,10 +42,24 @@ import type {
   NotificationItem,
   NotificationListParams,
   AbnormalCloseRequest,
+  AdminAppealListItem,
+  AdminAppealListParams,
+  AdminCaseDetail,
   AdminCaseListItem,
   AdminCaseListParams,
   AdminOrderListItem,
   AdminOrderListParams,
+  AdminSanctionListItem,
+  AdminSanctionListParams,
+  AppealReviewRequest,
+  AppealSubmitRequest,
+  AppealSubmitResponse,
+  CaseDetail,
+  CaseIssueSanctionRequest,
+  CaseProcessRequest,
+  MyCaseListParams,
+  MyCaseListItem,
+  SanctionLiftRequest,
   AiTaskCreated,
   AiTaskDetail,
   CaseCreateRequest,
@@ -287,6 +301,35 @@ export const listMeetingPlaces = () => api.get<MeetingPlace[]>('/meeting-places'
 
 // —— 案件（08 数据，06 订单详情纠纷入口） ——
 export const createCase = (req: CaseCreateRequest) => api.post<CaseCreateResponse>('/cases', req);
+
+export const listMyCases = (params: MyCaseListParams) => api.get<Page<MyCaseListItem>>('/cases/mine', { params });
+
+export const getCase = (id: string) => api.get<CaseDetail>(`/cases/${id}`);
+
+export const submitAppeal = (sanctionId: string, req: AppealSubmitRequest) =>
+  api.post<AppealSubmitResponse>(`/sanctions/${sanctionId}/appeals`, req);
+
+// —— 后台案件处理（08） ——
+export const getAdminCase = (id: string) => api.get<AdminCaseDetail>(`/admin/cases/${id}`);
+
+export const processCase = (id: string, req: CaseProcessRequest) =>
+  api.post<Record<string, string>>(`/admin/cases/${id}/process`, req);
+
+export const issueCaseSanction = (id: string, req: CaseIssueSanctionRequest) =>
+  api.post<Record<string, unknown>>(`/admin/cases/${id}/sanction`, req);
+
+// —— 后台处罚 / 申诉（08） ——
+export const listAdminSanctions = (params: AdminSanctionListParams) =>
+  api.get<Page<AdminSanctionListItem>>('/admin/sanctions', { params });
+
+export const liftSanction = (id: string, req: SanctionLiftRequest) =>
+  api.post<Record<string, string>>(`/admin/sanctions/${id}/lift`, req);
+
+export const listAdminAppeals = (params: AdminAppealListParams) =>
+  api.get<Page<AdminAppealListItem>>('/admin/appeals', { params });
+
+export const reviewAppeal = (id: string, req: AppealReviewRequest) =>
+  api.post<Record<string, string>>(`/admin/appeals/${id}/review`, req);
 
 // —— AI 任务（12 通用） ——
 export const createAiTask = (flowType: string, input: Record<string, unknown>, refType?: string, refId?: string) =>

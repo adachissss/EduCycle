@@ -94,6 +94,76 @@ export const SANCTION_LEVEL_LABELS: Record<string, string> = {
   L4: 'L4 严重',
 };
 
+/** 处罚等级 → 可选处罚类型（与后端矩阵一致；L1 仅留痕）。 */
+export const SANCTION_TYPE_MATRIX: Record<string, string[]> = {
+  L1: [],
+  L2: ['ITEM_TAKEDOWN', 'PUBLISH_BAN'],
+  L3: ['NEW_ORDER_BAN', 'PUBLISH_BAN', 'ITEM_TAKEDOWN'],
+  L4: ['ACCOUNT_SUSPENDED', 'ITEM_TAKEDOWN', 'PUBLISH_BAN', 'NEW_ORDER_BAN'],
+};
+
+/** 处罚级别（含适用情形，管理端处罚区展示）。 */
+export const SANCTION_LEVEL_META: Record<string, EnumMeta & { hint?: string }> = {
+  L1: { label: 'L1 提醒整改', color: 'default', hint: '仅留痕提醒，不限制能力' },
+  L2: { label: 'L2 下架限权', color: 'warning', hint: '商品下架 / 限制发布，1-3 天' },
+  L3: { label: 'L3 限制交易', color: 'orange', hint: '限制新订单 / 限制发布 / 商品下架，7 天' },
+  L4: { label: 'L4 暂停清退', color: 'error', hint: '账号暂停，至人工撤销' },
+};
+
+export const SANCTION_STATUS_META: Record<string, EnumMeta> = {
+  ACTIVE: { label: '生效中', color: 'volcano' },
+  EXPIRED: { label: '已到期', color: 'default' },
+  LIFTED: { label: '已解除', color: 'green' },
+};
+
+// —— 治理（08 案件/申诉） ——
+
+export const CASE_KIND_META: Record<string, EnumMeta> = {
+  CONTENT_REPORT: { label: '内容举报', color: 'purple' },
+  DISPUTE: { label: '履约纠纷', color: 'volcano' },
+};
+
+export const CASE_STATUS_META: Record<string, EnumMeta> = {
+  OPEN: { label: '待处理', color: 'processing' },
+  PROCESSING: { label: '处理中', color: 'blue' },
+  RESOLVED: { label: '已处理', color: 'success' },
+  DISMISSED: { label: '已驳回', color: 'default' },
+};
+
+/** 举报/纠纷理由（10 类）。 */
+export const REASON_TYPE_META: Record<string, EnumMeta> = {
+  PROHIBITED: { label: '违禁品', color: 'error' },
+  LOW_PRICE_BAIT: { label: '低价引流', color: 'orange' },
+  OFFLINE_INDUCE: { label: '诱导站外', color: 'volcano' },
+  SPAM: { label: '刷屏', color: 'gold' },
+  MISMATCH: { label: '与描述不符', color: 'warning' },
+  NO_SHOW: { label: '爽约', color: 'warning' },
+  DAMAGE: { label: '物品损坏', color: 'orange' },
+  FRAUD: { label: '涉诈', color: 'error' },
+  PRIVACY: { label: '隐私泄露', color: 'purple' },
+  OTHER: { label: '其他', color: 'default' },
+};
+
+/** 案件目标对象类型（文案用于列表/详情目标展示）。 */
+export const CASE_TARGET_TYPE_META: Record<string, EnumMeta> = {
+  ITEM: { label: '商品', color: 'cyan' },
+  DEMAND: { label: '求租', color: 'geekblue' },
+  ORDER: { label: '订单', color: 'blue' },
+  USER: { label: '用户', color: 'default' },
+  MESSAGE: { label: '聊天消息', color: 'default' },
+};
+
+export const APPEAL_STATUS_META: Record<string, EnumMeta> = {
+  PENDING: { label: '待复核', color: 'processing' },
+  REVIEWED: { label: '已复核', color: 'success' },
+};
+
+export const APPEAL_RESULT_META: Record<string, EnumMeta> = {
+  UPHELD: { label: '维持', color: 'default' },
+  REDUCED: { label: '减轻', color: 'warning' },
+  REVERSED: { label: '撤销', color: 'success' },
+};
+
 // —— 订单（06） ——
 export const ORDER_STAGE_META: Record<string, EnumMeta> = {
   PENDING_RESPONSE: { label: '待响应', color: 'processing' },

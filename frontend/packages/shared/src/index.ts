@@ -5,6 +5,7 @@ export * from './components/ItemCard';
 export * from './components/UserCard';
 export * from './components/states';
 export * from './components/FileImage';
+export * from './components/EvidenceList';
 export * from './components/FileUpload';
 export * from './components/ReasonModal';
 export * from './components/PageHeader';
