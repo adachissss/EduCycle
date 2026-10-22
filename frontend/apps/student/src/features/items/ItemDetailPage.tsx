@@ -33,6 +33,7 @@ import {
   publishItem,
   setItemShelf,
 } from '@educycle/api';
+import { OrderQuoteDrawer } from '../orders/OrderQuoteDrawer';
 import {
   CONDITION_GRADE_META,
   EmptyState,
@@ -59,6 +60,7 @@ export function ItemDetailPage() {
   const queryClient = useQueryClient();
   const user = useSession((s) => s.user);
   const [contactOpen, setContactOpen] = useState(false);
+  const [quoteOpen, setQuoteOpen] = useState(false);
 
   const itemQ = useQuery({
     queryKey: ['items', 'detail', id],
@@ -275,14 +277,14 @@ export function ItemDetailPage() {
             </Button>
             {item.forSale && (
               <Tooltip title={busy ? busyTip : undefined}>
-                <Button disabled={busy} icon={<ShopOutlined />}>
+                <Button disabled={busy} icon={<ShopOutlined />} onClick={() => setQuoteOpen(true)}>
                   立即下单
                 </Button>
               </Tooltip>
             )}
             {item.forRent && (
               <Tooltip title={busy ? busyTip : undefined}>
-                <Button disabled={busy} icon={<ReloadOutlined />}>
+                <Button disabled={busy} icon={<ReloadOutlined />} onClick={() => setQuoteOpen(true)}>
                   立即租
                 </Button>
               </Tooltip>
@@ -304,6 +306,9 @@ export function ItemDetailPage() {
           将为你与物主建立商品咨询会话（同一商品仅一个会话）。未认证账号将无法联系。
         </Typography.Text>
       </Modal>
+
+      {/* 试算下单抽屉 */}
+      {item && <OrderQuoteDrawer open={quoteOpen} onClose={() => setQuoteOpen(false)} item={item} />}
     </div>
   );
 }
