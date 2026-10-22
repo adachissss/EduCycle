@@ -11,6 +11,7 @@ const TITLES: Array<[string, string]> = [
   ['/admin/verifications', '认证审核'],
   ['/admin/users', '用户管理'],
   ['/admin/items', '商品审核'],
+  ['/admin/orders', '订单监控'],
   ['/admin/categories', '品类配置'],
   ['/admin/demands', '求租审核'],
   ['/admin/orders', '订单监控'],
