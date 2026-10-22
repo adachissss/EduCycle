@@ -104,6 +104,19 @@ public class ConversationService {
         return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
     }
 
+    /** 单会话详情（05 §3.2 头部：对方 + 关联对象）：参与者视图。 */
+    @Transactional(readOnly = true)
+    public ConversationDto.ListItem detail(long me, long conversationId) {
+        getParticipantConversation(me, conversationId);
+        List<ConversationRepository.ConversationRow> rows =
+                conversationRepository.findRowsById(conversationId, me);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        Enrichment e = enrich(rows, me, false);
+        return toListItem(rows.get(0), e, me);
+    }
+
     /**
      * 获取或创建会话（04 §2.1）：幂等。
      * ITEM：商品须 APPROVED 且非 SOLD；ORDER：须为订单参与者（OrderViewPort，05 实现）。
@@ -335,6 +348,21 @@ public class ConversationService {
             items.add(toAdminListItem(row, e));
         }
         return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
+    }
+
+    /** 单会话排查详情（05 §3.5）：形状同后台列表项，供详情页刷新后自足。 */
+    @Transactional(readOnly = true)
+    public ConversationDto.AdminListItem adminDetail(long conversationId) {
+        if (conversationRepository.findById(conversationId).isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        List<ConversationRepository.ConversationRow> rows =
+                conversationRepository.findRowsById(conversationId, -1L);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
+        }
+        Enrichment e = enrich(rows, -1L, true);
+        return toAdminListItem(rows.get(0), e);
     }
 
     /** 消息原文（含 HIDDEN）。 */

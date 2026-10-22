@@ -40,6 +40,12 @@ public class AdminConversationController {
         return conversationService.adminList(kind, participantId, page.toPageable());
     }
 
+    /** 单会话详情（参与者、关联对象、最近消息）。 */
+    @GetMapping("/conversations/{id}")
+    public ConversationDto.AdminListItem detail(@PathVariable("id") long id) {
+        return conversationService.adminDetail(id);
+    }
+
     /** 消息原文（含 HIDDEN，倒序翻页）。 */
     @GetMapping("/conversations/{id}/messages")
     public MessageDto.MessagePage messages(

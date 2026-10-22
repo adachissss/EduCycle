@@ -46,6 +46,12 @@ public class ConversationController {
         return conversationService.getOrCreate(CurrentUser.require().id(), request);
     }
 
+    /** 单会话详情（对方、关联对象、未读数；刷新后自足）。 */
+    @GetMapping("/{id}")
+    public ConversationDto.ListItem detail(@PathVariable("id") long id) {
+        return conversationService.detail(CurrentUser.require().id(), id);
+    }
+
     /** 消息查询：beforeId 翻历史 / afterId 拉新（缺省返回最新 limit 条）。 */
     @GetMapping("/{id}/messages")
     public MessageDto.MessagePage messages(
