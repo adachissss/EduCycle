@@ -93,3 +93,115 @@ export const SANCTION_LEVEL_LABELS: Record<string, string> = {
   L3: 'L3 较重',
   L4: 'L4 严重',
 };
+
+// —— 订单（06） ——
+export const ORDER_STAGE_META: Record<string, EnumMeta> = {
+  PENDING_RESPONSE: { label: '待响应', color: 'processing' },
+  AWAITING_HANDOVER: { label: '待交接', color: 'blue' },
+  RENTING: { label: '租出中', color: 'geekblue' },
+  AWAITING_RETURN: { label: '待归还', color: 'cyan' },
+  AWAITING_SETTLEMENT: { label: '待结算', color: 'gold' },
+  COMPLETED: { label: '已完成', color: 'success' },
+  CANCELLED: { label: '已取消', color: 'default' },
+  ABNORMAL_CLOSED: { label: '异常关闭', color: 'error' },
+};
+
+export const ORDER_TYPE_META: Record<string, EnumMeta> = {
+  SALE: { label: '出售', color: 'blue' },
+  RENTAL: { label: '租赁', color: 'geekblue' },
+};
+
+/** 订单时间线事件 → 文案（06 §3.3 ⑨）。 */
+export const ORDER_EVENT_META: Record<string, string> = {
+  ORDER_CREATED: '订单已创建',
+  ORDER_ACCEPTED: '物主已接单',
+  ORDER_REJECTED: '物主已拒单',
+  ORDER_WITHDRAWN: '买方已撤单',
+  ORDER_CANCELLED: '订单已取消',
+  ORDER_CANCELLED_OWNER: '物主已取消',
+  ORDER_RENTING: '进入租出中',
+  ORDER_COMPLETED: '订单已完成',
+  ORDER_COMPLETED_OWNER: '订单已完成',
+  ORDER_ABNORMAL_CLOSED: '订单被异常关闭',
+  ORDER_ABNORMAL_CLOSED_O: '订单被异常关闭',
+  HANDOVER_SUBMITTED: '交接单已提交',
+  HANDOVER_PENDING: '交接单待确认',
+  HANDOVER_CONFIRMED: '交接单已确认',
+  CHANGE_PROPOSED: '变更已提议',
+  CHANGE_ACCEPTED: '变更已被接受',
+  CHANGE_REJECTED: '变更被拒绝',
+  CHANGE_WITHDRAWN: '变更已撤回',
+  FUND_ADDED: '款项已新增',
+  FUND_ADJUSTED: '款项已调整',
+  FUND_DECLARED: '已声明线下支付',
+  FUND_CONFIRMED: '已确认线下收到',
+  FUND_DISPUTED: '款项提出异议',
+  FUND_DISPUTED_P: '款项提出异议',
+  FUND_DISPUTED_R: '款项提出异议',
+  FUND_RESOLVED: '款项异议已解决',
+  FUND_WITHDRAWN: '款项声明已撤回',
+};
+
+// —— 变更（06） ——
+export const CHANGE_TYPE_META: Record<string, EnumMeta> = {
+  CANCEL: { label: '取消订单', color: 'default' },
+  RESCHEDULE: { label: '改约面交', color: 'blue' },
+  RETURN_SCHEDULE: { label: '归还安排', color: 'cyan' },
+  AMOUNT_ADJUST: { label: '金额调整', color: 'gold' },
+};
+
+export const CHANGE_STATUS_META: Record<string, EnumMeta> = {
+  PENDING: { label: '待处理', color: 'processing' },
+  ACCEPTED: { label: '已接受', color: 'success' },
+  REJECTED: { label: '已拒绝', color: 'error' },
+  WITHDRAWN: { label: '已撤回', color: 'default' },
+};
+
+// —— 交接（07） ——
+export const HANDOVER_KIND_META: Record<string, EnumMeta> = {
+  SALE: { label: '出售交接', color: 'blue' },
+  RENT_OUT: { label: '租出交接', color: 'geekblue' },
+  RETURN: { label: '归还验收', color: 'cyan' },
+};
+
+export const HANDOVER_STATUS_META: Record<string, EnumMeta> = {
+  SUBMITTED: { label: '待对方确认', color: 'processing' },
+  CONFIRMED: { label: '双方已确认', color: 'success' },
+  SUPERSEDED: { label: '已修订', color: 'default' },
+};
+
+/** 交接单物品状态（RETURN 物主提交）。 */
+export const HANDOVER_ITEM_STATE_META: Record<string, EnumMeta> = {
+  AVAILABLE: { label: '归还后可再次出租', color: 'success' },
+  OFF_SHELF: { label: '待清洁或维修', color: 'warning' },
+};
+
+/** 检查项结果。 */
+export const HANDOVER_RESULT_META: Record<string, EnumMeta> = {
+  OK: { label: '无异常', color: 'success' },
+  BAD: { label: '有异常', color: 'error' },
+  NA: { label: '不适用', color: 'default' },
+};
+
+// —— 款项（07） ——
+export const FUND_TYPE_META: Record<string, EnumMeta> = {
+  SALE_PAYMENT: { label: '货款', color: 'blue' },
+  RENT: { label: '租金', color: 'geekblue' },
+  DEPOSIT: { label: '押金', color: 'gold' },
+  DEPOSIT_RETURN: { label: '退还押金', color: 'green' },
+  SERVICE_FEE: { label: '服务费', color: 'purple' },
+  ADJUSTMENT: { label: '调整', color: 'default' },
+};
+
+export const SETTLEMENT_META: Record<string, EnumMeta> = {
+  CASH: { label: '现金', color: 'default' },
+  QR_DIRECT: { label: '当面扫码直付', color: 'blue' },
+  OFFLINE: { label: '其他线下', color: 'default' },
+  DEPOSIT_OFFSET: { label: '押金抵扣', color: 'gold' },
+};
+
+/** 款项收取时点。 */
+export const DUE_CONTEXT_META: Record<string, string> = {
+  AT_HANDOVER: '面交时收取',
+  AT_RETURN: '归还时收取',
+};

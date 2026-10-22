@@ -471,6 +471,334 @@ export interface OrderListParams {
   size: number;
 }
 
+export interface UserBrief {
+  id: string;
+  nickname: string;
+}
+
+// —— 订单试算 / 创建 ——
+export interface QuoteFee {
+  type: string;
+  amountCents: number;
+  note: string | null;
+  dueContext: string;
+}
+
+export interface OrderQuoteRequest {
+  itemId: string;
+  orderType: 'SALE' | 'RENTAL';
+  /** 租赁必填，YYYY-MM-DD（≥ 今天）。 */
+  startDate?: string;
+  /** 租赁必填，1–30。 */
+  rentDays?: number;
+  meetingPlaceId: string;
+  /** ISO 时间（≥ 当前）。 */
+  meetingTime?: string;
+}
+
+export interface OrderQuoteResponse {
+  unitPriceCents: number;
+  rentDays: number | null;
+  baseRentCents: number | null;
+  depositCents: number;
+  fees: QuoteFee[];
+  dueAtHandoverCents: number;
+  dueAtReturnCents: number;
+  returnDueDate: string | null;
+  item: { id: string; title: string; images: string[]; conditionGrade: string; flaws: string | null };
+  owner: UserBrief;
+  notice: { title: string; content: string; publishedAt: string } | null;
+}
+
+export interface OrderCreateRequest {
+  itemId: string;
+  orderType: 'SALE' | 'RENTAL';
+  startDate?: string;
+  rentDays?: number;
+  meetingPlaceId: string;
+  meetingTime?: string;
+  expectedTotals: { dueAtHandoverCents: number; dueAtReturnCents: number; depositCents: number };
+  idempotencyKey: string;
+  sourceDemandId?: string;
+}
+
+export interface OrderCreateResponse {
+  id: string;
+  orderNo: string;
+  stage: OrderStage;
+  responseDeadlineAt: string | null;
+  /** 幂等命中已存在订单时为 false。 */
+  created: boolean;
+}
+
+// —— 订单详情 ——
+export interface OrderDetailItem {
+  id: string;
+  title: string;
+  image: string | null;
+  categoryName: string | null;
+}
+
+export interface OrderAmounts {
+  unitPriceCents: number;
+  rentDays: number | null;
+  baseRentCents: number | null;
+  depositCents: number;
+  fees: QuoteFee[];
+  totalCents: number;
+}
+
+export interface OrderSchedule {
+  startDate: string | null;
+  returnDueDate: string | null;
+  meetingPlace: string | null;
+  meetingTime: string | null;
+  returnMeetingPlace: string | null;
+  returnMeetingTime: string | null;
+}
+
+/** 详情内嵌款项摘要（完整款项行用 GET /orders/{id}/funds）。 */
+export interface OrderFundInline {
+  id: string;
+  type: string;
+  amountCents: number;
+  settlement: string;
+  dueContext: string;
+  againstFundId: string | null;
+  note: string | null;
+  disputed: boolean;
+  payerDeclared: boolean;
+  payeeConfirmed: boolean;
+}
+
+export interface OrderChangeInline {
+  id: string;
+  type: string;
+  status: string;
+  /** 发起方昵称。 */
+  proposedBy: string;
+  createdAt: string;
+}
+
+export interface OrderHandoverInline {
+  kind: string;
+  revision: number;
+  status: string;
+  /** 提交人昵称。 */
+  submittedBy: string;
+  itemState: string | null;
+  createdAt: string;
+}
+
+export interface OrderEvent {
+  type: string;
+  at: string;
+  actorId: string | null;
+}
+
+export interface OrderDetail {
+  id: string;
+  orderNo: string;
+  orderType: string;
+  stage: OrderStage;
+  disputeFlag: boolean;
+  sourceDemandId: string | null;
+  item: OrderDetailItem;
+  buyer: UserBrief;
+  owner: UserBrief;
+  amounts: OrderAmounts;
+  schedule: OrderSchedule;
+  funds: OrderFundInline[];
+  handovers: OrderHandoverInline[];
+  changes: OrderChangeInline[];
+  timeline: OrderEvent[];
+  /** 后端按阶段与身份给出：accept/reject/withdraw/proposeCancel/proposeReschedule/proposeReturnSchedule/proposeAmountAdjust/submitHandover/declareFund/confirmFund/disputeFund/resolveFund。 */
+  allowedActions: string[];
+}
+
+// —— 订单变更 ——
+export interface OrderChangeProposal {
+  /** CANCEL。 */
+  reason?: string;
+  /** RESCHEDULE。 */
+  meetingPlaceId?: string;
+  meetingTime?: string;
+  /** RETURN_SCHEDULE。 */
+  returnDate?: string;
+  returnMeetingPlaceId?: string;
+  returnMeetingTime?: string;
+  /** AMOUNT_ADJUST。 */
+  fundType?: string;
+  amountCents?: number;
+  payerId?: string;
+  payeeId?: string;
+  settlement?: string;
+  againstFundId?: string;
+  note?: string;
+}
+
+// —— 交接单 ——
+export interface HandoverChecklistItem {
+  label: string;
+  result: 'OK' | 'BAD' | 'NA';
+  note?: string;
+}
+
+export interface HandoverTemplate {
+  baseChecklist: string[];
+  defects: string[];
+  accessories: string[];
+  aiExtraItems: string[];
+  shootHints: string[];
+}
+
+export interface HandoverListItem {
+  id: string;
+  kind: string;
+  revision: number;
+  status: string;
+  submittedBy: string;
+  itemState: string | null;
+  confirmedBy: string[];
+  createdAt: string;
+}
+
+export interface HandoverDetail {
+  id: string;
+  orderId: string;
+  kind: string;
+  revision: number;
+  status: string;
+  submittedBy: string;
+  checklist: HandoverChecklistItem[];
+  flaws: string | null;
+  accessories: string[];
+  note: string | null;
+  itemState: string | null;
+  confirmedBy: string[];
+  photoFileIds: string[];
+  videoFileIds: string[];
+  createdAt: string;
+}
+
+export interface HandoverSubmitRequest {
+  kind: string;
+  checklist: HandoverChecklistItem[];
+  flaws?: string;
+  accessories: string[];
+  fileIds: string[];
+  note?: string;
+  /** 仅 RETURN 且物主提交。 */
+  itemState?: 'AVAILABLE' | 'OFF_SHELF';
+}
+
+// —— 款项 ——
+export interface FundItem {
+  id: string;
+  fundType: string;
+  amountCents: number;
+  payerId: string;
+  payeeId: string;
+  settlement: string;
+  dueContext: string;
+  againstFundId: string | null;
+  note: string | null;
+  disputed: boolean;
+  payerDeclared: boolean;
+  payeeConfirmed: boolean;
+  createdAt: string;
+}
+
+export interface FundAddRequest {
+  fundType: 'DEPOSIT_RETURN' | 'ADJUSTMENT' | 'SERVICE_FEE';
+  amountCents: number;
+  payerId: string;
+  payeeId: string;
+  settlement: string;
+  note?: string;
+  againstFundId?: string;
+}
+
+// —— 面交点 ——
+export interface MeetingPlace {
+  id: string;
+  name: string;
+  area: string | null;
+  note: string | null;
+  active: boolean;
+}
+
+// —— 订单评价 ——
+export interface OrderReviewItem {
+  id: string;
+  reviewerNickname: string;
+  score: number;
+  content: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface OrderReviewPage {
+  items: OrderReviewItem[];
+  page: number;
+  size: number;
+  total: number;
+}
+
+// —— AI 任务（12 通用） ——
+export interface AiTaskCreated {
+  taskId: string;
+  status: string;
+}
+
+export interface AiTaskDetail {
+  id: string;
+  flowType: string;
+  status: string;
+  output: Record<string, unknown> | null;
+  /** 稳定业务错误码（如 AI_NOT_CONFIGURED / AI_TIMEOUT）。 */
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+// —— 后台订单（06） ——
+export interface AdminOrderListParams {
+  stage?: string;
+  orderType?: string;
+  dispute?: boolean;
+  buyerId?: string;
+  ownerId?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  page: number;
+  size: number;
+}
+
+export interface AdminOrderListItem {
+  id: string;
+  orderNo: string;
+  orderType: string;
+  stage: OrderStage;
+  disputeFlag: boolean;
+  itemId: string | null;
+  itemTitle: string | null;
+  buyerId: string;
+  buyerName: string;
+  ownerId: string;
+  ownerName: string;
+  createdAt: string;
+}
+
+export interface AbnormalCloseRequest {
+  reason: string;
+  itemWhereabouts: string;
+  itemAvailability: 'AVAILABLE' | 'OFF_SHELF';
+  fundSummary: string;
+  caseIds?: string[];
+}
+
 // —— 处罚（03 首页横幅） ——
 export interface SanctionMineItem {
   id: string;

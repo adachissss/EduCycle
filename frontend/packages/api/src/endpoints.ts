@@ -41,7 +41,27 @@ import type {
   NoticeDto,
   NotificationItem,
   NotificationListParams,
+  AbnormalCloseRequest,
+  AdminOrderListItem,
+  AdminOrderListParams,
+  AiTaskCreated,
+  AiTaskDetail,
+  FundAddRequest,
+  FundItem,
+  HandoverDetail,
+  HandoverListItem,
+  HandoverSubmitRequest,
+  HandoverTemplate,
+  MeetingPlace,
+  OrderChangeProposal,
+  OrderCreateRequest,
+  OrderCreateResponse,
+  OrderDetail,
   OrderListParams,
+  OrderQuoteRequest,
+  OrderQuoteResponse,
+  OrderReviewItem,
+  OrderReviewPage,
   OrderSummary,
   Page,
   RegisterRequest,
@@ -194,6 +214,87 @@ export const listDemands = (params: DemandListParams) =>
 
 export const listOrders = (params: OrderListParams) =>
   api.get<Page<OrderSummary>>('/orders', { params });
+
+// —— 订单：试算 / 创建 / 详情 / 动作（06） ——
+export const quoteOrder = (req: OrderQuoteRequest) =>
+  api.post<OrderQuoteResponse>('/orders/quote', req);
+
+export const createOrder = (req: OrderCreateRequest) =>
+  api.post<OrderCreateResponse>('/orders', req);
+
+export const getOrder = (id: string) => api.get<OrderDetail>(`/orders/${id}`);
+
+export const acceptOrder = (id: string) => api.post<void>(`/orders/${id}/accept`);
+
+export const rejectOrder = (id: string, reason?: string) =>
+  api.post<void>(`/orders/${id}/reject`, { reason });
+
+export const withdrawOrder = (id: string) => api.post<void>(`/orders/${id}/withdraw`);
+
+export const proposeChange = (req: { orderId: string; changeType: string; proposal: OrderChangeProposal }) =>
+  api.post<void>('/orders/changes', req);
+
+export const acceptChange = (id: string) => api.post<void>(`/orders/changes/${id}/accept`);
+
+export const rejectChange = (id: string, reason: string) =>
+  api.post<void>(`/orders/changes/${id}/reject`, { reason });
+
+export const withdrawChange = (id: string) => api.post<void>(`/orders/changes/${id}/withdraw`);
+
+// —— 交接单（07） ——
+export const listOrderHandovers = (orderId: string) =>
+  api.get<HandoverListItem[]>(`/orders/${orderId}/handovers`);
+
+export const getHandoverTemplate = (orderId: string, kind: string) =>
+  api.get<HandoverTemplate>('/handovers/template', { params: { orderId, kind } });
+
+export const submitHandover = (orderId: string, req: HandoverSubmitRequest) =>
+  api.post<void>(`/orders/${orderId}/handovers`, req);
+
+export const getHandover = (id: string) => api.get<HandoverDetail>(`/handovers/${id}`);
+
+export const confirmHandover = (id: string) => api.post<void>(`/handovers/${id}/confirm`);
+
+// —— 款项（07） ——
+export const listOrderFunds = (orderId: string) => api.get<FundItem[]>(`/orders/${orderId}/funds`);
+
+export const addOrderFund = (orderId: string, req: FundAddRequest) =>
+  api.post<void>(`/orders/${orderId}/funds`, req);
+
+export const declareFund = (id: string, note?: string) => api.post<void>(`/funds/${id}/declare`, { note });
+
+export const confirmFund = (id: string, note?: string) => api.post<void>(`/funds/${id}/confirm`, { note });
+
+export const disputeFund = (id: string, note: string) => api.post<void>(`/funds/${id}/dispute`, { note });
+
+export const resolveFund = (id: string, note: string) => api.post<void>(`/funds/${id}/resolve`, { note });
+
+export const withdrawFund = (id: string) => api.post<void>(`/funds/${id}/withdraw`);
+
+// —— 订单评价（10 数据，06 详情内提交） ——
+export const listOrderReviews = (orderId: string, page = 0, size = 10) =>
+  api.get<OrderReviewPage>(`/orders/${orderId}/reviews`, { params: { page, size } });
+
+export const createOrderReview = (orderId: string, req: { score: number; content?: string }) =>
+  api.post<OrderReviewItem>(`/orders/${orderId}/reviews`, req);
+
+// —— 面交点 ——
+export const listMeetingPlaces = () => api.get<MeetingPlace[]>('/meeting-places');
+
+// —— AI 任务（12 通用） ——
+export const createAiTask = (flowType: string, input: Record<string, unknown>, refType?: string, refId?: string) =>
+  api.post<AiTaskCreated>('/ai/tasks', { flowType, refType, refId, input });
+
+export const getAiTask = (id: string) => api.get<AiTaskDetail>(`/ai/tasks/${id}`);
+
+// —— 后台订单（06） ——
+export const listAdminOrders = (params: AdminOrderListParams) =>
+  api.get<Page<AdminOrderListItem>>('/admin/orders', { params });
+
+export const getAdminOrder = (id: string) => api.get<OrderDetail>(`/admin/orders/${id}`);
+
+export const abnormalCloseOrder = (id: string, req: AbnormalCloseRequest) =>
+  api.post<void>(`/admin/orders/${id}/abnormal-close`, req);
 
 // —— 处罚（03 首页横幅） ——
 
