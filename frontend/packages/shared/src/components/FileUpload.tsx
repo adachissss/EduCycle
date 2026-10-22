@@ -17,7 +17,9 @@ interface FileUploadProps {
   tip?: string;
 }
 
-type Entry = UploadFile & { response?: string };
+/** 内部条目：response 用对象承载 fileId——antd 会对字符串 response 自动 JSON.parse，
+ * 纯字符串 fileId（如 "9"）会被解析成数字，导致表单值类型漂移。 */
+type Entry = UploadFile & { response?: { fileId: string } };
 
 /**
  * 鉴权文件上传（POST /files，multipart file + purpose）。
@@ -43,7 +45,7 @@ export function FileUpload({
           uid: `existing-${id}`,
           name: `文件 ${id}`,
           status: 'done',
-          response: id,
+          response: { fileId: id },
         })),
       );
     }
@@ -51,13 +53,15 @@ export function FileUpload({
   }, []);
 
   const syncIds = (entries: Entry[]) => {
-    onChange?.(entries.filter((e) => e.response).map((e) => e.response as string));
+    const ids = entries.filter((e) => e.response?.fileId).map((e) => e.response!.fileId);
+    onChange?.(ids);
   };
 
   const customRequest: UploadProps['customRequest'] = async ({ file, onSuccess, onError }) => {
     try {
       const res = await uploadFile(file as File, purpose);
-      onSuccess?.(res.fileId);
+      // 传对象避开 antd 对字符串 response 的 JSON.parse（fileId 必须保持 string）
+      onSuccess?.({ fileId: res.fileId });
     } catch (err) {
       onError?.(err as Error);
     }
