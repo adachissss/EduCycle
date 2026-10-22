@@ -151,8 +151,8 @@
 
 ### 3.4 我的商品 `/my/items`
 
-- Tab（与 `GET /items/mine?status` 对应）：全部 / 草稿 `draft` / 待审核 `pending` / 已通过 `approved` / 已驳回 `rejected` / 已下架 `off_shelf` / 预约中 `occupied` / 租出中 `renting_out` / 已售出 `sold`。
-- 行（列表样式，非卡片）：首图、标题、审核状态标签 + 可用状态标签（并列）、价格行、更新时间；`rejected` 行红色展示 `reviewReason`。
+- Tab（与 `GET /items/mine?status` 对应）：全部 / 草稿 `draft` / 待审核 `pending` / 已通过 `approved` / 已驳回 `rejected` / 已下架 `off_shelf` / 预约中 `occupied` / 租出中 `renting_out` / 已售出 `sold`；移动端（<768px）Tab 栏横向可滚动。
+- 桌面端：表格（`scroll.x` 横向滚动）。移动端：卡片列表（首图、标题、品类、价格、成色/审核/可用标签行、操作区）；`rejected` 红色展示 `reviewReason`。
 - 行操作（按状态可见）：
   - 查看 → `/items/:id`；
   - 编辑 → `/items/:id/edit`（占用/租出/售出禁用）；
