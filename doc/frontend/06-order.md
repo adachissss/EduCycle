@@ -151,15 +151,15 @@
 
 ### 3.4 管理端订单监控 `/admin/orders`
 
-- 筛选栏：`stage`、`orderType`、争议（checkbox → `dispute=true`）、买方/物主（用户搜索选择）、商品关键字、时间区间（from/to）。
+- 筛选栏：`stage`、`orderType`、争议（checkbox → `dispute=true`）、买方/物主（用户搜索选择）、创建时间区间（`createdFrom`/`createdTo`）。
 - 表格列：订单号、类型、阶段、买方、物主、商品标题、金额、争议标记、创建时间、更新时间、操作（详情）。
 - 默认按创建时间倒序；服务端分页。
 
 ### 3.5 管理端订单详情 `/admin/orders/:id`
 
 - 学生端详情全部区块 + 扩展：
-  1. 完整事件流（`order_event` 全量，不限 50 条）；
-  2. 交接单：各 kind 全部修订（含 SUPERSEDED）+ 附件预览（照片/视频鉴权 blob）+ 双方确认时间；
+  1. 事件流（详情接口返回最近 50 条，倒序展示）；
+  2. 交接单：各 kind 全部修订（含 SUPERSEDED）+ 附件预览（照片/视频鉴权 blob）+ 确认方名单；
   3. 款项确认明细：每笔款项的声明/确认行（人、时间、note）；
   4. 变更历史（全部状态）；
   5. 关联案件：`caseIds` → 链接 `/admin/cases/:id`。
