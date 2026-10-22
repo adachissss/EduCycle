@@ -1,11 +1,11 @@
 import { ChangeEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Empty, Image, Input, Space, Spin, Tag, Typography } from 'antd';
+import { App, Button, Card, Empty, Image, Input, Space, Spin, Typography } from 'antd';
 import {
   ArrowLeftOutlined,
+  ArrowUpOutlined,
   CloseCircleFilled,
   PictureOutlined,
-  SendOutlined,
   VerticalAlignBottomOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -48,8 +48,6 @@ const POLL_MS = 3_000;
 const POLL_HIDDEN_MS = 5_000;
 /** 已读上报防抖间隔。 */
 const READ_DEBOUNCE_MS = 2_000;
-/** 同一发送人连续消息超过该间隔才重复显示时间。 */
-const TIME_GAP_MS = 5 * 60 * 1000;
 
 /**
  * 会话详情（05 §3.2）：
@@ -395,7 +393,7 @@ export function ConversationDetailPage() {
   return (
     <div style={{ maxWidth: 860, margin: '0 auto' }}>
       {/* 头部：返回 + 对方 + 关联对象入口 */}
-      <Card size="small" style={{ marginBottom: 12 }}>
+      <Card size="small" style={{ marginBottom: 12, borderRadius: 16 }}>
         <Space align="center" size={12}>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/conversations')}>
             返回
@@ -424,12 +422,19 @@ export function ConversationDetailPage() {
       {/* 消息区（内部滚动） */}
       <Card
         size="small"
+        style={{ borderRadius: 16 }}
         styles={{ body: { padding: 0, height: chatHeight, display: 'flex', flexDirection: 'column', position: 'relative' } }}
       >
         <div
           ref={containerRef}
           onScroll={onScroll}
-          style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', minHeight: 0 }}
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: isMobile ? '12px 14px' : '20px 28px',
+            minHeight: 0,
+            background: '#fafafa',
+          }}
         >
           {initialError ? (
             <div style={{ textAlign: 'center', padding: 48 }}>
@@ -490,25 +495,26 @@ export function ConversationDetailPage() {
         )}
       </Card>
 
-      {/* 输入栏 */}
-      <Card size="small" style={{ marginTop: 12 }}>
-        {pendingImage && (
-          <div style={{ marginBottom: 8, display: 'inline-block', position: 'relative' }}>
-            <Image
-              src={pendingImage.url}
-              width={64}
-              height={64}
-              preview={false}
-              style={{ objectFit: 'cover', borderRadius: 8 }}
-            />
-            <CloseCircleFilled
-              style={{ position: 'absolute', top: -6, right: -6, color: '#8c8c8c', cursor: 'pointer', fontSize: 16 }}
-              onClick={removePendingImage}
-            />
-          </div>
-        )}
-        <Space.Compact style={{ width: '100%' }}>
+      {/* 输入区：上下两层一体式（上层输入框，下层工具行 + 圆形发送钮） */}
+      <Card size="small" style={{ marginTop: 12, borderRadius: 16 }} styles={{ body: { padding: 12 } }}>
+        <div style={{ border: '1px solid #e8eaed', borderRadius: 14, padding: '10px 12px 8px', background: '#fff' }}>
+          {pendingImage && (
+            <div style={{ marginBottom: 8, display: 'inline-block', position: 'relative' }}>
+              <Image
+                src={pendingImage.url}
+                width={72}
+                height={72}
+                preview={false}
+                style={{ objectFit: 'cover', borderRadius: 10 }}
+              />
+              <CloseCircleFilled
+                style={{ position: 'absolute', top: -6, right: -6, color: '#8c8c8c', cursor: 'pointer', fontSize: 16 }}
+                onClick={removePendingImage}
+              />
+            </div>
+          )}
           <Input.TextArea
+            variant="borderless"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onPressEnter={(e) => {
@@ -517,35 +523,34 @@ export function ConversationDetailPage() {
                 doSend();
               }
             }}
-            autoSize={{ minRows: 1, maxRows: 4 }}
+            autoSize={{ minRows: 1, maxRows: 5 }}
             maxLength={2000}
-            placeholder={
-              canSend ? '输入消息，Enter 发送，Shift+Enter 换行' : '账号暂停中，仅可在已有订单会话内发送'
-            }
+            placeholder={canSend ? '输入消息，Enter 发送' : '账号暂停中，仅可在已有订单会话内发送'}
             disabled={!canSend || !!pendingImage}
-            style={{ flex: 1, borderRadius: 8 }}
+            style={{ resize: 'none', padding: 0, background: 'transparent', fontSize: 15 }}
           />
-          <Button
-            icon={<PictureOutlined />}
-            onClick={() => fileInputRef.current?.click()}
-            disabled={!canSend}
-            style={{ borderRadius: '0 0 0 0' }}
-          >
-            图片
-          </Button>
-          <Button
-            type="primary"
-            icon={<SendOutlined />}
-            onClick={doSend}
-            loading={sending}
-            disabled={!canSend || (pendingImage ? false : input.trim().length === 0)}
-            style={{ borderRadius: '0 8px 8px 0' }}
-          >
-            发送
-          </Button>
-        </Space.Compact>
-        <div style={{ textAlign: 'right', fontSize: 12, color: '#bfbfbf', marginTop: 4 }}>
-          {input.length}/2000
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6 }}>
+            <Button
+              type="text"
+              size="small"
+              icon={<PictureOutlined />}
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!canSend}
+            >
+              添加图片
+            </Button>
+            <div style={{ flex: 1 }} />
+            <span style={{ fontSize: 12, color: '#9ca3af' }}>{input.length}/2000</span>
+            <Button
+              type="primary"
+              shape="circle"
+              icon={<ArrowUpOutlined />}
+              onClick={doSend}
+              loading={sending}
+              disabled={!canSend || (pendingImage ? false : input.trim().length === 0)}
+              style={{ marginLeft: 8 }}
+            />
+          </div>
         </div>
         <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={onPickImage} />
       </Card>
@@ -571,98 +576,130 @@ function clockOf(d: Date): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-/** 跨天插入日期分隔线；同发送人 5 分钟内省略重复时间。 */
+/**
+ * 消息渲染（分组模型）：
+ * - 连续同发送人消息为一组（换人或跨天即断组）；
+ * - 组内间距 10px，组间距 24px；时间戳（12px 浅色）统一置于消息组下方；
+ * - 跨天插入日期分隔条。
+ */
 function renderMessages(
   entries: ChatEntry[],
   meId: string,
   onResend: (local: PendingMessage) => void,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
-  let prevTime: number | null = null;
-  let prevSender: string | null = null;
+  let group: { isMine: boolean; items: Array<{ key: string; entry: ChatEntry; time: string }> } | null = null;
   let prevDay: string | null = null;
+
+  const flush = () => {
+    if (!group) return;
+    const g = group;
+    group = null;
+    const first = g.items[0];
+    const last = g.items[g.items.length - 1];
+    nodes.push(
+      <div
+        key={`g-${first.key}`}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: g.isMine ? 'flex-end' : 'flex-start',
+          marginTop: nodes.length === 0 ? 0 : 24,
+        }}
+      >
+        {g.items.map((m, idx) => (
+          <MessageBubble key={m.key} entry={m.entry} isMine={g.isMine} margin={idx === 0 ? 0 : 10} onResend={onResend} />
+        ))}
+        <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 4, padding: '0 4px' }}>{last.time}</div>
+      </div>,
+    );
+  };
 
   entries.forEach((entry, i) => {
     const d = new Date('server' in entry ? entry.server.createdAt : entry.local.createdAt);
-    const t = d.getTime();
-    const day = Number.isNaN(t) ? '' : dayKeyOf(d);
+    const day = Number.isNaN(d.getTime()) ? '' : dayKeyOf(d);
+    const isMine = 'local' in entry ? true : entry.server.senderId === meId;
 
     if (prevDay !== null && day && day !== prevDay) {
+      flush();
       nodes.push(
-        <div key={`day-${i}`} style={{ textAlign: 'center', margin: '12px 0' }}>
-          <Tag>{dayLabelOf(d)}</Tag>
+        <div key={`day-${i}`} style={{ textAlign: 'center', margin: '14px 0 18px' }}>
+          <span
+            style={{
+              background: '#f0f1f3',
+              color: '#8c8c8c',
+              fontSize: 12,
+              padding: '2px 12px',
+              borderRadius: 10,
+              display: 'inline-block',
+            }}
+          >
+            {dayLabelOf(d)}
+          </span>
         </div>,
       );
     }
 
-    const isMine = 'local' in entry ? true : entry.server.senderId === meId;
-    const showTime =
-      prevTime === null || prevSender !== (isMine ? meId : 'other') || t - prevTime > TIME_GAP_MS;
-
-    nodes.push(
-      <MessageBubble
-        key={entry.key}
-        entry={entry}
-        isMine={isMine}
-        showTime={showTime}
-        onResend={onResend}
-      />,
-    );
-
-    prevTime = t;
-    prevSender = isMine ? meId : 'other';
-    prevDay = day;
+    if (group && group.isMine !== isMine) flush();
+    if (!group) group = { isMine, items: [] };
+    group.items.push({ key: entry.key, entry, time: groupTimeOf(d, day) });
+    if (day) prevDay = day;
   });
+  flush();
 
   return nodes;
 }
 
+/** 组时间戳：当天只显示 HH:mm，跨天显示 MM-DD HH:mm。 */
+function groupTimeOf(d: Date, day: string): string {
+  if (Number.isNaN(d.getTime())) return '';
+  if (day === dayKeyOf(new Date())) return clockOf(d);
+  return formatDateTime(d.toISOString());
+}
+
+/** 单条气泡（组内使用；组间距/时间戳由 renderMessages 处理）。 */
 function MessageBubble({
   entry,
   isMine,
-  showTime,
+  margin,
   onResend,
 }: {
   entry: ChatEntry;
   isMine: boolean;
-  showTime: boolean;
+  margin: number;
   onResend: (local: PendingMessage) => void;
 }) {
   if ('local' in entry) {
     const p = entry.local;
     const failed = p.status === 'failed';
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', margin: '8px 0' }}>
-        <div style={{ maxWidth: '72%', display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-          {p.type === 'IMAGE' && p.fileId ? (
-            <FileImage fileId={p.fileId} size={{ width: 160, height: 120 }} />
-          ) : (
-            <div
-              style={{
-                padding: '8px 12px',
-                borderRadius: 10,
-                background: '#1677ff',
-                color: '#fff',
-                fontSize: 14,
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
-            >
-              {p.text}
-            </div>
-          )}
-        </div>
-        <div style={{ fontSize: 12, marginTop: 2, color: failed ? '#ff4d4f' : '#bfbfbf' }}>
-          {p.status === 'sending' ? '发送中…' : null}
-          {failed ? (
-            <span>
-              发送失败{' '}
-              <a style={{ color: '#1677ff' }} onClick={() => onResend(p)}>
-                重发
-              </a>
-            </span>
-          ) : null}
-        </div>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-end',
+          maxWidth: '72%',
+          marginTop: margin,
+        }}
+      >
+        {p.type === 'IMAGE' && p.fileId ? (
+          <FileImage fileId={p.fileId} size={{ width: 180, height: 135 }} />
+        ) : (
+          <BubbleBox isMine>{p.text}</BubbleBox>
+        )}
+        {(p.status === 'sending' || failed) && (
+          <div style={{ fontSize: 12, marginTop: 4, color: failed ? '#ff4d4f' : '#9ca3af' }}>
+            {p.status === 'sending' ? '发送中…' : null}
+            {failed ? (
+              <span>
+                发送失败{' '}
+                <a style={{ color: '#1677ff' }} onClick={() => onResend(p)}>
+                  重发
+                </a>
+              </span>
+            ) : null}
+          </div>
+        )}
       </div>
     );
   }
@@ -671,15 +708,7 @@ function MessageBubble({
 
   if (m.hidden) {
     return (
-      <div
-        style={{
-          textAlign: isMine ? 'right' : 'left',
-          margin: '8px 0',
-          fontSize: 12,
-          color: '#bfbfbf',
-          fontStyle: 'italic',
-        }}
-      >
+      <div style={{ marginTop: margin, fontSize: 12, color: '#bfbfbf', fontStyle: 'italic', padding: '6px 4px' }}>
         该消息已被隐藏
       </div>
     );
@@ -690,38 +719,38 @@ function MessageBubble({
       style={{
         display: 'flex',
         flexDirection: 'column',
-        alignItems: isMine ? 'flex-end' : 'flex-start',
-        margin: '8px 0',
+        alignItems: 'flex-start',
+        maxWidth: '72%',
+        marginTop: margin,
       }}
     >
-      <div style={{ maxWidth: '72%' }}>
-        {m.type === 'IMAGE' ? (
-          <FileImage fileId={m.fileId ?? null} size={{ width: 160, height: 120 }} />
-        ) : (
-          <div
-            style={{
-              padding: '8px 12px',
-              borderRadius: 10,
-              background: isMine ? '#1677ff' : '#fff',
-              color: isMine ? '#fff' : 'rgba(0,0,0,.88)',
-              fontSize: 14,
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-              boxShadow: '0 1px 2px rgba(0,0,0,.06)',
-            }}
-          >
-            {m.text}
-          </div>
-        )}
-      </div>
-      {showTime && <TimeLabel iso={m.createdAt} />}
+      {m.type === 'IMAGE' ? (
+        <FileImage fileId={m.fileId ?? null} size={{ width: 180, height: 135 }} />
+      ) : (
+        <BubbleBox isMine={isMine}>{m.text}</BubbleBox>
+      )}
     </div>
   );
 }
 
-function TimeLabel({ iso }: { iso: string }) {
+/** 气泡本体：15px 字号、12/16 内边距、圆角（来源侧收角）；宽度随行限宽（72%）。 */
+function BubbleBox({ isMine, children }: { isMine: boolean; children: ReactNode }) {
   return (
-    <div style={{ fontSize: 12, color: '#bfbfbf', marginTop: 2 }}>{formatDateTime(iso)}</div>
+    <div
+      style={{
+        padding: '12px 16px',
+        fontSize: 15,
+        lineHeight: 1.5,
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+        borderRadius: isMine ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
+        background: isMine ? '#1677ff' : '#fff',
+        color: isMine ? '#fff' : 'rgba(0,0,0,.85)',
+        boxShadow: isMine ? 'none' : '0 1px 3px rgba(0,0,0,0.06)',
+      }}
+    >
+      {children}
+    </div>
   );
 }
 
