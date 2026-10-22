@@ -77,7 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <Layout.Content
           style={{
             padding: isMobile ? 12 : 24,
-            background: '#f5f5f5',
+            background: '#f7f8fa',
             flex: 1,
             overflowY: 'auto',
             minHeight: 0,

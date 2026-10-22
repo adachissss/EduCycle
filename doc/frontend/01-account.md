@@ -86,14 +86,14 @@
 ### 3.5 我的资料 `/profile`
 
 - 数据：`GET /me`（session store 已有，进入页面重取一次）。
-- 内容分区：
-  1. 用户卡：头像（`FileImage`，无头像显示默认占位）、用户名（只读）、昵称（编辑）。
-  2. 状态区：认证状态 `authStatus`（`StatusTag` + 去认证入口 → `/verification`）、账号状态 `accountStatus`、角色 `role`、活跃处罚摘要（条数 + 类型，→ `/sanctions`）。
-  3. 公开评价：入口“我的公开评价” → `/users/{me.id}/reviews`（页面在 10）。
+- 内容分区（白卡片，圆角 16，最大宽度 880）：
+  1. 用户卡：头像（88px 圆形，点击更换，下方“更换头像”入口，停用账号不可改）、用户名（只读文字）、昵称（Input 1–32 位，右侧独立保存按钮，间距 10）。
+  2. 账号状态：统一信息行（左侧次级文字标签 + 右侧值，行高 ≥48，浅色分隔线）：认证状态 `authStatus`（`StatusTag` + 去认证入口 → `/verification`）、账号状态 `accountStatus`、用户角色 `role`（文字）、活跃处罚摘要（→ `/sanctions`）。
+  3. 公开评价：信息行内文字链接“查看我的评价” → `/users/{me.id}/reviews`（页面在 10）。
 - 编辑：
   - 昵称：Input（1–32 位）→ `PATCH /me {nickname}` → 成功后刷新 session store 与资料页。
-  - 头像：`FileUpload`（purpose=`avatar`，1 张）→ 成功后 `PATCH /me {avatarFileId}`。
-- 退出登录按钮（底部，danger）。
+  - 头像：选图（jpg/png/webp，≤2MB）→ `POST /files`（purpose=`avatar`）→ `PATCH /me {avatarFileId}`。
+- 退出登录：底部轻量危险操作（红色文字按钮 + 图标），保留原有退出流程。
 
 ### 3.6 校园认证 `/verification`
 
