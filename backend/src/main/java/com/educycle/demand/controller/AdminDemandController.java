@@ -34,6 +34,12 @@ public class AdminDemandController {
         return adminDemandService.listPage(status, query);
     }
 
+    /** 审核详情（09 §3.6 Drawer）：全量字段 + 审核信息，不限状态。 */
+    @GetMapping("/{id}")
+    public DemandDto.AdminDetailResponse detail(@PathVariable("id") long id) {
+        return adminDemandService.detail(id);
+    }
+
     @PostMapping("/{id}/approve")
     public Map<String, String> approve(@PathVariable("id") long id) {
         return Map.of("status", adminDemandService.approve(CurrentUser.require().id(), id));

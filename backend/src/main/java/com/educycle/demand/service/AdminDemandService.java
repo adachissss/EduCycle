@@ -13,6 +13,8 @@ import com.educycle.infrastructure.common.NotificationEvent;
 import com.educycle.infrastructure.common.UserNotifier;
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
+import com.educycle.infrastructure.platform.domain.MeetingPlace;
+import com.educycle.infrastructure.platform.repository.MeetingPlaceRepository;
 import com.educycle.infrastructure.web.PageQuery;
 import com.educycle.infrastructure.web.PageResponse;
 import org.springframework.data.domain.Page;
@@ -21,7 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** 后台求租审核（08 §2.2）：通过/驳回（退回草稿）/关闭，均记审计并通知发布者。 */
 @Service
@@ -30,17 +34,20 @@ public class AdminDemandService {
     private final RentalDemandRepository demandRepository;
     private final CategoryRepository categoryRepository;
     private final AppUserRepository userRepository;
+    private final MeetingPlaceRepository meetingPlaceRepository;
     private final UserNotifier notifier;
     private final AuditService auditService;
 
     public AdminDemandService(RentalDemandRepository demandRepository,
                               CategoryRepository categoryRepository,
                               AppUserRepository userRepository,
+                              MeetingPlaceRepository meetingPlaceRepository,
                               UserNotifier notifier,
                               AuditService auditService) {
         this.demandRepository = demandRepository;
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
+        this.meetingPlaceRepository = meetingPlaceRepository;
         this.notifier = notifier;
         this.auditService = auditService;
     }
@@ -60,6 +67,34 @@ public class AdminDemandService {
                     d.getCreatedAt()));
         }
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
+    }
+
+    /** 审核详情（09 §3.6 Drawer）：全量字段 + 审核信息，不限状态。 */
+    @Transactional(readOnly = true)
+    public DemandDto.AdminDetailResponse detail(long demandId) {
+        RentalDemand demand = demandRepository.findById(demandId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"));
+        AppUser publisher = userRepository.findById(demand.getPublisherId()).orElse(null);
+        String placeName = demand.getMeetingPlaceId() == null ? null
+                : meetingPlaceRepository.findById(demand.getMeetingPlaceId())
+                        .map(MeetingPlace::getName)
+                        .orElse(null);
+        String reviewerName = demand.getReviewedBy() == null ? null
+                : userRepository.findById(demand.getReviewedBy()).map(AppUser::getNickname).orElse(null);
+        return new DemandDto.AdminDetailResponse(
+                String.valueOf(demand.getId()), demand.getTitle(), demand.getPurpose(),
+                demand.getCategoryId() == null ? null : String.valueOf(demand.getCategoryId()),
+                categoryName(demand.getCategoryId()),
+                demand.getStartDate(), demand.getReturnDate(), demand.getMaxDailyRentCents(),
+                stringAttrs(demand.getRequiredAttrs()), demand.getDepositBudgetCents(), placeName,
+                demand.getExpiresAt(), demand.getStatus().name(), demand.getReviewReason(),
+                reviewerName, demand.getReviewedAt(),
+                publisher == null ? null
+                        : new DemandDto.Publisher(String.valueOf(publisher.getId()),
+                        publisher.getNickname(),
+                        publisher.getAvatarFileId() == null
+                                ? null : String.valueOf(publisher.getAvatarFileId())),
+                demand.getCreatedAt());
     }
 
     @Transactional
@@ -132,5 +167,18 @@ public class AdminDemandService {
         return categoryRepository.findById(categoryId)
                 .map(c -> c.getName())
                 .orElse("");
+    }
+
+    private static Map<String, String> stringAttrs(Map<String, ?> attrs) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (attrs == null) {
+            return result;
+        }
+        for (Map.Entry<String, ?> e : attrs.entrySet()) {
+            if (e.getValue() != null) {
+                result.put(e.getKey(), String.valueOf(e.getValue()));
+            }
+        }
+        return result;
     }
 }

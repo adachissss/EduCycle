@@ -52,7 +52,8 @@ public final class DemandDto {
             LocalDate returnDate,
             Long maxDailyRentCents,
             Map<String, String> requiredAttrs,
-            Publisher publisher) {
+            Publisher publisher,
+            Instant createdAt) {
     }
 
     public record DetailResponse(
@@ -86,6 +87,28 @@ public final class DemandDto {
     }
 
     public record MatchResponse(List<MatchCandidate> candidates, int count) {
+    }
+
+    /** 管理端详情（审核 Drawer；含审核信息与有效期）。 */
+    public record AdminDetailResponse(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String title,
+            String purpose,
+            @JsonSerialize(using = ToStringSerializer.class) String categoryId,
+            String categoryName,
+            LocalDate startDate,
+            LocalDate returnDate,
+            Long maxDailyRentCents,
+            Map<String, String> requiredAttrs,
+            Long depositBudgetCents,
+            String meetingPlaceName,
+            Instant expiresAt,
+            String status,
+            String reviewReason,
+            String reviewerName,
+            Instant reviewedAt,
+            Publisher publisher,
+            Instant createdAt) {
     }
 
     public record AdminListItem(

@@ -429,7 +429,8 @@ public class DemandService {
                         : new DemandDto.Publisher(String.valueOf(publisher.getId()),
                         publisher.getNickname(),
                         publisher.getAvatarFileId() == null
-                                ? null : String.valueOf(publisher.getAvatarFileId())));
+                                ? null : String.valueOf(publisher.getAvatarFileId())),
+                d.getCreatedAt());
     }
 
     private DemandDto.DetailResponse toDetail(RentalDemand d) {
