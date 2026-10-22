@@ -461,6 +461,8 @@ export interface OrderSummary {
   totalCents: number;
   createdAt: string;
   updatedAt: string;
+  /** 物主响应截止时间（PENDING_RESPONSE 倒计时用，本地展示）。 */
+  responseDeadlineAt: string | null;
 }
 
 export interface OrderListParams {
@@ -577,6 +579,12 @@ export interface OrderChangeInline {
   status: string;
   /** 发起方昵称。 */
   proposedBy: string;
+  /** 发起方用户 id。 */
+  proposedById: string;
+  /** 提议内容（按 type 解析：CANCEL reason / RESCHEDULE 面交点+时间 / RETURN_SCHEDULE 归还安排 / AMOUNT_ADJUST 款项字段）。 */
+  proposal: Record<string, unknown>;
+  /** 拒绝原因（REJECTED 时）。 */
+  responseNote: string | null;
   createdAt: string;
 }
 
@@ -745,6 +753,20 @@ export interface OrderReviewPage {
   total: number;
 }
 
+// —— 案件（08 数据，06 订单详情纠纷入口） ——
+export interface CaseCreateRequest {
+  kind: 'DISPUTE' | 'CONTENT_REPORT';
+  targetType: 'ORDER' | 'ITEM' | 'MESSAGE' | 'USER' | 'DEMAND';
+  targetId: string;
+  reasonType: string;
+  description?: string;
+  evidenceFileIds?: string[];
+}
+
+export interface CaseCreateResponse {
+  id: string;
+}
+
 // —— AI 任务（12 通用） ——
 export interface AiTaskCreated {
   taskId: string;
@@ -788,7 +810,32 @@ export interface AdminOrderListItem {
   buyerName: string;
   ownerId: string;
   ownerName: string;
+  totalCents: number;
   createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminCaseListItem {
+  id: string;
+  kind: string;
+  reasonType: string;
+  status: string;
+  refType: string | null;
+  refId: string | null;
+  orderId: string | null;
+  reporterName: string;
+  targetUserName: string;
+  description: string;
+  evidenceCount: number;
+  createdAt: string;
+}
+
+export interface AdminCaseListParams {
+  kind?: string;
+  status?: string;
+  reasonType?: string;
+  page: number;
+  size: number;
 }
 
 export interface AbnormalCloseRequest {

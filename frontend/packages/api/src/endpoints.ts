@@ -42,10 +42,14 @@ import type {
   NotificationItem,
   NotificationListParams,
   AbnormalCloseRequest,
+  AdminCaseListItem,
+  AdminCaseListParams,
   AdminOrderListItem,
   AdminOrderListParams,
   AiTaskCreated,
   AiTaskDetail,
+  CaseCreateRequest,
+  CaseCreateResponse,
   FundAddRequest,
   FundItem,
   HandoverDetail,
@@ -281,6 +285,9 @@ export const createOrderReview = (orderId: string, req: { score: number; content
 // —— 面交点 ——
 export const listMeetingPlaces = () => api.get<MeetingPlace[]>('/meeting-places');
 
+// —— 案件（08 数据，06 订单详情纠纷入口） ——
+export const createCase = (req: CaseCreateRequest) => api.post<CaseCreateResponse>('/cases', req);
+
 // —— AI 任务（12 通用） ——
 export const createAiTask = (flowType: string, input: Record<string, unknown>, refType?: string, refId?: string) =>
   api.post<AiTaskCreated>('/ai/tasks', { flowType, refType, refId, input });
@@ -292,6 +299,10 @@ export const listAdminOrders = (params: AdminOrderListParams) =>
   api.get<Page<AdminOrderListItem>>('/admin/orders', { params });
 
 export const getAdminOrder = (id: string) => api.get<OrderDetail>(`/admin/orders/${id}`);
+
+// —— 管理端案件（订单监控关联） ——
+export const listAdminCases = (params: AdminCaseListParams) =>
+  api.get<Page<AdminCaseListItem>>('/admin/cases', { params });
 
 export const abnormalCloseOrder = (id: string, req: AbnormalCloseRequest) =>
   api.post<void>(`/admin/orders/${id}/abnormal-close`, req);
