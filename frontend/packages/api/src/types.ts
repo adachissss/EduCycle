@@ -1266,3 +1266,219 @@ export interface NotificationListParams {
   page: number;
   size: number;
 }
+
+// —— 评价（10） ——
+export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
+
+/** 用户公开评价项（仅 VISIBLE）。 */
+export interface PublicReviewItem {
+  score: number;
+  content: string | null;
+  createdAt: string;
+  /** SALE | RENTAL */
+  orderType: string;
+}
+
+export interface PublicReviewPage {
+  items: PublicReviewItem[];
+  avgScore: number;
+  count: number;
+  page: number;
+  size: number;
+}
+
+/** 后台评价治理列表项。 */
+export interface AdminReviewListItem {
+  id: string;
+  orderId: string;
+  orderNo: string;
+  reviewerNickname: string;
+  targetNickname: string;
+  score: number;
+  content: string | null;
+  status: ReviewStatus;
+  createdAt: string;
+}
+
+export interface AdminReviewListParams {
+  status?: ReviewStatus;
+  page: number;
+  size: number;
+}
+
+// —— 运营统计（10） ——
+/** 转化漏斗：同一发布批次 + 当前观察截止。 */
+export interface StatsFunnel {
+  batch: { from: string; to: string; itemsInBatch: number };
+  itemsPublished: number;
+  itemsApproved: number;
+  consultations: number;
+  ordersCreated: number;
+  ordersAccepted: number;
+  handoversDone: number;
+  /** { sale: n, rental: n } */
+  completed: Record<string, number>;
+}
+
+export interface StatsSummary {
+  period: { from: string; to: string };
+  orders: { created: number; completedSale: number; completedRental: number };
+  amounts: {
+    saleAmountCents: number;
+    rentAmountCents: number;
+    /** 确认租金 ÷ 计费天数合计；无租赁完成单为 null。 */
+    avgDailyRentCents: number | null;
+  };
+  avgCycleHours: {
+    /** 上架至首次完成出售平均小时数；无样本为 null。 */
+    sale: number | null;
+    /** 上架至首次完成租赁平均小时数；无样本为 null。 */
+    firstRental: number | null;
+  };
+  platform: {
+    serviceIncomeCents: number;
+    serviceCostCents: number;
+    serviceNetCents: number;
+  };
+  /** rate 为 null 表示区间内无订单。 */
+  disputes: { count: number; rate: number | null };
+  reviews: { count: number; avgScore: number | null; distribution: Record<string, number> };
+  ai: { calls: number; successRate: number | null; avgDurationMs: number | null; adoptions: number };
+}
+
+/** 单件资产周转：收益归属物主；未售出时 sale 为 null。 */
+export interface ItemLifecycle {
+  itemId: string;
+  rentals: Array<{ orderNo: string; rentDays: number; rentCents: number; completedAt: string }>;
+  sale: { orderNo: string; amountCents: number; completedAt: string } | null;
+  totalRentDays: number;
+  totalRentCents: number;
+  lifecycleTotalCents: number;
+}
+
+// —— 台账（11） ——
+export type LedgerDirection = 'INCOME' | 'EXPENSE';
+/** SALE_PAYMENT | RENT | DEPOSIT | DEPOSIT_RETURN | SERVICE_FEE | ADJUSTMENT */
+export type FundType =
+  | 'SALE_PAYMENT'
+  | 'RENT'
+  | 'DEPOSIT'
+  | 'DEPOSIT_RETURN'
+  | 'SERVICE_FEE'
+  | 'ADJUSTMENT';
+/** CASH | QR_DIRECT | OFFLINE | DEPOSIT_OFFSET */
+export type SettlementMethod = 'CASH' | 'QR_DIRECT' | 'OFFLINE' | 'DEPOSIT_OFFSET';
+
+/** 线下款项台账项。 */
+export interface FundLedgerItem {
+  orderNo: string;
+  fundId: string;
+  type: FundType;
+  amountCents: number;
+  payerNickname: string;
+  payeeNickname: string;
+  settlement: SettlementMethod;
+  /** 收取时点（如"下单时/归还验收后"）。 */
+  dueContext: string;
+  payerDeclaredAt: string | null;
+  payeeConfirmedAt: string | null;
+  note: string | null;
+}
+
+export interface FundLedgerParams {
+  /** 必填，YYYY-MM-DD。 */
+  from: string;
+  to: string;
+  fundType?: FundType;
+  orderNo?: string;
+  settlement?: SettlementMethod;
+  /** 仅双方已确认。 */
+  confirmed?: boolean;
+  page: number;
+  size: number;
+}
+
+/** 服务收支台账项。 */
+export interface ServiceLedgerItem {
+  id: string;
+  itemName: string;
+  direction: LedgerDirection;
+  amountCents: number;
+  orderNo: string | null;
+  fundId: string | null;
+  providerNickname: string;
+  payeeNickname: string;
+  confirmedByNickname: string | null;
+  evidenceFileId: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ServiceLedgerParams {
+  from: string;
+  to: string;
+  direction?: LedgerDirection;
+  page: number;
+  size: number;
+}
+
+/** 手工录入成本（仅 EXPENSE，凭证或说明至少其一由服务端校验）。 */
+export interface ServiceExpenseRequest {
+  itemName: string;
+  amountCents: number;
+  orderId?: string;
+  providerId: string;
+  payeeId: string;
+  evidenceFileId?: string;
+  note?: string;
+}
+
+// —— 平台配置（11） ——
+export interface AdminMeetingPlace {
+  id: string;
+  name: string;
+  area: string | null;
+  note: string | null;
+  active: boolean;
+}
+
+export interface MeetingPlaceUpsertRequest {
+  name: string;
+  area?: string;
+  note?: string;
+}
+
+/** 交易须知版本。 */
+export interface AdminNoticeItem {
+  id: string;
+  title: string;
+  content: string;
+  isCurrent: boolean;
+  publishedBy: string;
+  publishedAt: string;
+}
+
+export interface NoticePublishRequest {
+  title: string;
+  content: string;
+}
+
+export interface AdminAuditLogItem {
+  id: string;
+  actor: { id: string; nickname: string };
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface AdminAuditLogParams {
+  actorId?: string;
+  action?: string;
+  /** ISO datetime。 */
+  from?: string;
+  to?: string;
+  page: number;
+  size: number;
+}

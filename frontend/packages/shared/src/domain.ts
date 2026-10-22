@@ -285,3 +285,15 @@ export const DUE_CONTEXT_META: Record<string, string> = {
   AT_HANDOVER: '面交时收取',
   AT_RETURN: '归还时收取',
 };
+
+/** 评价治理状态。 */
+export const REVIEW_STATUS_META: Record<string, EnumMeta> = {
+  VISIBLE: { label: '显示中', color: 'success' },
+  HIDDEN: { label: '已隐藏', color: 'default' },
+};
+
+/** 服务台账方向。 */
+export const LEDGER_DIRECTION_META: Record<string, EnumMeta> = {
+  INCOME: { label: '收入', color: 'success' },
+  EXPENSE: { label: '支出', color: 'error' },
+};

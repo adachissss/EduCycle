@@ -1,6 +1,23 @@
 import { api } from './client';
 import type {
+  AdminAuditLogItem,
+  AdminAuditLogParams,
   AdminCategory,
+  AdminMeetingPlace,
+  AdminNoticeItem,
+  AdminReviewListItem,
+  AdminReviewListParams,
+  FundLedgerItem,
+  FundLedgerParams,
+  ItemLifecycle,
+  MeetingPlaceUpsertRequest,
+  NoticePublishRequest,
+  ServiceExpenseRequest,
+  ServiceLedgerItem,
+  ServiceLedgerParams,
+  StatsFunnel,
+  StatsSummary,
+  PublicReviewPage,
   AdminCategoryUpdateRequest,
   AdminConversationItem,
   AdminConversationListParams,
@@ -486,3 +503,88 @@ export const hideAdminMessage = (messageId: string, reason: string) =>
 /** 恢复显示 → 204。 */
 export const showAdminMessage = (messageId: string) =>
   api.post<void>(`/admin/messages/${messageId}/show`);
+
+// —— 10 评价与统计 ——
+/** 用户公开评价（仅 VISIBLE；404 = 用户不存在）。 */
+export const listUserReviews = (userId: string, page = 0, size = 10) =>
+  api.get<PublicReviewPage>(`/users/${userId}/reviews`, { params: { page, size } });
+
+export const listAdminReviews = (params: AdminReviewListParams) =>
+  api.get<Page<AdminReviewListItem>>('/admin/reviews', { params });
+
+/** 隐藏（原因必填）。 */
+export const hideAdminReview = (id: string, reason: string) =>
+  api.post<{ status: string }>(`/admin/reviews/${id}/hide`, { reason });
+
+/** 恢复显示。 */
+export const showAdminReview = (id: string) =>
+  api.post<{ status: string }>(`/admin/reviews/${id}/show`);
+
+export const getStatsFunnel = (from: string, to: string) =>
+  api.get<StatsFunnel>('/admin/reports/funnel', { params: { from, to } });
+
+export const getStatsSummary = (from: string, to: string, includeDemo = false) =>
+  api.get<StatsSummary>('/admin/reports/summary', { params: { from, to, includeDemo } });
+
+export const getItemLifecycle = (itemId: string) =>
+  api.get<ItemLifecycle>('/admin/reports/item-lifecycle', { params: { itemId } });
+
+// —— 11 台账与平台 ——
+export const listFundLedger = (params: FundLedgerParams) =>
+  api.get<Page<FundLedgerItem>>('/admin/ledger/funds', { params });
+
+export const listServiceLedger = (params: ServiceLedgerParams) =>
+  api.get<Page<ServiceLedgerItem>>('/admin/ledger/service', { params });
+
+/** 手工录入成本（仅 EXPENSE，凭证或说明至少其一）。 */
+export const createServiceExpense = (req: ServiceExpenseRequest) =>
+  api.post<ServiceLedgerItem>('/admin/ledger/service', req);
+
+/** 台账 CSV 导出（FUNDS | SERVICE | ORDERS），blob 下载；文件名取 Content-Disposition。 */
+export async function exportLedgerCsv(
+  type: 'FUNDS' | 'SERVICE' | 'ORDERS',
+  from: string,
+  to: string,
+  extra: Record<string, string | number | boolean | undefined> = {},
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await api.getRaw<Blob>('/admin/ledger/export', {
+    params: { type, from, to, ...extra },
+    responseType: 'blob',
+  });
+  const cd = res.headers['content-disposition'] as string | undefined;
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd ?? '');
+  const filename = m?.[1] ? decodeURIComponent(m[1]) : `export-${type.toLowerCase()}-${from}_${to}.csv`;
+  return { blob: res.data, filename };
+}
+
+/** 触发浏览器下载。 */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export const listAdminMeetingPlaces = () =>
+  api.get<AdminMeetingPlace[]>('/admin/meeting-places');
+
+export const createAdminMeetingPlace = (req: MeetingPlaceUpsertRequest) =>
+  api.post<AdminMeetingPlace>('/admin/meeting-places', req);
+
+export const updateAdminMeetingPlace = (id: string, req: MeetingPlaceUpsertRequest) =>
+  api.put<AdminMeetingPlace>(`/admin/meeting-places/${id}`, req);
+
+export const setAdminMeetingPlaceActive = (id: string, active: boolean) =>
+  api.put<AdminMeetingPlace>(`/admin/meeting-places/${id}/active`, { active });
+
+export const listAdminNotices = () => api.get<AdminNoticeItem[]>('/admin/notices');
+
+export const publishAdminNotice = (req: NoticePublishRequest) =>
+  api.post<AdminNoticeItem>('/admin/notices', req);
+
+export const listAdminAuditLogs = (params: AdminAuditLogParams) =>
+  api.get<Page<AdminAuditLogItem>>('/admin/audit-logs', { params });

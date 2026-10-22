@@ -40,13 +40,21 @@ const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/a
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 
-function toApiError(err: unknown): ApiError {
+async function toApiError(err: unknown): Promise<ApiError> {
   if (isApiError(err)) return err;
   const axiosErr = err as AxiosError<{ code?: string; message?: string; traceId?: string }>;
   const status = axiosErr?.response?.status ?? 0;
-  const body = axiosErr?.response?.data;
   if (status === 0) {
     return new ApiError(0, 'NETWORK_ERROR', '网络异常，请重试', null);
+  }
+  let body = axiosErr?.response?.data;
+  // blob 响应（CSV 导出等）的错误体也是 Blob：读出 JSON 还原业务码与 traceId
+  if (body instanceof Blob) {
+    try {
+      body = JSON.parse(await body.text());
+    } catch {
+      /* 非 JSON 错误体，走兜底文案 */
+    }
   }
   return new ApiError(status, body?.code ?? 'UNKNOWN', body?.message ?? `请求失败（${status}）`, body?.traceId ?? null);
 }
@@ -91,7 +99,7 @@ class ApiClient {
           }
         }
       }
-      throw toApiError(error);
+      throw await toApiError(error);
     });
   }
 
@@ -130,6 +138,11 @@ class ApiClient {
 
   get<T>(url: string, config?: { params?: object; responseType?: 'blob' }) {
     return this.http.get<T>(url, config as never).then((r) => r.data);
+  }
+
+  /** 返回完整响应（含 headers，用于 CSV 导出读 Content-Disposition 文件名）。 */
+  getRaw<T>(url: string, config?: { params?: object; responseType?: 'blob' }) {
+    return this.http.get<T>(url, config as never);
   }
 
   post<T>(url: string, body?: unknown) {
