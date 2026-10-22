@@ -22,6 +22,7 @@ import { AdminCasesPage } from './features/cases/AdminCasesPage';
 import { AdminCaseDetailPage } from './features/cases/AdminCaseDetailPage';
 import { AdminSanctionsPage } from './features/sanctions/AdminSanctionsPage';
 import { AdminAppealsPage } from './features/appeals/AdminAppealsPage';
+import { AdminDemandsPage } from './features/demands/AdminDemandsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -64,6 +65,8 @@ export default function App() {
         <Route path="/admin/verifications/:id" element={<VerificationDetailPage />} />
         <Route path="/admin/items" element={<AdminItemsPage />} />
         <Route path="/admin/items/:id" element={<AdminItemDetailPage />} />
+        {/* 09 求租审核（列表 + Drawer） */}
+        <Route path="/admin/demands" element={<AdminDemandsPage />} />
         <Route path="/admin/categories" element={<CategoriesPage />} />
         {/* 06/07 订单监控 */}
         <Route path="/admin/orders" element={<AdminOrdersPage />} />
