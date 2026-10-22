@@ -39,7 +39,7 @@ public class OrderReviewController {
     @GetMapping("/{id}/reviews")
     public ReviewDto.OrderReviewPage list(
             @PathVariable("id") long id,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return reviewService.orderPage(CurrentUser.require().id(), id, query);
     }
 }

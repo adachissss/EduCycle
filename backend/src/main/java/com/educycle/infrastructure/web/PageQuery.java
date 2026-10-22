@@ -27,7 +27,10 @@ public class PageQuery {
     }
 
     public Pageable toPageable() {
-        return PageRequest.of(page, size);
+        // 防御性钳制：即使绑定层被绕过（如 @Valid 缺失），也不允许越界
+        int p = Math.max(0, page);
+        int sz = size <= 0 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
+        return PageRequest.of(p, sz);
     }
 
     public int getPage() {
@@ -35,7 +38,7 @@ public class PageQuery {
     }
 
     public void setPage(int page) {
-        this.page = page;
+        this.page = Math.max(0, page);
     }
 
     public int getSize() {
@@ -43,6 +46,6 @@ public class PageQuery {
     }
 
     public void setSize(int size) {
-        this.size = size;
+        this.size = size <= 0 ? DEFAULT_SIZE : Math.min(size, MAX_SIZE);
     }
 }

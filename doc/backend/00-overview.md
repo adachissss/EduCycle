@@ -108,7 +108,7 @@ EduCycle/
 { "code": "ITEM_OCCUPIED", "message": "该物品已被预约或租出，请选择其他时间或商品", "traceId": "9f2c1a" }
 ```
 
-- 分页：`page` 从 0 起，`size` 默认 20、最大 100；聊天使用双向消息 ID 游标（`beforeId` 查更早、`afterId` 查更新，见 [04 §2.1](04-messaging.md)）。
+- 分页：`page` 从 0 起，`size` 默认 20、最大 100；越界值在绑定层钳制（`size≤0`→默认、`size>100`→100、`page<0`→0），另以 `@Valid` 校验兜底；聊天使用双向消息 ID 游标（`beforeId` 查更早、`afterId` 查更新，见 [04 §2.1](04-messaging.md)）。
 - 幂等：`POST /orders` 携带 `idempotencyKey`，发消息携带 `clientMsgId`；同一 key 对应不同内容返回 `DUPLICATE_CLIENT_KEY`。
 - 时间格式：`2026-10-20T01:02:03Z`（带时区时间）、`2026-10-20`（日期）。
 - 订单/商品详情包含 `allowedActions`（当前可执行动作名数组）；前端据此显示操作，提交时后端仍重新鉴权与校验。

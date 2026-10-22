@@ -46,7 +46,7 @@ public class AdminGovernanceController {
             @RequestParam(name = "kind", required = false) String kind,
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "reasonType", required = false) String reasonType,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return caseService.adminList(kind, status, reasonType, query);
     }
 
@@ -76,7 +76,7 @@ public class AdminGovernanceController {
     public PageResponse<SanctionDto.AdminListItem> sanctions(
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "userId", required = false) Long userId,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return sanctionService.adminList(status, userId, query);
     }
 
@@ -92,7 +92,7 @@ public class AdminGovernanceController {
     @GetMapping("/appeals")
     public PageResponse<AppealDto.AdminListItem> appeals(
             @RequestParam(name = "status", required = false) String status,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return appealService.adminList(status, query);
     }
 

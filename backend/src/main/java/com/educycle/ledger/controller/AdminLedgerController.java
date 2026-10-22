@@ -43,7 +43,7 @@ public class AdminLedgerController {
             @RequestParam(name = "orderNo", required = false) String orderNo,
             @RequestParam(name = "settlement", required = false) String settlement,
             @RequestParam(name = "confirmed", required = false) Boolean confirmed,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return ledgerService.fundsPage(CurrentUser.require().id(), from, to,
                 fundType, orderNo, settlement, confirmed, query);
     }
@@ -54,7 +54,7 @@ public class AdminLedgerController {
             @RequestParam("from") LocalDate from,
             @RequestParam("to") LocalDate to,
             @RequestParam(name = "direction", required = false) String direction,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return ledgerService.servicePage(CurrentUser.require().id(), from, to, direction, query);
     }
 

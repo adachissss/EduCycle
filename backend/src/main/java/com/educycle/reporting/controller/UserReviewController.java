@@ -1,5 +1,6 @@
 package com.educycle.reporting.controller;
 
+import jakarta.validation.Valid;
 import com.educycle.infrastructure.web.PageQuery;
 import com.educycle.reporting.dto.ReviewDto;
 import com.educycle.reporting.service.ReviewService;
@@ -22,7 +23,7 @@ public class UserReviewController {
     }
 
     @GetMapping("/{id}/reviews")
-    public ReviewDto.PublicReviewPage list(@PathVariable("id") long id, PageQuery query) {
+    public ReviewDto.PublicReviewPage list(@PathVariable("id") long id, @Valid PageQuery query) {
         return reviewService.publicPage(id, query);
     }
 }

@@ -29,7 +29,7 @@ public class AdminReviewController {
     @GetMapping
     public ReviewDto.AdminReviewPage list(
             @RequestParam(name = "status", required = false) String status,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return adminReviewService.listPage(status, query);
     }
 

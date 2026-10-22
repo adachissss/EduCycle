@@ -46,7 +46,7 @@ public class CaseController {
 
     @GetMapping("/cases/mine")
     public PageResponse<CaseDto.ListItem> mine(@RequestParam(name = "tab", required = false) String tab,
-                                               PageQuery query) {
+                                               @Valid PageQuery query) {
         return caseService.mine(CurrentUser.require().id(), tab, query);
     }
 

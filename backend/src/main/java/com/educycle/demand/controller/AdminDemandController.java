@@ -30,7 +30,7 @@ public class AdminDemandController {
     @GetMapping
     public PageResponse<DemandDto.AdminListItem> list(
             @RequestParam(name = "status", required = false) String status,
-            PageQuery query) {
+            @Valid PageQuery query) {
         return adminDemandService.listPage(status, query);
     }
 
