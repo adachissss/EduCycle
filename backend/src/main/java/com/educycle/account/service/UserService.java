@@ -72,7 +72,7 @@ public class UserService {
                 fileService.unbind(oldAvatar, "avatar", user.getId());
             }
             // 头像对全部登录用户可见，绑定后不再受 7 天未绑定清理
-            fileService.bind(file.getId(), "avatar", user.getId(), 0);
+            fileService.bind(file.getId(), "avatar", user.getId(), 0, user.getId());
             user.setAvatarFileId(file.getId());
         }
         userRepository.save(user);

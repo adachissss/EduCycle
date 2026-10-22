@@ -34,4 +34,8 @@ public interface HandoverRecordRepository extends JpaRepository<HandoverRecord, 
     List<HandoverRecord> findByOrderIdAsc(@Param("orderId") long orderId);
 
     long countByOrderId(long orderId);
+
+    /** 文件读权限规则：由交接单 id 反查所属订单 id。 */
+    @Query("select distinct h.orderId from HandoverRecord h where h.id in :ids")
+    List<Long> findOrderIdsByIds(@Param("ids") List<Long> ids);
 }

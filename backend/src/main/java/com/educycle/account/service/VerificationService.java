@@ -96,7 +96,7 @@ public class VerificationService {
         if (oldProofFileId != null && !oldProofFileId.equals(record.getProofFileId())) {
             fileService.unbind(oldProofFileId, "verification_proof", record.getId());
         }
-        fileService.bind(request.proofFileId(), "verification_proof", record.getId(), 0);
+        fileService.bind(request.proofFileId(), "verification_proof", record.getId(), 0, record.getUserId());
         return new VerificationSubmitResponse(record.getId(), record.getStatus().name(), record.getSubmittedAt());
     }
 

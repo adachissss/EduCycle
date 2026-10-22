@@ -6,8 +6,9 @@ import com.educycle.catalog.repository.CategoryRepository;
 import com.educycle.catalog.repository.ItemRepository;
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
-import com.educycle.infrastructure.file.FileAttachment;
 import com.educycle.infrastructure.file.FileAttachmentRepository;
+import com.educycle.infrastructure.file.FileObject;
+import com.educycle.infrastructure.file.FileObjectRepository;
 import com.educycle.infrastructure.file.FileService;
 import com.educycle.trade.dto.HandoverDto;
 import com.educycle.trade.domain.HandoverConfirmation;
@@ -37,6 +38,7 @@ public class HandoverService {
     private final HandoverRecordRepository handoverRepository;
     private final HandoverConfirmationRepository confirmationRepository;
     private final FileAttachmentRepository attachmentRepository;
+    private final FileObjectRepository fileRepository;
     private final FileService fileService;
     private final ItemRepository itemRepository;
     private final CategoryRepository categoryRepository;
@@ -47,6 +49,7 @@ public class HandoverService {
     public HandoverService(HandoverRecordRepository handoverRepository,
                            HandoverConfirmationRepository confirmationRepository,
                            FileAttachmentRepository attachmentRepository,
+                           FileObjectRepository fileRepository,
                            FileService fileService,
                            ItemRepository itemRepository,
                            CategoryRepository categoryRepository,
@@ -56,6 +59,7 @@ public class HandoverService {
         this.handoverRepository = handoverRepository;
         this.confirmationRepository = confirmationRepository;
         this.attachmentRepository = attachmentRepository;
+        this.fileRepository = fileRepository;
         this.fileService = fileService;
         this.itemRepository = itemRepository;
         this.categoryRepository = categoryRepository;
@@ -110,8 +114,8 @@ public class HandoverService {
         int sort = 0;
         if (req.fileIds() != null) {
             for (Long fileId : req.fileIds()) {
-                String purpose = filePurpose(fileId);
-                fileService.bind(fileId, purpose, record.getId(), sort++);
+                String purpose = filePurpose(fileId, actorId);
+                fileService.bind(fileId, purpose, record.getId(), sort++, actorId);
             }
         }
         // 提交人自动确认
@@ -238,14 +242,17 @@ public class HandoverService {
         return new HandoverDto.TemplateResponse(base, defects, accessories, aiExtra, hints);
     }
 
-    private String filePurpose(Long fileId) {
-        FileAttachment att = attachmentRepository.findById(fileId)
+    /** 交接附件：须为本人上传的 handover_photo / handover_video 用途文件（按 file_object.purpose 判定）。 */
+    private String filePurpose(Long fileId, long actorId) {
+        FileObject obj = fileRepository.findById(fileId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
-        String mime = att.getFile().getMimeType() == null ? "" : att.getFile().getMimeType().toLowerCase(java.util.Locale.ROOT);
-        if (mime.startsWith("video/")) {
+        if (!java.util.Objects.equals(obj.getUploaderId(), actorId)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "交接附件须为本人上传的文件");
+        }
+        if (com.educycle.infrastructure.file.FilePurpose.HANDOVER_VIDEO.name().equals(obj.getPurpose())) {
             return "handover_video";
         }
-        if (mime.startsWith("image/")) {
+        if (com.educycle.infrastructure.file.FilePurpose.HANDOVER_PHOTO.name().equals(obj.getPurpose())) {
             return "handover_photo";
         }
         throw new BizException(ErrorCode.VALIDATION_ERROR, "交接附件仅支持图片/视频");

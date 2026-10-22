@@ -16,6 +16,8 @@ import com.educycle.messaging.domain.ChatMessage;
 import com.educycle.messaging.repository.ChatMessageRepository;
 import com.educycle.governance.repository.AppealRepository;
 import com.educycle.governance.repository.CaseRecordRepository;
+import com.educycle.governance.security.CaseEvidenceFileRule;
+import com.educycle.governance.security.CaseEvidenceFileRule;
 import com.educycle.governance.repository.SanctionRepository;
 import com.educycle.infrastructure.audit.AuditActions;
 import com.educycle.infrastructure.audit.AuditService;
@@ -168,7 +170,7 @@ public class CaseService {
         c.setStatus(CaseStatus.OPEN);
         c = caseRepository.save(c);
         for (int i = 0; i < fileIds.size(); i++) {
-            fileService.bind(fileIds.get(i), "case_evidence", c.getId(), i);
+            fileService.bind(fileIds.get(i), CaseEvidenceFileRule.BUSINESS_TYPE, c.getId(), i, me);
         }
 
         // DISPUTE 联动：订单争议标记 + 事件 + 通知对方

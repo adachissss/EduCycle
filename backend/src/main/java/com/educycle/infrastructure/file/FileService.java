@@ -25,6 +25,7 @@ import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** 文件服务（01 §2.1）：上传（魔数校验）、鉴权读取、业务绑定、清理。 */
@@ -175,11 +176,31 @@ public class FileService {
         }
     }
 
-    /** 业务绑定：业务模块在创建业务对象时同事务调用（01 §1 说明）。幂等：同三元组重复绑定不重复插入。 */
+    /** 业务类型 ↔ 允许的上传用途（01 §2.1）：防止敏感材料用途混用。 */
+    private static final Map<String, Set<FilePurpose>> BIND_PURPOSES = Map.of(
+            "item_image", Set.of(FilePurpose.ITEM_IMAGE),
+            "verification_proof", Set.of(FilePurpose.VERIFICATION_PROOF),
+            "avatar", Set.of(FilePurpose.AVATAR),
+            "chat_image", Set.of(FilePurpose.CHAT_IMAGE),
+            "handover_photo", Set.of(FilePurpose.HANDOVER_PHOTO),
+            "handover_video", Set.of(FilePurpose.HANDOVER_VIDEO),
+            "case_evidence", Set.of(FilePurpose.EVIDENCE));
+
+    /**
+     * 业务绑定：业务模块在创建业务对象时同事务调用（01 §1 说明）。
+     * 校验操作人即上传者、用途与业务类型匹配；幂等：同三元组重复绑定不重复插入。
+     */
     @Transactional
-    public void bind(Long fileId, String businessType, Long businessId, int sort) {
+    public void bind(Long fileId, String businessType, Long businessId, int sort, long operatorId) {
         FileObject obj = fileRepository.findById(fileId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "文件不存在"));
+        if (!java.util.Objects.equals(obj.getUploaderId(), operatorId)) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "仅可绑定本人上传的文件");
+        }
+        Set<FilePurpose> allowed = BIND_PURPOSES.get(businessType);
+        if (allowed == null || !allowed.contains(purposeOf(obj))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "文件用途与业务类型不符");
+        }
         if (!attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(fileId, businessType, businessId)) {
             FileAttachment attachment = new FileAttachment();
             attachment.setFile(obj);

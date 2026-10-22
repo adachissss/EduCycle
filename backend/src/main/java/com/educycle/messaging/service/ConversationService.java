@@ -303,7 +303,7 @@ public class ConversationService {
         m.setClientMsgId(req.clientMsgId());
         ChatMessage saved = chatMessageRepository.saveAndFlush(m);
         if (fileId != null) {
-            fileService.bind(fileId, ChatImageFileRule.BUSINESS_TYPE, saved.getId(), 0);
+            fileService.bind(fileId, ChatImageFileRule.BUSINESS_TYPE, saved.getId(), 0, me);
         }
         return new SendResult(toMessage(saved, false), true);
     }

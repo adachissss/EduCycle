@@ -483,7 +483,7 @@ public class ItemService {
     /** 发布绑定：按传入顺序写 sort（03 §1）。 */
     private void bindImages(long itemId, List<FileObject> files) {
         for (int i = 0; i < files.size(); i++) {
-            fileService.bind(files.get(i).getId(), ItemImageFileRule.BUSINESS_TYPE, itemId, i);
+            fileService.bind(files.get(i).getId(), ItemImageFileRule.BUSINESS_TYPE, itemId, i, files.get(i).getUploaderId());
         }
     }
 
@@ -506,7 +506,7 @@ public class ItemService {
             }
         }
         for (int i = 0; i < newFiles.size(); i++) {
-            fileService.bind(newFiles.get(i).getId(), ItemImageFileRule.BUSINESS_TYPE, item.getId(), i);
+            fileService.bind(newFiles.get(i).getId(), ItemImageFileRule.BUSINESS_TYPE, item.getId(), i, newFiles.get(i).getUploaderId());
             attachmentRepository.updateSort(newFiles.get(i).getId(), ItemImageFileRule.BUSINESS_TYPE,
                     item.getId(), i);
         }
