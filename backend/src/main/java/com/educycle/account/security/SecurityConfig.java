@@ -80,11 +80,12 @@ public class SecurityConfig {
                 .defaultsForSpringSecurity_v5_8();
     }
 
-    /** 开发环境放行两个前端本地端口（00-overview §5.4）。 */
+    /** 开发环境放行两个前端本地端口（localhost 与 127.0.0.1 两种访问形式）。 */
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOrigins(List.of("http://localhost:5173", "http://localhost:5174"));
+        config.setAllowedOrigins(List.of("http://localhost:5173", "http://localhost:5174",
+                "http://127.0.0.1:5173", "http://127.0.0.1:5174"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Trace-Id"));
         config.setExposedHeaders(List.of("X-Trace-Id"));
