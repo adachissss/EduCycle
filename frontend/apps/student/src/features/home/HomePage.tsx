@@ -1,7 +1,21 @@
-import { useMemo, useState } from 'react';
+import { ReactNode, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Col, Modal, Row, Space, Typography } from 'antd';
-import { PlusSquareOutlined, RightOutlined } from '@ant-design/icons';
+import { Alert, Card, Col, Input, Modal, Row, Space, Typography } from 'antd';
+import {
+  AppstoreOutlined,
+  CloseOutlined,
+  CommentOutlined,
+  FileTextOutlined,
+  InfoCircleOutlined,
+  InboxOutlined,
+  MobileOutlined,
+  PlusSquareOutlined,
+  ReadOutlined,
+  RightOutlined,
+  SearchOutlined,
+  TagsOutlined,
+  SkinOutlined,
+} from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import type { OrderSummary } from '@educycle/api';
 import {
@@ -14,7 +28,6 @@ import {
 } from '@educycle/api';
 import {
   AUTH_STATUS_META,
-  EmptyState,
   ErrorState,
   ItemCard,
   LoadingBlock,
@@ -32,6 +45,115 @@ function daysUntil(iso: string): number {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 }
 
+/** 品类 code → 快捷入口图标（未匹配用通用标签图标）。 */
+const CATEGORY_ICONS: Record<string, ReactNode> = {
+  TEXTBOOK: <ReadOutlined />,
+  FORMAL_WEAR: <SkinOutlined />,
+  DIGITAL_ACCESSORY: <MobileOutlined />,
+};
+
+/** 分类快捷入口：图标 + 名称，等宽均分，超出横向滚动。 */
+function CategoryEntry({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        flex: '1 0 0',
+        minWidth: 76,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 6,
+        padding: '8px 4px',
+        borderRadius: 10,
+        cursor: 'pointer',
+      }}
+    >
+      <span
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: 12,
+          background: '#f0f6ff',
+          color: '#1677ff',
+          fontSize: 18,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {icon}
+      </span>
+      <span style={{ fontSize: 13, color: '#1f2937', maxWidth: 72, textAlign: 'center' }}>{label}</span>
+    </div>
+  );
+}
+
+/** 发布快捷操作卡：图标 + 标题 + 说明。 */
+function PublishAction({
+  bg,
+  iconColor,
+  icon,
+  title,
+  desc,
+  onClick,
+}: {
+  bg: string;
+  iconColor: string;
+  icon: ReactNode;
+  title: string;
+  desc: string;
+  onClick: () => void;
+}) {
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        flex: 1,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        background: bg,
+        borderRadius: 12,
+        padding: '12px 14px',
+        cursor: 'pointer',
+        minWidth: 0,
+      }}
+    >
+      <span style={{ fontSize: 20, color: iconColor, flexShrink: 0 }}>{icon}</span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 14, fontWeight: 500, color: '#1f2937' }}>{title}</div>
+        <div style={{ fontSize: 12, color: '#6b7280', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {desc}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 紧凑空状态（140–160px，小图标 + 说明 + 轻量入口）。 */
+function CompactEmpty({ icon, text, action }: { icon: ReactNode; text: string; action?: ReactNode }) {
+  return (
+    <div
+      style={{
+        background: '#fff',
+        borderRadius: 12,
+        height: 150,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        marginBottom: 20,
+      }}
+    >
+      <span style={{ fontSize: 24, color: '#d9d9d9' }}>{icon}</span>
+      <div style={{ fontSize: 13, color: '#9ca3af' }}>{text}</div>
+      {action}
+    </div>
+  );
+}
+
 /** 区块标题 + “更多”入口。 */
 function SectionTitle({ title, onMore }: { title: string; onMore: () => void }) {
   return (
@@ -40,7 +162,7 @@ function SectionTitle({ title, onMore }: { title: string; onMore: () => void }) 
         {title}
       </Typography.Title>
       <Typography.Link onClick={onMore}>
-        更多 <RightOutlined />
+        查看全部 <RightOutlined />
       </Typography.Link>
     </div>
   );
@@ -109,15 +231,43 @@ export function HomePage() {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto' }}>
-      {/* 问候 + 认证状态 */}
-      <Card size="small" style={{ marginBottom: 16 }}>
-        <Space align="center">
-          <Typography.Text strong style={{ fontSize: 16 }}>
-            你好，{user?.nickname ?? '同学'}
+      {/* 搜索（复用 /items 关键字搜索） */}
+      <Input
+        allowClear
+        prefix={<SearchOutlined style={{ color: '#bfbfbf' }} />}
+        placeholder="搜索教材、数码、租赁物品…"
+        style={{ background: '#fff', borderRadius: 12, height: 40, marginBottom: 12 }}
+        onPressEnter={(e) => {
+          const k = (e.target as HTMLInputElement).value.trim();
+          if (k) navigate(`/items?keyword=${encodeURIComponent(k)}`);
+        }}
+      />
+
+      {/* 紧凑用户信息条：昵称 + 认证状态 */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          background: '#fff',
+          borderRadius: 12,
+          padding: '10px 16px',
+          marginBottom: 12,
+        }}
+      >
+        <Typography.Text strong style={{ fontSize: 15 }}>
+          {user?.nickname ?? '同学'}
+        </Typography.Text>
+        <StatusTag value={user?.authStatus ?? 'UNVERIFIED'} meta={AUTH_STATUS_META} />
+        {user?.authStatus === 'VERIFIED' && (
+          <span style={{ flex: 1 }} />
+        )}
+        {user?.authStatus === 'VERIFIED' && (
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            校园认证用户
           </Typography.Text>
-          <StatusTag value={user?.authStatus ?? 'UNVERIFIED'} meta={AUTH_STATUS_META} />
-        </Space>
-      </Card>
+        )}
+      </div>
 
       {/* 状态横幅（可关闭，仅本会话） */}
       {user?.accountStatus !== 'DISABLED' && (
@@ -188,20 +338,33 @@ export function HomePage() {
         </>
       )}
 
-      {/* 公告横幅（无公告/失败隐藏） */}
+      {/* 公告：单行提示条（点击查看全文，保留关闭） */}
       {noticeQ.data && visible('notice') && (
-        <Alert
-          type="info"
-          showIcon
-          closable
-          onClose={() => dismiss('notice')}
-          style={{ marginBottom: 16 }}
-          message={noticeQ.data.title}
-          description={noticeQ.data.content.split(/\r?\n/)[0]}
-          action={
-            <a onClick={() => setNoticeOpen(true)}>查看全文</a>
-          }
-        />
+        <div
+          onClick={() => setNoticeOpen(true)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            background: '#f0f6ff',
+            borderRadius: 10,
+            padding: '8px 12px',
+            marginBottom: 12,
+            cursor: 'pointer',
+          }}
+        >
+          <InfoCircleOutlined style={{ color: '#1677ff', fontSize: 14 }} />
+          <Typography.Text ellipsis style={{ flex: 1, fontSize: 13, color: '#1f2937' }}>
+            {noticeQ.data.title}
+          </Typography.Text>
+          <Typography.Link onClick={(e) => { e.stopPropagation(); setNoticeOpen(true); }} style={{ fontSize: 13 }}>
+            查看全文
+          </Typography.Link>
+          <CloseOutlined
+            style={{ color: '#bfbfbf', fontSize: 12, cursor: 'pointer' }}
+            onClick={(e) => { e.stopPropagation(); dismiss('notice'); }}
+          />
+        </div>
       )}
       <Modal title={noticeQ.data?.title} open={noticeOpen} onCancel={() => setNoticeOpen(false)} footer={null}>
         <div style={{ whiteSpace: 'pre-wrap', marginBottom: 12 }}>{noticeQ.data?.content}</div>
@@ -210,61 +373,75 @@ export function HomePage() {
         </Typography.Text>
       </Modal>
 
-      {/* 快捷入口：品类 + 发布按钮 */}
-      <Card size="small" style={{ marginBottom: 20 }}>
-        <Space wrap size={[12, 12]}>
+      {/* 分类快捷导航：图标 + 名称 */}
+      <div style={{ background: '#fff', borderRadius: 12, padding: '12px 8px', marginBottom: 12, overflowX: 'auto' }}>
+        <div style={{ display: 'flex', gap: 4, minWidth: 320 }}>
+          <CategoryEntry icon={<AppstoreOutlined />} label="全部商品" onClick={() => navigate('/items')} />
           {categoriesQ.data?.map((c) => (
-            <Button key={c.id} onClick={() => navigate(`/items?categoryId=${c.id}`)}>
-              {c.name}
-            </Button>
+            <CategoryEntry
+              key={c.id}
+              icon={CATEGORY_ICONS[c.code] ?? <TagsOutlined />}
+              label={c.name}
+              onClick={() => navigate(`/items?categoryId=${c.id}`)}
+            />
           ))}
-          <Button type="primary" ghost icon={<PlusSquareOutlined />} onClick={() => navigate('/items/new')}>
-            发布商品
-          </Button>
-          <Button type="primary" ghost icon={<PlusSquareOutlined />} onClick={() => navigate('/demands/new')}>
-            发布求租
-          </Button>
-        </Space>
-      </Card>
+        </div>
+      </div>
 
-      {/* 最新商品 */}
-      <SectionTitle title="最新商品" onMore={() => navigate('/items')} />
+      {/* 发布快捷操作：商品（浅蓝）/ 求租（浅灰）并列 */}
+      <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
+        <PublishAction
+          bg="#eef4ff"
+          iconColor="#1677ff"
+          icon={<PlusSquareOutlined />}
+          title="发布商品"
+          desc="出售或出租闲置物品"
+          onClick={() => navigate('/items/new')}
+        />
+        <PublishAction
+          bg="#f5f6f8"
+          iconColor="#4b5563"
+          icon={<FileTextOutlined />}
+          title="发布求租"
+          desc="告诉同学你需要什么"
+          onClick={() => navigate('/demands/new')}
+        />
+      </div>
+
+      {/* 最新闲置 */}
+      <SectionTitle title="最新闲置" onMore={() => navigate('/items')} />
       {itemsQ.isLoading ? (
         <LoadingBlock tip="商品加载中" />
       ) : itemsQ.isError ? (
         <ErrorState message={itemsQ.error.message} onRetry={() => void itemsQ.refetch()} />
       ) : (itemsQ.data?.items.length ?? 0) === 0 ? (
-        <Card size="small" style={{ marginBottom: 20 }}>
-          <EmptyState description="还没有商品，成为第一个发布者" />
-          <div style={{ textAlign: 'center', marginTop: 8 }}>
-            <Button type="primary" onClick={() => navigate('/items/new')}>
-              发布商品
-            </Button>
-          </div>
-        </Card>
+        <CompactEmpty
+          icon={<InboxOutlined />}
+          text="暂无商品，期待第一件校园好物"
+          action={
+            <Typography.Link onClick={() => navigate('/items/new')} style={{ fontSize: 13 }}>
+              去发布
+            </Typography.Link>
+          }
+        />
       ) : (
         <Row gutter={[12, 12]} style={{ marginBottom: 20 }}>
           {itemsQ.data?.items.map((it) => (
-            <Col xs={12} sm={8} key={it.id}>
+            <Col xs={12} sm={8} md={6} key={it.id}>
               <ItemCard item={it} onClick={() => navigate(`/items/${it.id}`)} />
             </Col>
           ))}
         </Row>
       )}
 
-      {/* 求租墙预览 */}
-      <SectionTitle title="求租墙" onMore={() => navigate('/demands')} />
+      {/* 同学求租 */}
+      <SectionTitle title="同学求租" onMore={() => navigate('/demands')} />
       {demandsQ.isLoading ? (
         <LoadingBlock tip="求租加载中" />
       ) : demandsQ.isError ? (
         <ErrorState message={demandsQ.error.message} onRetry={() => void demandsQ.refetch()} />
       ) : (demandsQ.data?.items.length ?? 0) === 0 ? (
-        <Card size="small" style={{ marginBottom: 20 }}>
-          <EmptyState description="暂无求租需求" />
-          <div style={{ textAlign: 'center', marginTop: 8 }}>
-            <Button onClick={() => navigate('/demands/new')}>发布求租</Button>
-          </div>
-        </Card>
+        <CompactEmpty icon={<CommentOutlined />} text="暂时没有求租需求" />
       ) : (
         <Card size="small" style={{ marginBottom: 20 }}>
           <Space direction="vertical" size={0} style={{ width: '100%' }}>

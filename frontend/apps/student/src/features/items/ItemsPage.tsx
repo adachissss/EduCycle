@@ -26,11 +26,16 @@ export function ItemsPage() {
   const [priceMax, setPriceMax] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
 
-  // 首页品类入口 → 品类筛选
+  // 首页入口 → 品类筛选 / 关键字搜索
   useEffect(() => {
     const c = searchParams.get('categoryId');
-    if (c) {
-      setCategoryId(c);
+    const k = searchParams.get('keyword');
+    if (c || k) {
+      if (c) setCategoryId(c);
+      if (k) {
+        setKeyword(k);
+        setKeywordInput(k);
+      }
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
