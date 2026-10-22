@@ -73,7 +73,7 @@ public class FundService {
     /** 新增协商款项（05 §3.6）。 */
     @Transactional
     public FundDto.Item add(long actorId, long orderId, FundDto.AddRequest req) {
-        TradeOrder order = orderService.requireParticipant(orderId, actorId, true);
+        TradeOrder order = orderService.requireTrader(orderId, actorId, true);
         if (order.getStage().terminal()) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，不能新增款项");
         }

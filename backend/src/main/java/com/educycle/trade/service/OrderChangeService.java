@@ -58,7 +58,7 @@ public class OrderChangeService {
     @Transactional
     public void propose(long actorId, long orderId, String changeType, Map<String, Object> proposal) {
         ChangeType type = parseType(changeType);
-        TradeOrder order = orderService.requireParticipant(orderId, actorId, true);
+        TradeOrder order = orderService.requireTrader(orderId, actorId, true);
         if (order.getStage().terminal()) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，不能变更");
         }
@@ -87,7 +87,7 @@ public class OrderChangeService {
         if (change.getStatus() != ChangeStatus.PENDING) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "变更已处理");
         }
-        TradeOrder order = orderService.requireParticipant(change.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireTrader(change.getOrderId(), actorId, true);
         if (change.getProposedBy().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅对方可接受变更");
         }
@@ -143,7 +143,7 @@ public class OrderChangeService {
         if (change.getStatus() != ChangeStatus.PENDING) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "变更已处理");
         }
-        TradeOrder order = orderService.requireParticipant(change.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireTrader(change.getOrderId(), actorId, true);
         if (change.getProposedBy().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅对方可拒绝变更");
         }
@@ -166,7 +166,7 @@ public class OrderChangeService {
         if (change.getStatus() != ChangeStatus.PENDING) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "变更已处理");
         }
-        TradeOrder order = orderService.requireParticipant(change.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireTrader(change.getOrderId(), actorId, true);
         if (!change.getProposedBy().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅发起方可撤回变更");
         }

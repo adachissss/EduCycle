@@ -359,7 +359,7 @@ public class TradeOrderService {
     /** 物主接受：PENDING_RESPONSE 且未过期；过期则同事务自动取消并返回过期错误。 */
     @Transactional
     public void accept(long actorId, long orderId) {
-        TradeOrder order = requireParticipant(orderId, actorId, true);
+        TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
         }
@@ -384,7 +384,7 @@ public class TradeOrderService {
     @Transactional
     public void reject(long actorId, long orderId, String reason) {
         requireText(reason, "拒绝原因必填");
-        TradeOrder order = requireParticipant(orderId, actorId, true);
+        TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
         }
@@ -400,7 +400,7 @@ public class TradeOrderService {
     /** 发起方撤回。 */
     @Transactional
     public void withdraw(long actorId, long orderId) {
-        TradeOrder order = requireParticipant(orderId, actorId, true);
+        TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
         }
@@ -536,14 +536,20 @@ public class TradeOrderService {
         return order;
     }
 
-    public void saveOrder(TradeOrder order) {
-        orderRepository.save(order);
+    /** 写权限：学生端写接口仅限订单实际参与方（买家/物主）；后台账号不在此放行（后台动作统一走 /api/v1/admin/**）。 */
+    public TradeOrder requireTrader(long orderId, long userId, boolean writeLock) {
+        TradeOrder order = writeLock
+                ? orderRepository.lockById(orderId).orElseThrow(
+                        () -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"))
+                : orderRepository.findById(orderId)
+                        .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (!order.isParticipant(userId)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+        }
+        return order;
     }
 
-    /**
-     * 款项操作访问判定（05 §3.6）：参与者、本款项收付款人（如平台服务费收款账号）
-     * 或后台均可；其他用户视为不存在。
-     */
+    /** 款项访问（05 §3.6）：读允许参与者与后台；写允许订单实际参与方（买家/物主）或本款项收付款人（如平台服务费收款账号），后台角色不整体放行。 */
     public TradeOrder requireFundAccess(long orderId, long userId, boolean writeLock,
                                         long payerId, long payeeId) {
         TradeOrder order = writeLock
@@ -551,11 +557,16 @@ public class TradeOrderService {
                         () -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"))
                 : orderRepository.findById(orderId)
                         .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
-        if (!order.isParticipant(userId) && userId != payerId && userId != payeeId
-                && !isBackend(userId)) {
-            throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+        if (!order.isParticipant(userId) && userId != payerId && userId != payeeId) {
+            if (writeLock || !isBackend(userId)) {
+                throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+            }
         }
         return order;
+    }
+
+    public void saveOrder(TradeOrder order) {
+        orderRepository.save(order);
     }
 
     public TradeOrder requireOrder(long orderId) {

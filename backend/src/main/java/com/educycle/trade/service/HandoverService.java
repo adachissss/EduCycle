@@ -71,7 +71,7 @@ public class HandoverService {
     /** 提交交接单：阶段约束 + 修订规则 + 提交人自动确认。 */
     @Transactional
     public void submit(long actorId, long orderId, HandoverDto.SubmitRequest req) {
-        TradeOrder order = orderService.requireParticipant(orderId, actorId, true);
+        TradeOrder order = orderService.requireTrader(orderId, actorId, true);
         HandoverKind kind = parseKind(req.kind());
         requireStageForKind(order, kind);
         boolean isOwner = order.getOwnerId().equals(actorId);
@@ -141,7 +141,7 @@ public class HandoverService {
         if (record.getStatus() == HandoverStatus.SUPERSEDED) {
             throw new BizException(ErrorCode.HANDOVER_REVISION_CHANGED, "该修订已被新交接单取代");
         }
-        TradeOrder order = orderService.requireParticipant(record.getOrderId(), actorId, true);
+        TradeOrder order = orderService.requireTrader(record.getOrderId(), actorId, true);
         if (record.getSubmittedBy().equals(actorId)) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "提交人已在提交时自动确认");
         }
