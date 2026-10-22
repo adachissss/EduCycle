@@ -21,6 +21,9 @@ import { MyItemsPage } from './features/myitems/MyItemsPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { OrderDetailPage } from './features/orders/OrderDetailPage';
 import { HandoverPage } from './features/orders/HandoverPage';
+import { MyCasesPage } from './features/governance/MyCasesPage';
+import { CaseDetailPage } from './features/governance/CaseDetailPage';
+import { SanctionsPage } from './features/governance/SanctionsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -71,6 +74,10 @@ export default function App() {
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/orders/:id" element={<OrderDetailPage />} />
         <Route path="/orders/:id/handover/:kind" element={<HandoverPage />} />
+        {/* 08 治理：案件 + 处罚 */}
+        <Route path="/cases" element={<MyCasesPage />} />
+        <Route path="/cases/:id" element={<CaseDetailPage />} />
+        <Route path="/sanctions" element={<SanctionsPage />} />
         {/* 05 会话与通知 */}
         <Route path="/conversations" element={<ConversationsPage />} />
         <Route path="/conversations/:id" element={<ConversationDetailPage />} />

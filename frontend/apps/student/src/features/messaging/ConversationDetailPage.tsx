@@ -27,6 +27,8 @@ import {
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
 import { useIsMobile } from '../../layout/AppShell';
+import { NewCaseModal } from '../governance/NewCaseModal';
+import type { NewCasePreset } from '../governance/NewCaseModal';
 
 /** 本地待发消息（发送中/失败；重发复用同一 clientMsgId）。 */
 interface PendingMessage {
@@ -74,6 +76,7 @@ export function ConversationDetailPage() {
   const [pendingImage, setPendingImage] = useState<{ fileId: string; url: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [hasNew, setHasNew] = useState(false);
+  const [casePreset, setCasePreset] = useState<NewCasePreset | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -479,7 +482,9 @@ export function ConversationDetailPage() {
                   没有更早的消息了
                 </div>
               )}
-              {renderMessages(entries, meId, resend)}
+              {renderMessages(entries, meId, resend, (m) =>
+                setCasePreset({ kind: 'CONTENT_REPORT', targetType: 'MESSAGE', targetId: m.id, summary: m.text || '（图片消息）' }),
+              )}
             </>
           )}
         </div>
@@ -554,6 +559,9 @@ export function ConversationDetailPage() {
         </div>
         <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={onPickImage} />
       </Card>
+
+      {/* 08 举报此消息 */}
+      <NewCaseModal open={!!casePreset} preset={casePreset} onClose={() => setCasePreset(null)} />
     </div>
   );
 }
@@ -586,6 +594,7 @@ function renderMessages(
   entries: ChatEntry[],
   meId: string,
   onResend: (local: PendingMessage) => void,
+  onReport: (m: Message) => void,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   let group: { isMine: boolean; items: Array<{ key: string; entry: ChatEntry; time: string }> } | null = null;
@@ -608,7 +617,7 @@ function renderMessages(
         }}
       >
         {g.items.map((m, idx) => (
-          <MessageBubble key={m.key} entry={m.entry} isMine={g.isMine} margin={idx === 0 ? 0 : 10} onResend={onResend} />
+          <MessageBubble key={m.key} entry={m.entry} isMine={g.isMine} margin={idx === 0 ? 0 : 10} onResend={onResend} onReport={onReport} />
         ))}
         <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 4, padding: '0 4px' }}>{last.time}</div>
       </div>,
@@ -663,11 +672,13 @@ function MessageBubble({
   isMine,
   margin,
   onResend,
+  onReport,
 }: {
   entry: ChatEntry;
   isMine: boolean;
   margin: number;
   onResend: (local: PendingMessage) => void;
+  onReport: (m: Message) => void;
 }) {
   if ('local' in entry) {
     const p = entry.local;
@@ -728,6 +739,13 @@ function MessageBubble({
         <FileImage fileId={m.fileId ?? null} size={{ width: 180, height: 135 }} />
       ) : (
         <BubbleBox isMine={isMine}>{m.text}</BubbleBox>
+      )}
+      {!isMine && (
+        <div style={{ marginTop: 2, padding: '0 4px' }}>
+          <Typography.Link style={{ fontSize: 12, color: '#bfbfbf' }} onClick={() => onReport(m)}>
+            举报此消息
+          </Typography.Link>
+        </div>
       )}
     </div>
   );

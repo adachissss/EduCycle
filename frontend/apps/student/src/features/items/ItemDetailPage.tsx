@@ -34,6 +34,8 @@ import {
   setItemShelf,
 } from '@educycle/api';
 import { OrderQuoteDrawer } from '../orders/OrderQuoteDrawer';
+import { NewCaseModal } from '../governance/NewCaseModal';
+import type { NewCasePreset } from '../governance/NewCaseModal';
 import {
   CONDITION_GRADE_META,
   EmptyState,
@@ -61,6 +63,7 @@ export function ItemDetailPage() {
   const user = useSession((s) => s.user);
   const [contactOpen, setContactOpen] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
+  const [casePreset, setCasePreset] = useState<NewCasePreset | null>(null);
 
   const itemQ = useQuery({
     queryKey: ['items', 'detail', id],
@@ -252,7 +255,14 @@ export function ItemDetailPage() {
 
       {/* 物主卡片 */}
       <Card size="small" title="物主" style={{ marginBottom: 16 }}>
-        <UserCard owner={item.owner} />
+        <UserCard
+          owner={item.owner}
+          onReport={
+            isOwner
+              ? undefined
+              : (ownerId) => setCasePreset({ kind: 'CONTENT_REPORT', targetType: 'USER', targetId: ownerId, summary: item.owner.nickname })
+          }
+        />
       </Card>
 
       {/* 操作区 */}
@@ -289,9 +299,24 @@ export function ItemDetailPage() {
                 </Button>
               </Tooltip>
             )}
+            <Typography.Link
+              onClick={() =>
+                setCasePreset({ kind: 'CONTENT_REPORT', targetType: 'ITEM', targetId: item.id, summary: item.title })
+              }
+              style={{ fontSize: 13 }}
+            >
+              举报
+            </Typography.Link>
           </Space>
         )}
       </Card>
+
+      {/* 08 举报弹窗（商品/物主） */}
+      <NewCaseModal
+        open={!!casePreset}
+        preset={casePreset}
+        onClose={() => setCasePreset(null)}
+      />
 
       {/* 联系物主确认 */}
       <Modal

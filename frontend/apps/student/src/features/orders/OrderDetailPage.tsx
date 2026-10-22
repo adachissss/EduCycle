@@ -62,6 +62,8 @@ import {
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
 import { FundSection } from './FundSection';
+import { NewCaseModal } from '../governance/NewCaseModal';
+import type { NewCasePreset } from '../governance/NewCaseModal';
 
 function RowLine({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
   return (
@@ -74,18 +76,7 @@ function RowLine({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
   );
 }
 
-const REASON_TYPE_OPTIONS = [
-  { value: 'MISMATCH', label: '货不对板' },
-  { value: 'NO_SHOW', label: '未按时出现' },
-  { value: 'DAMAGE', label: '物品损坏' },
-  { value: 'FRAUD', label: '欺诈' },
-  { value: 'PROHIBITED', label: '禁售物品' },
-  { value: 'OFFLINE_INDUCE', label: '引导线下交易' },
-  { value: 'LOW_PRICE_BAIT', label: '低价引流' },
-  { value: 'SPAM', label: '刷屏' },
-  { value: 'PRIVACY', label: '隐私' },
-  { value: 'OTHER', label: '其他' },
-];
+
 
 /** 阶段步骤条（按订单类型）；终态由 Alert 展示。 */
 function StageSteps({ order }: { order: OrderDetail }) {
@@ -274,27 +265,8 @@ export function OrderDetailPage() {
     onError: (err) => message.error(err instanceof Error ? err.message : '创建会话失败'),
   });
 
-  const [disputeOpen, setDisputeOpen] = useState(false);
-  const [dReason, setDReason] = useState('OTHER');
-  const [dDesc, setDDesc] = useState('');
-  const [dFiles, setDFiles] = useState<string[]>([]);
-  const disputeMut = useMutation({
-    mutationFn: () =>
-      createCase({
-        kind: 'DISPUTE',
-        targetType: 'ORDER',
-        targetId: id!,
-        reasonType: dReason,
-        description: dDesc || undefined,
-        evidenceFileIds: dFiles,
-      }),
-    onSuccess: () => {
-      message.success('纠纷已提交，等待平台处理');
-      setDisputeOpen(false);
-      refresh();
-    },
-    onError: (err) => message.error(err instanceof Error ? err.message : '提交失败'),
-  });
+  // —— 发起纠纷（08 NewCaseModal 公共弹窗） ——
+  const [casePreset, setCasePreset] = useState<NewCasePreset | null>(null);
 
   // —— 评价 ——
   const reviewsQ = useQuery({
@@ -480,7 +452,14 @@ export function OrderDetailPage() {
               <Button icon={<MessageOutlined />} onClick={() => contactMut.mutate()}>
                 联系对方
               </Button>
-              <Button icon={<WarningOutlined />} danger type="text" onClick={() => setDisputeOpen(true)}>
+              <Button
+                icon={<WarningOutlined />}
+                danger
+                type="text"
+                onClick={() =>
+                  setCasePreset({ kind: 'DISPUTE', targetType: 'ORDER', targetId: order.id, summary: order.orderNo })
+                }
+              >
                 发起纠纷
               </Button>
             </Space>
@@ -701,29 +680,15 @@ export function OrderDetailPage() {
         </Space>
       </Modal>
 
-      {/* 发起纠纷 */}
-      <Modal
-        title="发起纠纷"
-        open={disputeOpen}
-        onCancel={() => setDisputeOpen(false)}
-        onOk={() => {
-          if (!dDesc.trim()) {
-            message.warning('请填写纠纷描述');
-            return;
-          }
-          disputeMut.mutate();
+      {/* 发起纠纷（08 公共弹窗） */}
+      <NewCaseModal
+        open={!!casePreset}
+        preset={casePreset}
+        onClose={() => setCasePreset(null)}
+        onCreated={() => {
+          refresh();
         }}
-        confirmLoading={disputeMut.isPending}
-        okText="提交"
-      >
-        <Space direction="vertical" size={10} style={{ width: '100%' }}>
-          <Select value={dReason} onChange={setDReason} style={{ width: '100%' }} options={REASON_TYPE_OPTIONS} />
-          <Input.TextArea value={dDesc} onChange={(e) => setDDesc(e.target.value)} placeholder="纠纷描述（必填）" rows={4} maxLength={500} />
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            提交后订单进入争议状态，由平台介入处理。
-          </Typography.Text>
-        </Space>
-      </Modal>
+      />
 
       {/* 写评价 */}
       <Modal
