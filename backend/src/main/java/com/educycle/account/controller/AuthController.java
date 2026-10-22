@@ -8,6 +8,7 @@ import com.educycle.account.dto.RegisterResponse;
 import com.educycle.account.dto.TokenPairRequest;
 import com.educycle.account.dto.TokenPairResponse;
 import com.educycle.account.service.AuthService;
+import com.educycle.infrastructure.web.CurrentUser;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -48,7 +49,7 @@ public class AuthController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void logout(@RequestBody(required = false) TokenPairRequest request) {
-        authService.logout(request == null ? null : request.refreshToken());
+        authService.logout(CurrentUser.require().id(), request == null ? null : request.refreshToken());
     }
 
     @PostMapping("/recovery/apply")

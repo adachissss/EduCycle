@@ -82,8 +82,12 @@ public class AuthService {
         return buildLoginResponse(user);
     }
 
+    /** 多标签页轮换宽限：最近 60s 内被轮换的令牌仍可再刷新一次（不触发全撤）。 */
+    private static final java.time.Duration REFRESH_GRACE = java.time.Duration.ofSeconds(60);
+
     /**
      * 刷新令牌：轮换；已吊销/过期令牌被再次使用 → 吊销该用户全部 refresh 令牌。
+     * 宽限窗口：宽限内被轮换（另一标签页抢先刷新）的令牌允许再次轮换，避免多标签页互踢。
      * 重用检测分支先执行 revokeAll 再抛异常：BizException 不触发回滚，保证吊销持久化。
      */
     @Transactional(noRollbackFor = BizException.class)
@@ -94,8 +98,13 @@ public class AuthService {
         String hash = JwtService.sha256Hex(refreshTokenValue);
         RefreshToken stored = refreshTokenRepository.findByTokenHash(hash)
                 .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌无效"));
-        if (stored.getRevokedAt() != null || stored.getExpiresAt().isBefore(Instant.now())) {
-            refreshTokenRepository.revokeAll(stored.getUserId(), Instant.now());
+        Instant now = Instant.now();
+        boolean expired = stored.getExpiresAt().isBefore(now);
+        boolean revoked = stored.getRevokedAt() != null;
+        boolean inGrace = revoked
+                && java.time.Duration.between(stored.getRevokedAt(), now).compareTo(REFRESH_GRACE) <= 0;
+        if (expired || (revoked && !inGrace)) {
+            refreshTokenRepository.revokeAll(stored.getUserId(), now);
             throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌已失效，请重新登录");
         }
         AppUser user = userRepository.findById(stored.getUserId())
@@ -103,22 +112,15 @@ public class AuthService {
         if (user.getAccountStatus() == AccountStatus.DISABLED) {
             throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
         }
-        stored.setRevokedAt(Instant.now());
+        stored.setRevokedAt(now);
         refreshTokenRepository.save(stored);
         return buildTokenPair(user);
     }
 
-    /** 登出：吊销该 refresh 令牌。 */
+    /** 登出：吊销该用户全部 refresh 令牌（登出重放旧令牌时，已轮换的新令牌一并失效）。 */
     @Transactional
-    public void logout(String refreshTokenValue) {
-        if (refreshTokenValue == null || refreshTokenValue.isBlank()) {
-            return;
-        }
-        String hash = JwtService.sha256Hex(refreshTokenValue);
-        refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
-            token.setRevokedAt(Instant.now());
-            refreshTokenRepository.save(token);
-        });
+    public void logout(long userId, String refreshTokenValue) {
+        refreshTokenRepository.revokeAll(userId, Instant.now());
     }
 
     /** 一次性凭据重置密码（24h 有效、单次使用）：改密码 + 吊销全部 refresh。 */

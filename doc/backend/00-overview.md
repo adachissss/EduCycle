@@ -152,7 +152,7 @@ EduCycle/
 
 - 注册/登录使用账号+密码；密码 Argon2 编码存储，不明文、不在任何响应中出现。
 - access token：JWT（HS256，密钥 ≥ 32 字节、环境变量注入），TTL 2 小时，claims 为 `{sub: userId, username, role}`；无状态校验。
-- refresh token：256 位随机不透明字符串，TTL 30 天，`refresh_token` 表存 SHA-256 哈希。每次刷新轮换（旧令牌吊销）；已吊销令牌被再次使用时，吊销该用户全部 refresh 令牌。
+- refresh token：256 位随机不透明字符串，TTL 30 天，`refresh_token` 表存 SHA-256 哈希。每次刷新轮换（旧令牌吊销）；最近 60s 内被轮换的令牌允许再次轮换（多标签页宽限，见 [02 §2.1](02-account.md)），宽限期外已吊销令牌被再次使用 → 吊销该用户全部 refresh 令牌；登出一律全撤。
 - 修改/重置密码、账号停用（DISABLED）时立即吊销该用户全部 refresh 令牌。
 - 每次请求：过滤器校验签名与有效期 → 按主键加载用户（DISABLED 拒绝）→ SecurityContext 保存 userId / role / authStatus。按主键查询一次，单校规模无性能问题。
 

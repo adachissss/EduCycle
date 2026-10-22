@@ -104,10 +104,10 @@ create unique index uk_campus_verification_approved
 
 #### POST /api/v1/auth/refresh — 刷新令牌
 - 请求 `{refreshToken}` → 响应 `{accessToken, refreshToken, accessExpiresAt}`
-- 规则：旧 refresh 吊销、签发新 refresh（轮换）；已吊销令牌再次使用 → 吊销该用户全部 refresh 令牌并返回 `REFRESH_TOKEN_INVALID`。
+- 规则：旧 refresh 吊销、签发新 refresh（轮换）。多标签页宽限：最近 60 秒内被轮换（另一标签页抢先刷新）的令牌允许再次轮换，不触发全撤；超出宽限或已过期的已吊销令牌再次使用 → 吊销该用户全部 refresh 令牌并返回 `REFRESH_TOKEN_INVALID`。
 
 #### POST /api/v1/auth/logout — 登出
-- 请求 `{refreshToken}` → 204；吊销该 refresh 令牌。
+- 请求 `{refreshToken}`（需登录态）→ 204；吊销该用户全部 refresh 令牌（登出重放旧令牌时，已轮换出的新令牌一并失效，防会话复活）。
 
 #### POST /api/v1/auth/recovery/apply — 重置密码
 - 请求 `{credential, newPassword}` → 204
