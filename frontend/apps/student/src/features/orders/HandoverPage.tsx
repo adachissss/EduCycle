@@ -1,0 +1,713 @@
+import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Divider,
+  Input,
+  Modal,
+  Popconfirm,
+  Radio,
+  Segmented,
+  Space,
+  Typography,
+  message,
+} from 'antd';
+import { ArrowLeftOutlined, RobotOutlined } from '@ant-design/icons';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  confirmHandover,
+  createAiTask,
+  errorCode,
+  getAiTask,
+  getHandover,
+  getHandoverTemplate,
+  getOrder,
+  listOrderHandovers,
+  submitHandover,
+} from '@educycle/api';
+import type { HandoverChecklistItem, HandoverDetail, OrderDetail } from '@educycle/api';
+import {
+  FileImage,
+  FileUpload,
+  HANDOVER_KIND_META,
+  HANDOVER_STATUS_META,
+  LoadingBlock,
+  ErrorState,
+  PageHeader,
+  StatusTag,
+  formatDateTime,
+  useFileUrl,
+} from '@educycle/shared';
+import { useSession } from '../../store/session';
+
+const KINDS = ['SALE', 'RENT_OUT', 'RETURN'] as const;
+type Kind = (typeof KINDS)[number];
+
+const RESULT_OPTIONS = [
+  { label: '无异常', value: 'OK' },
+  { label: '有异常', value: 'BAD' },
+  { label: '不适用', value: 'NA' },
+];
+
+interface RowState {
+  result: 'OK' | 'BAD' | 'NA' | null;
+  note: string;
+}
+
+/**
+ * 交接单页（07 §3.1）：模板 + AI 补充检查项 + 检查项表单 + 瑕疵/配件/备注 + 物品状态（RETURN 物主）
+ * + 照片/视频 + 提交/修订/确认 + 版本列表。提交人自动确认；对方确认或双方确认后冻结只读。
+ */
+export function HandoverPage() {
+  const { id, kind } = useParams<{ id: string; kind: string }>();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const myId = useSession((s) => s.user?.id);
+  const k: Kind = KINDS.includes(kind as Kind) ? (kind as Kind) : 'SALE';
+
+  const orderQ = useQuery({
+    queryKey: ['orders', 'detail', id],
+    queryFn: () => getOrder(id!),
+    retry: 0,
+  });
+  const templateQ = useQuery({
+    queryKey: ['handover-template', id, k],
+    queryFn: () => getHandoverTemplate(id!, k),
+    retry: 0,
+  });
+  const listQ = useQuery({
+    queryKey: ['orders', 'handovers', id],
+    queryFn: () => listOrderHandovers(id!),
+    retry: 0,
+  });
+  const latest = (listQ.data ?? [])
+    .filter((h) => h.kind === k)
+    .sort((a, b) => b.revision - a.revision)[0];
+  const detailQ = useQuery({
+    queryKey: ['handover-detail', latest?.id],
+    queryFn: () => getHandover(latest!.id),
+    enabled: !!latest,
+    retry: 0,
+  });
+
+  const order: OrderDetail | undefined = orderQ.data;
+  const detail = detailQ.data;
+  const iAmOwner = !!order && myId != null && order.owner.id === myId;
+  const canSubmit = !!order && (order.allowedActions ?? []).includes('submitHandover');
+  const stageMismatch =
+    !!order &&
+    !(
+      (k === 'SALE' || k === 'RENT_OUT') &&
+        (order.stage === 'AWAITING_HANDOVER') ||
+      (k === 'RETURN' && (order.stage === 'RENTING' || order.stage === 'AWAITING_RETURN'))
+    );
+
+  // —— 表单状态 ——
+  const [editing, setEditing] = useState(false);
+  const [rows, setRows] = useState<Record<string, RowState>>({});
+  const [flaws, setFlaws] = useState('');
+  const [accs, setAccs] = useState<string[]>([]);
+  const [note, setNote] = useState('');
+  const [itemState, setItemState] = useState<'AVAILABLE' | 'OFF_SHELF' | null>(null);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [videos, setVideos] = useState<string[]>([]);
+  const [hintsDismissed, setHintsDismissed] = useState(false);
+  const [aiRunning, setAiRunning] = useState(false);
+  const aiTimerRef = useRef<number | null>(null);
+
+  const template = templateQ.data;
+
+  // 模板加载后初始化行（仅新建态）
+  useEffect(() => {
+    if (!template || !order) return;
+    setRows((prev) => {
+      if (Object.keys(prev).length > 0) return prev;
+      const init: Record<string, RowState> = {};
+      for (const label of [...template.baseChecklist, ...template.aiExtraItems]) {
+        init[label] = { result: null, note: '' };
+      }
+      return init;
+    });
+    setAccs((prev) => (prev.length > 0 ? prev : [...template.accessories]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template, order?.id]);
+
+  // 修订回填：进入编辑且存在当前修订
+  useEffect(() => {
+    if (!editing || !detail) return;
+    const init: Record<string, RowState> = {};
+    for (const label of [...(template?.baseChecklist ?? []), ...(template?.aiExtraItems ?? [])]) {
+      const found = detail.checklist.find((c) => c.label === label);
+      init[label] = { result: found?.result ?? null, note: found?.note ?? '' };
+    }
+    setRows(init);
+    setFlaws(detail.flaws ?? '');
+    setAccs(detail.accessories ?? []);
+    setNote(detail.note ?? '');
+    setItemState((detail.itemState as 'AVAILABLE' | 'OFF_SHELF') ?? null);
+    setPhotos(detail.photoFileIds ?? []);
+    setVideos(detail.videoFileIds ?? []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, detail?.id]);
+
+  // —— 刷新 ——
+  const refresh = () => {
+    void orderQ.refetch();
+    void listQ.refetch();
+    void templateQ.refetch();
+    qc.invalidateQueries({ queryKey: ['orders', 'list'] });
+  };
+
+  // —— AI 补充检查项：创建任务 → 轮询 → 成功后重取模板 ——
+  const runAi = async () => {
+    if (!order) return;
+    setAiRunning(true);
+    try {
+      const { taskId } = await createAiTask('HANDOVER_CHECKLIST', {
+        itemId: order.item.id,
+        handoverKind: k,
+      });
+      // 轮询（1.5s × 最多 20 次）
+      for (let i = 0; i < 20; i++) {
+        await new Promise((r) => {
+          aiTimerRef.current = window.setTimeout(r, 1500);
+        });
+        const task = await getAiTask(taskId);
+        if (task.status === 'SUCCEEDED') {
+          await templateQ.refetch();
+          message.success('AI 补充检查项已生成');
+          // 新 AI 项并入表单（未选结果）
+          setRows((prev) => {
+            const next = { ...prev };
+            for (const label of templateQ.data?.aiExtraItems ?? []) {
+              if (!next[label]) next[label] = { result: null, note: '' };
+            }
+            return next;
+          });
+          return;
+        }
+        if (task.status === 'FAILED' || task.status === 'EXPIRED') {
+          throw new Error(task.error ?? 'AI 任务失败');
+        }
+      }
+      throw new Error('AI 任务超时');
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'AI 补充检查项生成失败，可重试');
+    } finally {
+      setAiRunning(false);
+    }
+  };
+  useEffect(() => () => {
+    if (aiTimerRef.current) window.clearTimeout(aiTimerRef.current);
+  }, []);
+
+  // —— 提交 / 修订 ——
+  const submitMut = useMutation({
+    mutationFn: () =>
+      submitHandover(id!, {
+        kind: k,
+        checklist: checklistForSubmit(),
+        flaws: flaws || undefined,
+        accessories: accs,
+        fileIds: [...photos, ...videos],
+        note: note || undefined,
+        itemState: k === 'RETURN' && iAmOwner ? itemState ?? undefined : undefined,
+      }),
+    onSuccess: () => {
+      message.success('交接单已提交，已自动确认');
+      setEditing(false);
+      refresh();
+    },
+    onError: (err) => {
+      message.error(err instanceof Error ? err.message : '提交失败，请重试');
+    },
+  });
+
+  // —— 确认 ——
+  const confirmMut = useMutation({
+    mutationFn: () => confirmHandover(latest!.id),
+    onSuccess: () => {
+      message.success('已确认交接单');
+      refresh();
+    },
+    onError: (err) => {
+      const code = errorCode(err);
+      if (code === 'HANDOVER_REVISION_CHANGED') {
+        message.warning('交接单已被修订，请确认最新版本');
+        refresh();
+      } else if (code === 'HANDOVER_STAGE_MISMATCH') {
+        message.warning('当前订单阶段不允许该交接');
+        void orderQ.refetch();
+      } else {
+        message.error(err instanceof Error ? err.message : '确认失败');
+      }
+    },
+  });
+
+  if (orderQ.isLoading || templateQ.isLoading || (listQ.data && detailQ.isLoading))
+    return <LoadingBlock tip="交接单加载中" />;
+  if (orderQ.isError || templateQ.isError)
+    return (
+      <div style={{ maxWidth: 880, margin: '0 auto' }}>
+        <ErrorState message="交接单加载失败" onRetry={() => {
+          void orderQ.refetch();
+          void templateQ.refetch();
+        }} />
+      </div>
+    );
+  if (!order || !template) return null;
+
+  const fixedItems = template.baseChecklist;
+  const aiItems = template.aiExtraItems;
+  const allItems: { label: string; ai: boolean }[] = [
+    ...fixedItems.map((label) => ({ label, ai: false })),
+    ...aiItems.map((label) => ({ label, ai: true })),
+  ];
+  const missingFixed = fixedItems.filter((label) => rows[label]?.result == null);
+  const iAmSubmitter = detail ? detail.submittedBy === myId : false;
+  const iConfirmed = detail ? (detail.confirmedBy ?? []).includes(myId ?? '') : false;
+  const bothConfirmed =
+    detail != null &&
+    ((detail.status === 'CONFIRMED') ||
+      (detail.confirmedBy ?? []).length >= 2);
+  const readOnly = detail != null && !editing;
+
+  const checklistForSubmit = (): HandoverChecklistItem[] =>
+    allItems
+      .filter((i) => rows[i.label]?.result != null)
+      .map((i) => ({
+        label: i.label,
+        result: rows[i.label].result as 'OK' | 'BAD' | 'NA',
+        note: rows[i.label].note?.trim() || undefined,
+      }));
+
+  const doSubmit = () => {
+    if (missingFixed.length > 0) {
+      message.warning(`还有 ${missingFixed.length} 项固定检查项未选择结果`);
+      return;
+    }
+    if (k === 'RETURN' && iAmOwner && !itemState) {
+      message.warning('请选择归还后物品状态');
+      return;
+    }
+    submitMut.mutate();
+  };
+
+  return (
+    <div style={{ maxWidth: 880, margin: '0 auto' }}>
+      <PageHeader
+        title={
+          <Space size={8} wrap>
+            <Button
+              type="text"
+              icon={<ArrowLeftOutlined />}
+              onClick={() => navigate(`/orders/${order.id}`)}
+              style={{ padding: '0 4px' }}
+            />
+            {HANDOVER_KIND_META[k]?.label ?? '交接单'}
+            <StatusTag value={k} meta={HANDOVER_KIND_META} />
+          </Space>
+        }
+        extra={detail ? (
+          <Space size={6}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              第 {detail.revision} 版
+            </Typography.Text>
+            <StatusTag value={detail.status} meta={HANDOVER_STATUS_META} />
+          </Space>
+        ) : undefined}
+      >
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {order.item.title} · {formatDateTime(order.schedule.meetingTime)} 面交
+        </Typography.Text>
+      </PageHeader>
+
+      {stageMismatch && (
+        <Alert
+          type="warning"
+          showIcon
+          message="当前订单阶段不允许该交接"
+          description={
+            <Button size="small" type="link" onClick={() => navigate(`/orders/${order.id}`)}>
+              返回订单详情
+            </Button>
+          }
+          style={{ marginBottom: 12 }}
+        />
+      )}
+      {bothConfirmed && (
+        <Alert
+          type="success"
+          showIcon
+          message="双方已确认，交接内容冻结"
+          description="发现新问题可通过订单纠纷或款项异议处理。"
+          style={{ marginBottom: 12 }}
+        />
+      )}
+      {detail && iAmSubmitter && !bothConfirmed && (
+        <Alert
+          type="info"
+          showIcon
+          message="等待对方确认"
+          description={editing ? '修订后生成新版本，对方需重新确认。' : undefined}
+          style={{ marginBottom: 12 }}
+        />
+      )}
+      {!hintsDismissed && template.shootHints.length > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          closable
+          message="拍摄提示"
+          description={
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {template.shootHints.map((h, i) => (
+                <li key={i}>{h}</li>
+              ))}
+            </ul>
+          }
+          onClose={() => setHintsDismissed(true)}
+          style={{ marginBottom: 12 }}
+        />
+      )}
+
+      <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        {/* 检查项 */}
+        <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
+          <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
+            <Typography.Text strong>检查项</Typography.Text>
+            {!readOnly && canSubmit && (
+              <Button
+                size="small"
+                icon={<RobotOutlined />}
+                loading={aiRunning}
+                onClick={runAi}
+              >
+                AI 补充检查项
+              </Button>
+            )}
+          </Space>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {allItems.map((item) => {
+              // 只读态直接取已提交内容（detail.checklist），编辑/新建态取表单状态
+              const row =
+                !editing && detail
+                  ? (() => {
+                      const c = detail.checklist.find((x) => x.label === item.label);
+                      return c ? { result: c.result as RowState['result'], note: c.note ?? '' } : { result: null, note: '' };
+                    })()
+                  : rows[item.label] ?? { result: null, note: '' };
+              return (
+                <div key={item.label}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <Space size={6}>
+                      <span style={{ fontSize: 13 }}>{item.label}</span>
+                      {item.ai && <span style={{ color: '#722ed1', fontSize: 12 }}>AI 建议</span>}
+                    </Space>
+                    {!readOnly && (
+                      <Segmented
+                        size="small"
+                        options={RESULT_OPTIONS}
+                        value={row.result ?? undefined}
+                        onChange={(v) =>
+                          setRows((p) => ({ ...p, [item.label]: { ...row, result: v as 'OK' | 'BAD' | 'NA' } }))
+                        }
+                      />
+                    )}
+                    {readOnly && row.result != null && (
+                      <span style={{ fontSize: 12, color: row.result === 'BAD' ? '#cf1322' : '#389e0d' }}>
+                        {{ OK: '无异常', BAD: '有异常', NA: '不适用' }[row.result]}
+                      </span>
+                    )}
+                  </div>
+                  {row.result === 'BAD' && (
+                    <div style={{ marginTop: 6 }}>
+                      {readOnly ? (
+                        row.note ? (
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {row.note}
+                          </Typography.Text>
+                        ) : null
+                      ) : (
+                        <Input
+                          value={row.note}
+                          onChange={(e) =>
+                            setRows((p) => ({ ...p, [item.label]: { ...row, note: e.target.value } }))
+                          }
+                          placeholder="异常说明（≤200 字）"
+                          maxLength={200}
+                          size="small"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 瑕疵 / 配件 / 备注 / 物品状态 */}
+        <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <div>
+              <Typography.Text strong style={{ fontSize: 13 }}>
+                物品瑕疵
+              </Typography.Text>
+              {!readOnly ? (
+                <Input.TextArea
+                  value={flaws}
+                  onChange={(e) => setFlaws(e.target.value)}
+                  placeholder="本次交接发现的瑕疵（≤500 字）"
+                  rows={3}
+                  maxLength={500}
+                  style={{ marginTop: 6 }}
+                />
+              ) : (
+                detail?.flaws && (
+                  <Typography.Text style={{ fontSize: 13, display: 'block', marginTop: 6 }}>
+                    {detail.flaws}
+                  </Typography.Text>
+                )
+              )}
+              {!readOnly && template.defects.length > 0 && (
+                <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+                  发布瑕疵参考：{template.defects.join('；')}
+                </Typography.Text>
+              )}
+            </div>
+            {template.accessories.length > 0 && (
+              <div>
+                <Typography.Text strong style={{ fontSize: 13 }}>
+                  配件核对
+                </Typography.Text>
+                <div style={{ marginTop: 6 }}>
+                  <Checkbox.Group
+                    value={accs}
+                    onChange={(v) => setAccs(v as string[])}
+                    options={template.accessories}
+                    disabled={readOnly}
+                  />
+                </div>
+              </div>
+            )}
+            {k === 'RETURN' && iAmOwner && (
+              <div>
+                <Typography.Text strong style={{ fontSize: 13 }}>
+                  归还后物品状态（必填）
+                </Typography.Text>
+                <div style={{ marginTop: 6 }}>
+                  <Radio.Group
+                    value={itemState ?? undefined}
+                    onChange={(e) => setItemState(e.target.value)}
+                    disabled={readOnly}
+                  >
+                    <Radio value="AVAILABLE">归还后可再次出租</Radio>
+                    <Radio value="OFF_SHELF">待清洁或维修</Radio>
+                  </Radio.Group>
+                </div>
+              </div>
+            )}
+            <div>
+              <Typography.Text strong style={{ fontSize: 13 }}>
+                备注
+              </Typography.Text>
+              {!readOnly ? (
+                <Input.TextArea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="其他需要说明的内容（≤500 字）"
+                  rows={2}
+                  maxLength={500}
+                  style={{ marginTop: 6 }}
+                />
+              ) : (
+                detail?.note && (
+                  <Typography.Text style={{ fontSize: 13, display: 'block', marginTop: 6 }}>
+                    {detail.note}
+                  </Typography.Text>
+                )
+              )}
+            </div>
+          </Space>
+        </div>
+
+        {/* 照片 / 视频 */}
+        <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <div>
+              <Typography.Text strong style={{ fontSize: 13 }}>
+                照片（≤9 张，单张 ≤5MB）
+              </Typography.Text>
+              <div style={{ marginTop: 8 }}>
+                {!readOnly ? (
+                  <FileUpload
+                    purpose="handover_photo"
+                    value={photos}
+                    onChange={setPhotos}
+                    maxCount={9}
+                    maxMB={5}
+                    image
+                  />
+                ) : (
+                  <PhotoGrid fileIds={detail?.photoFileIds ?? []} />
+                )}
+              </div>
+            </div>
+            <Divider style={{ margin: 0 }} />
+            <div>
+              <Typography.Text strong style={{ fontSize: 13 }}>
+                视频（≤2 个，单个 ≤50MB，mp4/mov/webm）
+              </Typography.Text>
+              <div style={{ marginTop: 8 }}>
+                {!readOnly ? (
+                  <FileUpload
+                    purpose="handover_video"
+                    value={videos}
+                    onChange={setVideos}
+                    maxCount={2}
+                    maxMB={50}
+                    accept="video/mp4,video/quicktime,video/webm"
+                    image={false}
+                  />
+                ) : (
+                  <VideoList fileIds={detail?.videoFileIds ?? []} />
+                )}
+              </div>
+            </div>
+          </Space>
+        </div>
+
+        {/* 操作区 */}
+        {!readOnly && canSubmit && !stageMismatch && (
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+            {detail && iAmSubmitter && (
+              <Button onClick={() => setEditing(false)}>取消修订</Button>
+            )}
+            <Button type="primary" size="large" loading={submitMut.isPending} onClick={doSubmit}>
+              {detail && iAmSubmitter ? '提交修订（新版本）' : '提交交接单'}
+            </Button>
+          </div>
+        )}
+        {detail && iAmSubmitter && !bothConfirmed && !editing && !stageMismatch && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Button size="large" onClick={() => setEditing(true)}>
+              修订交接单
+            </Button>
+          </div>
+        )}
+        {detail && !iAmSubmitter && !iConfirmed && !bothConfirmed && !stageMismatch && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Popconfirm
+              title="确认交接单？"
+              description="确认后交接内容冻结，双方不可再修订。"
+              onConfirm={() => confirmMut.mutate()}
+            >
+              <Button type="primary" size="large" loading={confirmMut.isPending}>
+                确认交接单
+              </Button>
+            </Popconfirm>
+          </div>
+        )}
+
+        {/* 版本列表 */}
+        {(listQ.data ?? []).filter((h) => h.kind === k).length > 1 && (
+          <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
+            <Typography.Text strong style={{ fontSize: 13 }}>
+              历史版本
+            </Typography.Text>
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {[...((listQ.data ?? []).filter((h) => h.kind === k))]
+                .sort((a, b) => b.revision - a.revision)
+                .map((h) => (
+                  <div
+                    key={h.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      background: h.id === detail?.id ? '#f0f6ff' : '#fafafa',
+                    }}
+                  >
+                    <Space size={8}>
+                      <span style={{ fontSize: 13 }}>第 {h.revision} 版</span>
+                      <StatusTag value={h.status} meta={HANDOVER_STATUS_META} />
+                    </Space>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {h.submittedBy === myId ? '我' : '对方'} · {formatDateTime(h.createdAt)}
+                    </Typography.Text>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+      </Space>
+
+    </div>
+  );
+}
+
+function PhotoGrid({ fileIds }: { fileIds: string[] }) {
+  const [preview, setPreview] = useState<string | null>(null);
+  if (fileIds.length === 0)
+    return <Typography.Text type="secondary" style={{ fontSize: 13 }}>未上传照片</Typography.Text>;
+  return (
+    <>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {fileIds.map((fid) => (
+          <div key={fid} onClick={() => setPreview(fid)} style={{ cursor: 'pointer' }}>
+            <FileImage fileId={fid} width={72} height={72} />
+          </div>
+        ))}
+      </div>
+      <Modal open={preview != null} footer={null} onCancel={() => setPreview(null)} width={640}>
+        {preview ? (
+          <FileImage fileId={preview} width={600} height={600} />
+        ) : null}
+      </Modal>
+    </>
+  );
+}
+
+function VideoList({ fileIds }: { fileIds: string[] }) {
+  if (fileIds.length === 0)
+    return <Typography.Text type="secondary" style={{ fontSize: 13 }}>未上传视频</Typography.Text>;
+  return (
+    <Space direction="vertical" size={10} style={{ width: '100%' }}>
+      {fileIds.map((fid) => (
+        <HandoverVideo key={fid} fileId={fid} />
+      ))}
+    </Space>
+  );
+}
+
+function HandoverVideo({ fileId }: { fileId: string }) {
+  const { url, error } = useFileUrl(fileId);
+  const [retry, setRetry] = useState(0);
+  if (error)
+    return (
+      <Space size={8}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          视频加载失败
+        </Typography.Text>
+        <Button size="small" onClick={() => setRetry((r) => r + 1)}>
+          重试
+        </Button>
+      </Space>
+    );
+  if (!url) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>加载中…</Typography.Text>;
+  return <video key={retry} src={url} controls style={{ width: '100%', maxHeight: 260, borderRadius: 8 }} />;
+}

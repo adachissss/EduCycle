@@ -20,6 +20,7 @@ import { ItemFormPage } from './features/items/ItemFormPage';
 import { MyItemsPage } from './features/myitems/MyItemsPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { OrderDetailPage } from './features/orders/OrderDetailPage';
+import { HandoverPage } from './features/orders/HandoverPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -69,6 +70,7 @@ export default function App() {
         {/* 06 交易：订单 + 07 交接单 */}
         <Route path="/orders" element={<OrdersPage />} />
         <Route path="/orders/:id" element={<OrderDetailPage />} />
+        <Route path="/orders/:id/handover/:kind" element={<HandoverPage />} />
         {/* 05 会话与通知 */}
         <Route path="/conversations" element={<ConversationsPage />} />
         <Route path="/conversations/:id" element={<ConversationDetailPage />} />
