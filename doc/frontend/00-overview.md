@@ -248,7 +248,7 @@ frontend/
 - 时间：ISO-8601 解析为本地时间展示（`date-fns` `yyyy-MM-dd HH:mm`）；纯日期展示 `yyyy-MM-dd`；计费日期（租期、归还、统计区间）用日期选择器产生本地日期，不做时区偏移手工计算天数。
 - 分页：`{items, page, size, total}`；聊天用 `beforeId/afterId` 游标，不套页码。
 - 文件：`GET /files/{id}/content` 带 token 获取 Blob → 临时 object URL；组件卸载或替换时 `URL.revokeObjectURL`。
-- 文件 `purpose` 取值（上传时声明，与 [api.md §3.2](../api.md) 一致）：`item_image`（≤5MB，商品最多 9 张）、`handover_photo`（≤5MB）、`handover_video`（≤50MB）、`verification_proof`（≤5MB）、`case_evidence`（图/视频/PDF，≤50MB）、`chat_image`（≤5MB）、`avatar`（≤2MB）、`service_voucher`（≤5MB）。
+- 文件 `purpose` 取值（上传时声明，与 [api.md §3.2](../api.md) 一致）：`item_image`（≤5MB，商品最多 9 张）、`handover_photo`（≤5MB）、`handover_video`（≤50MB）、`verification_proof`（≤5MB）、`evidence`（案件证据/服务成本凭证，图/视频/PDF ≤50MB）、`chat_image`（≤5MB）、`avatar`（≤2MB）。
 - 枚举文案：账号/认证、商品审核与可交易、求租、订单阶段、交接、款项、案件、处罚、AI 任务等枚举的中文文案与颜色集中定义在 `packages/shared/domain`，页面只引用，不散落硬编码。
 
 ## 8. 服务端状态与轮询（TanStack Query）

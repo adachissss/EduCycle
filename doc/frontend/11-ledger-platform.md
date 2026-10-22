@@ -25,7 +25,7 @@
 | `GET /api/v1/admin/meeting-places` / `POST` / `PUT /{id}` / `PUT /{id}/active` | 面交点 |
 | `GET /api/v1/admin/notices` / `POST /admin/notices` | 公告 |
 | `GET /api/v1/admin/audit-logs?actorId&action&from&to&page&size` | 审计日志 |
-| `POST /api/v1/files`（purpose=service_voucher） | 成本凭证上传 |
+| `POST /api/v1/files`（purpose=evidence） | 成本凭证上传 |
 | `GET /api/v1/admin/users?keyword` | 用户搜索（录入成本的提供方/收款方选择） |
 
 ## 3. 页面设计
@@ -52,7 +52,7 @@
 | `orderId` | 可选（输入订单号） |
 | `providerId` | 用户搜索选择（提供方） |
 | `payeeId` | 用户搜索选择（收款方） |
-| `evidenceFileId` | `FileUpload` purpose=`service_voucher`，可选但推荐 |
+| `evidenceFileId` | `FileUpload` purpose=`evidence`，可选但推荐 |
 | `note` | 说明（凭证与说明至少其一，UI 校验） |
 
 - 提交 `POST /ledger/service` → 成功刷新列表 + toast“已记审计”。

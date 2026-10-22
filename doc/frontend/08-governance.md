@@ -38,7 +38,7 @@
 | `GET /api/v1/cases/{id}` | 案件详情 |
 | `GET /api/v1/sanctions/me` | 我的处罚页、首页横幅（03） |
 | `POST /api/v1/sanctions/{id}/appeals` | 申诉提交 |
-| `POST /api/v1/files`（purpose=case_evidence） | 举报/申诉证据上传 |
+| `POST /api/v1/files`（purpose=evidence） | 举报/申诉证据上传 |
 
 管理端：
 
@@ -65,7 +65,7 @@
 |---|---|---|
 | `reasonType` | Select | 必填；违禁品 / 低价引流 / 诱导站外 / 刷屏 / 与描述不符 / 爽约 / 物品损坏 / 涉诈 / 隐私泄露 / 其他 |
 | `description` | TextArea | 可选，≤500 |
-| `evidenceFileIds` | `FileUpload` purpose=`case_evidence` | 可选，多文件（图/视频/PDF，单文件 ≤50MB） |
+| `evidenceFileIds` | `FileUpload` purpose=`evidence` | 可选，多文件（图/视频/PDF，单文件 ≤50MB） |
 
 - 提交：`POST /cases` → 成功“案件已提交，等待平台处理”→ 关闭弹窗 + 按钮“查看我的案件”（`/cases`）。
 - 错误分支：限流 5 次/天（`RATE_LIMITED` → toast，保留草稿）；`VERIFICATION_REQUIRED` → 认证入口；DISPUTE 发起人不满足条件（非订单参与者）→ 403/`VALIDATION_ERROR` 提示。
@@ -100,7 +100,7 @@
   - 申诉按钮：
     - 窗口内（`effectiveAt + 72h`，本地计算展示；最终裁决在后端）→ 申诉 Modal：
       - 理由 `content`：必填 TextArea ≤1000；
-      - 证据 `evidenceFileIds`：`FileUpload` purpose=`case_evidence`，可选多文件；
+      - 证据 `evidenceFileIds`：`FileUpload` purpose=`evidence`，可选多文件；
       - 提交 → `POST /sanctions/{id}/appeals` → 成功“申诉已提交，复核目标时间 {reviewDueAt}（48 小时）”。
     - 超窗 → 禁用 + “申诉窗口已关闭（72 小时）”；
     - 已申诉（唯一约束冲突 `CONFLICT`）→ 显示“已申诉，等待复核”；

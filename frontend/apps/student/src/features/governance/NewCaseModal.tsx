@@ -170,7 +170,7 @@ export function NewCaseModal({
           <Typography.Text style={{ fontSize: 13 }}>证据（可选，图/视频/PDF，单文件 ≤50MB）</Typography.Text>
           <div style={{ marginTop: 6 }}>
             <FileUpload
-              purpose="case_evidence"
+              purpose="evidence"
               value={fileIds}
               onChange={setFileIds}
               maxCount={9}

@@ -16,8 +16,7 @@ export type FilePurpose =
   | 'handover_photo'
   | 'handover_video'
   | 'chat_image'
-  | 'case_evidence'
-  | 'service_voucher';
+  | 'evidence';
 
 // —— 账号与认证 ——
 export interface ActiveSanction {

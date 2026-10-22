@@ -297,7 +297,7 @@
 
 **我的案件 `/cases`、案件详情 `/cases/:id`**
 
-- 创建举报/纠纷：`POST /api/v1/cases`；目标类型支持商品、订单、消息、用户，证据先上传 `case_evidence`。
+- 创建举报/纠纷：`POST /api/v1/cases`；目标类型支持商品、订单、消息、用户，证据先上传（purpose=`evidence`）。
 - 列表和详情：`GET /api/v1/cases/mine`、`GET /api/v1/cases/{id}`。
 - 展示参与方可见的处理状态、时间线、证据和结果，不展示后台内部处置意见。
 
@@ -405,7 +405,7 @@
 **服务收支台账 `/admin/ledger/service`**
 
 - 查询：`GET /api/v1/admin/ledger/service?from=&to=&direction=`。
-- 录入成本：`POST /api/v1/admin/ledger/service`，仅 EXPENSE；凭证先上传 `service_voucher`，或填写说明。
+- 录入成本：`POST /api/v1/admin/ledger/service`，仅 EXPENSE；凭证先上传（purpose=`evidence`），或填写说明。
 - 导出：同一 export 接口使用 `type=SERVICE`。
 
 **运营统计 `/admin/reports`**

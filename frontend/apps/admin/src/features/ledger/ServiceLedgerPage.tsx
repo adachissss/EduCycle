@@ -283,7 +283,7 @@ export function ServiceLedgerPage() {
           </Form.Item>
           <Form.Item label="凭证（可选但推荐）">
             <FileUpload
-              purpose="service_voucher"
+              purpose="evidence"
               value={evidenceFileId ? [evidenceFileId] : []}
               onChange={(ids) => setEvidenceFileId(ids[0])}
               maxCount={1}
