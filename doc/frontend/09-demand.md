@@ -38,6 +38,7 @@
 | 接口 | 使用位置 |
 |---|---|
 | `GET /api/v1/admin/demands?status&page&size` | 审核列表 |
+| `GET /api/v1/admin/demands/{id}` | Drawer 审核详情（不限状态） |
 | `POST /api/v1/admin/demands/{id}/approve` | 通过 |
 | `POST /api/v1/admin/demands/{id}/reject` | 驳回（原因必填） |
 | `POST /api/v1/admin/demands/{id}/close` | 后台关闭（原因必填） |

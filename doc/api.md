@@ -195,9 +195,10 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | POST | /api/v1/demands/{id}/submit | 登录 | 草稿提交审核 |
 | POST | /api/v1/demands/{id}/close | 登录 | 关闭 `{resolved?}`（true 表示已满足） |
 | GET | /api/v1/admin/demands | 后台 | 需求列表（状态筛选） |
+| GET | /api/v1/admin/demands/{id} | 后台 | 审核详情（全量字段 + 审核信息，不限状态） |
 | POST | /api/v1/admin/demands/{id}/approve | 后台 | 通过 |
 | POST | /api/v1/admin/demands/{id}/reject | 后台 | 驳回 `{reason}` |
-| POST | /api/v1/admin/demands/{id}/close | 后台 | 后台关闭 |
+| POST | /api/v1/admin/demands/{id}/close | 后台 | 后台关闭 `{reason}` |
 
 ### 3.5 交易：订单/交接/款项（05）
 
