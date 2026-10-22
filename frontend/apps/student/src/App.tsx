@@ -11,6 +11,9 @@ import { RecoveryPage } from './features/account/RecoveryPage';
 import { ProfilePage } from './features/account/ProfilePage';
 import { VerificationPage } from './features/account/VerificationPage';
 import { HomePage } from './features/home/HomePage';
+import { ConversationsPage } from './features/messaging/ConversationsPage';
+import { ConversationDetailPage } from './features/messaging/ConversationDetailPage';
+import { NotificationsPage } from './features/messaging/NotificationsPage';
 import { ItemsPage } from './features/items/ItemsPage';
 import { ItemDetailPage } from './features/items/ItemDetailPage';
 import { ItemFormPage } from './features/items/ItemFormPage';
@@ -61,6 +64,10 @@ export default function App() {
         <Route path="/items/:id" element={<ItemDetailPage />} />
         <Route path="/items/:id/edit" element={<ItemFormPage />} />
         <Route path="/my/items" element={<MyItemsPage />} />
+        {/* 05 会话与通知 */}
+        <Route path="/conversations" element={<ConversationsPage />} />
+        <Route path="/conversations/:id" element={<ConversationDetailPage />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/home" replace />} />

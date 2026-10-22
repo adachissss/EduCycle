@@ -37,12 +37,13 @@ export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const user = useSession((s) => s.user);
   const status = useSession((s) => s.status);
 
-  // 通知未读数：已登录持续 30s 轮询（00 §8）
+  // 通知未读数：已登录 30s 轮询（00 §8）；通知中心页以页面数据为准，停用独立轮询（05 §3.3）
+  const onNotificationsPage = location.pathname === '/notifications';
   const unread = useQuery({
     queryKey: ['notifications', 'unread-count'],
     queryFn: getUnreadCount,
     enabled: status === 'authenticated',
-    refetchInterval: 30_000,
+    refetchInterval: onNotificationsPage ? false : 30_000,
   });
 
   return (

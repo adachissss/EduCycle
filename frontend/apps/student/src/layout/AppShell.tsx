@@ -8,7 +8,7 @@ import { LeftBar } from './LeftBar';
 import { TopBar } from './TopBar';
 
 /** 窄屏断点（00 §4.1：学生端 <768px 侧栏折叠为顶栏 + 抽屉）。 */
-function useIsMobile(): boolean {
+export function useIsMobile(): boolean {
   const [mobile, setMobile] = useState(window.matchMedia('(max-width: 767px)').matches);
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
