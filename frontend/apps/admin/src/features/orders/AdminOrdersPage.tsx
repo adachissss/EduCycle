@@ -38,7 +38,7 @@ function UserSearchSelect({
       style={{ width: 160 }}
       value={value}
       onChange={(v) => onChange(v)}
-      options={(value ? options : []).map((u) => ({ value: u.id, label: `${u.nickname}（${u.username}）` }))}
+      options={options.map((u) => ({ value: u.id, label: `${u.nickname}（${u.username}）` }))}
       onSearch={async (kw) => {
         if (!kw.trim()) {
           setOptions([]);
@@ -48,6 +48,8 @@ function UserSearchSelect({
         try {
           const res = await listAdminUsers({ keyword: kw, page: 0, size: 10 });
           setOptions(res.items);
+        } catch {
+          setOptions([]);
         } finally {
           setSearching(false);
         }

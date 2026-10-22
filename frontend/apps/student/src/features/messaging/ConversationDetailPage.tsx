@@ -154,33 +154,34 @@ export function ConversationDetailPage() {
     let timer: number;
     const tick = async () => {
       const last = latestIdRef.current;
-      if (last > 0) {
-        try {
-          const page = await listConversationMessages(id, { afterId: String(last), limit: 50 });
-          const fresh = page.messages.filter((m) => !seenIdsRef.current.has(m.id));
-          if (fresh.length > 0 && !unmountedRef.current) {
-            for (const m of fresh) seenIdsRef.current.add(m.id);
-            latestIdRef.current = Math.max(last, ...fresh.map((m) => Number(m.id)));
-            setEntries((prev) => [...prev, ...fresh.map((m) => ({ key: m.id, server: m }))]);
-            const el = containerRef.current;
-            const nearBottom = el
-              ? el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
-              : true;
-            const mine = fresh.some((m) => m.senderId === meId);
-            if (nearBottom || mine) {
-              requestAnimationFrame(() => {
-                const e2 = containerRef.current;
-                if (e2) e2.scrollTop = e2.scrollHeight;
-              });
-              setHasNew(false);
-            } else {
-              setHasNew(true);
-            }
-            scheduleRead();
+      try {
+        // last=0（会话首条消息前）时拉最新一页，保证新会话首条消息可见
+        const page = last > 0
+          ? await listConversationMessages(id, { afterId: String(last), limit: 50 })
+          : await listConversationMessages(id, { limit: PAGE });
+        const fresh = page.messages.filter((m) => !seenIdsRef.current.has(m.id));
+        if (fresh.length > 0 && !unmountedRef.current) {
+          for (const m of fresh) seenIdsRef.current.add(m.id);
+          latestIdRef.current = Math.max(last, ...fresh.map((m) => Number(m.id)));
+          setEntries((prev) => [...prev, ...fresh.map((m) => ({ key: m.id, server: m }))]);
+          const el = containerRef.current;
+          const nearBottom = el
+            ? el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
+            : true;
+          const mine = fresh.some((m) => m.senderId === meId);
+          if (nearBottom || mine) {
+            requestAnimationFrame(() => {
+              const e2 = containerRef.current;
+              if (e2) e2.scrollTop = e2.scrollHeight;
+            });
+            setHasNew(false);
+          } else {
+            setHasNew(true);
           }
-        } catch {
-          /* 轮询失败忽略，下轮重试 */
+          scheduleRead();
         }
+      } catch {
+        /* 轮询失败忽略，下轮重试 */
       }
       timer = window.setTimeout(tick, document.hidden ? POLL_HIDDEN_MS : POLL_MS);
     };

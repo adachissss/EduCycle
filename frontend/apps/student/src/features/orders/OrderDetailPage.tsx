@@ -181,9 +181,9 @@ export function OrderDetailPage() {
 
   // —— 订单动作 ——
   const orderAct = useMutation({
-    mutationFn: (a: 'accept' | 'reject' | 'withdraw') => {
-      if (a === 'accept') return acceptOrder(id!);
-      if (a === 'reject') return rejectOrder(id!, pendingRejectReason);
+    mutationFn: (a: { action: 'accept' | 'reject' | 'withdraw'; reason?: string }) => {
+      if (a.action === 'accept') return acceptOrder(id!);
+      if (a.action === 'reject') return rejectOrder(id!, a.reason);
       return withdrawOrder(id!);
     },
     onSuccess: () => {
@@ -201,8 +201,6 @@ export function OrderDetailPage() {
       refresh();
     },
   });
-  const [pendingRejectReason, setPendingRejectReason] = useState<string | undefined>(undefined);
-
   // —— 变更 ——
   const [changeType, setChangeType] = useState<'CANCEL' | 'RESCHEDULE' | 'RETURN_SCHEDULE' | 'AMOUNT_ADJUST' | null>(null);
   const [cReason, setCReason] = useState('');
@@ -410,7 +408,7 @@ export function OrderDetailPage() {
           <Card size="small" style={{ borderRadius: 12 }}>
             <Space wrap size={10}>
               {actions.includes('accept') && (
-                <Popconfirm title="确认接单？" description="接单后请按约定时间完成面交。" onConfirm={() => orderAct.mutate('accept')}>
+                <Popconfirm title="确认接单？" description="接单后请按约定时间完成面交。" onConfirm={() => orderAct.mutate({ action: 'accept' })}>
                   <Button type="primary" loading={orderAct.isPending}>
                     接单
                   </Button>
@@ -422,17 +420,14 @@ export function OrderDetailPage() {
                   loading={orderAct.isPending}
                   onClick={async () => {
                     const r = await reasonModal.open({ title: '拒单原因', danger: true });
-                    if (r) {
-                      setPendingRejectReason(r);
-                      orderAct.mutate('reject');
-                    }
+                    if (r) orderAct.mutate({ action: 'reject', reason: r });
                   }}
                 >
                   拒单
                 </Button>
               )}
               {actions.includes('withdraw') && (
-                <Popconfirm title="确认撤单？" description="撤单后订单关闭，商品释放占用。" onConfirm={() => orderAct.mutate('withdraw')}>
+                <Popconfirm title="确认撤单？" description="撤单后订单关闭，商品释放占用。" onConfirm={() => orderAct.mutate({ action: 'withdraw' })}>
                   <Button loading={orderAct.isPending}>撤单</Button>
                 </Popconfirm>
               )}
