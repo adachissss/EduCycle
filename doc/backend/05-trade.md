@@ -384,10 +384,10 @@ stateDiagram-v2
 ### 3.5 交接
 
 #### GET /api/v1/orders/{id}/handovers — 交接单列表
-- 响应：`{items:[{kind, revision, status, submittedBy:{id,nickname}, confirmations:[{userId, nickname, confirmedAt}], createdAt}]}`（每 kind 返回最新修订，历史修订在详情按 revision 查询）
+- 响应：`{items:[{id, kind, revision, status, submittedBy, itemState, confirmedBy:string[], createdAt}]}`（全部修订倒序，ID 均为字符串）
 
 #### GET /api/v1/handovers/{id} — 交接单详情
-- 响应：`{id, orderId, kind, revision, checklist, flaws, accessories, note, itemState, attachments:[{fileId, type: PHOTO|VIDEO, sort}], submittedBy, status, confirmations, createdAt}`
+- 响应：`{id, orderId, kind, revision, checklist, flaws, accessories, note, itemState, confirmedBy:string[], photoFileIds:string[], videoFileIds:string[], createdAt}`（ID 均为字符串）
 - 权限：订单参与者、后台（查看交接凭证记审计，01 模块）。
 
 #### POST /api/v1/orders/{id}/handovers — 提交/修订交接单

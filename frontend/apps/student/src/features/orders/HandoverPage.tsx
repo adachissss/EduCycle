@@ -157,6 +157,7 @@ export function HandoverPage() {
     void orderQ.refetch();
     void listQ.refetch();
     void templateQ.refetch();
+    if (latest?.id) void detailQ.refetch();
     qc.invalidateQueries({ queryKey: ['orders', 'list'] });
   };
 

@@ -35,7 +35,7 @@ public final class HandoverDto {
             String status,
             String submittedBy,
             String itemState,
-            List<Long> confirmedBy,
+            List<String> confirmedBy,
             Instant createdAt) {
     }
 
@@ -51,9 +51,9 @@ public final class HandoverDto {
             List<String> accessories,
             String note,
             String itemState,
-            List<Long> confirmedBy,
-            List<Long> photoFileIds,
-            List<Long> videoFileIds,
+            List<String> confirmedBy,
+            List<String> photoFileIds,
+            List<String> videoFileIds,
             Instant createdAt) {
     }
 }

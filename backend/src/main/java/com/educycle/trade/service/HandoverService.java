@@ -188,8 +188,8 @@ public class HandoverService {
         orderService.requireParticipant(orderId, userId, false);
         List<HandoverDto.ListItem> items = new ArrayList<>();
         for (HandoverRecord h : handoverRepository.findByOrderIdAsc(orderId)) {
-            List<Long> confirmedBy = confirmationRepository.findByHandoverId(h.getId()).stream()
-                    .map(HandoverConfirmation::getUserId).toList();
+            List<String> confirmedBy = confirmationRepository.findByHandoverId(h.getId()).stream()
+                    .map(c -> String.valueOf(c.getUserId())).toList();
             items.add(new HandoverDto.ListItem(
                     String.valueOf(h.getId()), h.getKind().name(), h.getRevision(),
                     h.getStatus().name(), String.valueOf(h.getSubmittedBy()),
@@ -204,14 +204,14 @@ public class HandoverService {
         HandoverRecord h = handoverRepository.findById(handoverId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "交接单不存在"));
         orderService.requireParticipant(h.getOrderId(), userId, false);
-        List<Long> confirmedBy = confirmationRepository.findByHandoverId(handoverId).stream()
-                .map(HandoverConfirmation::getUserId).toList();
-        List<Long> fileIds = attachmentRepository
+        List<String> confirmedBy = confirmationRepository.findByHandoverId(handoverId).stream()
+                .map(c -> String.valueOf(c.getUserId())).toList();
+        List<String> fileIds = attachmentRepository
                 .findFileIdsByBusinessTypeAndBusinessIdIn("handover_photo", List.of(handoverId)).stream()
-                .map(r -> (Long) r[1]).toList();
-        List<Long> videoIds = attachmentRepository
+                .map(r -> String.valueOf(r[1])).toList();
+        List<String> videoIds = attachmentRepository
                 .findFileIdsByBusinessTypeAndBusinessIdIn("handover_video", List.of(handoverId)).stream()
-                .map(r -> (Long) r[1]).toList();
+                .map(r -> String.valueOf(r[1])).toList();
         return new HandoverDto.DetailItem(
                 String.valueOf(h.getId()), String.valueOf(h.getOrderId()), h.getKind().name(),
                 h.getRevision(), h.getStatus().name(), String.valueOf(h.getSubmittedBy()),
