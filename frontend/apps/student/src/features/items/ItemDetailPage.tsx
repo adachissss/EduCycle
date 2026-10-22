@@ -257,6 +257,7 @@ export function ItemDetailPage() {
       <Card size="small" title="物主" style={{ marginBottom: 16 }}>
         <UserCard
           owner={item.owner}
+          onViewReviews={(ownerId) => navigate(`/users/${ownerId}/reviews`)}
           onReport={
             isOwner
               ? undefined

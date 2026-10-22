@@ -18,6 +18,7 @@
 
 | 接口 | 使用位置 |
 |---|---|
+| `GET /api/v1/users/{id}` | 用户评价页头部（昵称/头像） |
 | `GET /api/v1/users/{id}/reviews?page&size` | 用户评价页 |
 
 （订单评价 `POST/GET /orders/{id}/reviews` 在订单详情使用，见 06 §⑧。）

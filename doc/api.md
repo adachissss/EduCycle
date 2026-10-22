@@ -275,9 +275,9 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | /api/v1/admin/ledger/funds | 线下款项台账：`from, to`（必填）+ `fundType?` / `orderNo?` / `settlement?` |
+| GET | /api/v1/admin/ledger/funds | 线下款项台账：`from, to`（必填）+ `fundType?` / `orderNo?` / `settlement?` / `confirmed?` |
 | GET | /api/v1/admin/ledger/service | 服务收支台账：`from, to` + `direction?` |
-| POST | /api/v1/admin/ledger/service | 录入成本 `{amountCents, type, note, voucherFileId?}`（只允许 EXPENSE，须附凭证或说明）→ 201 |
+| POST | /api/v1/admin/ledger/service | 录入成本 `{itemName 1~64, amountCents>0, orderId?, providerId, payeeId, evidenceFileId?, note?}`（只允许 EXPENSE，凭证或说明至少其一）→ 201 |
 | GET | /api/v1/admin/ledger/export?type=FUNDS\|SERVICE\|ORDERS&from=&to= | CSV 导出（金额分列、脱敏、演示账号标记） |
 
 ### 3.9 评价与统计（09）
@@ -286,6 +286,7 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 |---|---|---|---|
 | POST | /api/v1/orders/{id}/reviews | 登录 | 订单评价 `{score 1~5, content≤200?}`（COMPLETED 订单，每人每单一次）→ 201 |
 | GET | /api/v1/orders/{id}/reviews | 登录 | 订单评价列表（参与者与后台） |
+| GET | /api/v1/users/{id} | 登录 | 用户公开资料（昵称/头像，评价页头部） |
 | GET | /api/v1/users/{id}/reviews | 登录 | 用户公开评价页（聚合其被评价，剔除隐藏） |
 | GET | /api/v1/admin/reviews | 后台 | 评价列表（含隐藏筛选） |
 | POST | /api/v1/admin/reviews/{id}/hide | 后台 | 隐藏评价 |
@@ -302,11 +303,11 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | GET | /api/v1/meeting-places | 登录 | 有效面交点列表（下单选择） |
 | GET | /api/v1/notices/current | 登录 | 当前生效公告（首页横幅） |
 | GET | /api/v1/admin/meeting-places | 后台 | 面交点列表（含停用） |
-| POST | /api/v1/admin/meeting-places | 后台 | 新增 `{name, location, note?}` |
+| POST | /api/v1/admin/meeting-places | 后台 | 新增 `{name 1~64, area?≤128, note?≤255}` |
 | PUT | /api/v1/admin/meeting-places/{id} | 后台 | 编辑 |
 | PUT | /api/v1/admin/meeting-places/{id}/active | 后台 | 启用/停用 `{active}` |
 | GET | /api/v1/admin/notices | 后台 | 公告列表 |
-| POST | /api/v1/admin/notices | 后台 | 发布公告 `{title, content, effectiveFrom?, effectiveTo?}` |
+| POST | /api/v1/admin/notices | 后台 | 发布公告 `{title≤128, content}`（发布即当前生效版本） |
 | GET | /api/v1/admin/audit-logs | 后台 | 后台操作审计日志（操作人/动作/对象/时间筛选） |
 
 ### 3.11 AI 任务（10）

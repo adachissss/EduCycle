@@ -18,6 +18,7 @@ import type {
   StatsFunnel,
   StatsSummary,
   PublicReviewPage,
+  UserProfile,
   AdminCategoryUpdateRequest,
   AdminConversationItem,
   AdminConversationListParams,
@@ -505,6 +506,9 @@ export const showAdminMessage = (messageId: string) =>
   api.post<void>(`/admin/messages/${messageId}/show`);
 
 // —— 10 评价与统计 ——
+/** 用户公开资料（评价页头部；404 = 用户不存在）。 */
+export const getUserProfile = (userId: string) => api.get<UserProfile>(`/users/${userId}`);
+
 /** 用户公开评价（仅 VISIBLE；404 = 用户不存在）。 */
 export const listUserReviews = (userId: string, page = 0, size = 10) =>
   api.get<PublicReviewPage>(`/users/${userId}/reviews`, { params: { page, size } });

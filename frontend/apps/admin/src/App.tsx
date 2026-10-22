@@ -23,6 +23,8 @@ import { AdminCaseDetailPage } from './features/cases/AdminCaseDetailPage';
 import { AdminSanctionsPage } from './features/sanctions/AdminSanctionsPage';
 import { AdminAppealsPage } from './features/appeals/AdminAppealsPage';
 import { AdminDemandsPage } from './features/demands/AdminDemandsPage';
+import { AdminReviewsPage } from './features/reviews/AdminReviewsPage';
+import { AdminReportsPage } from './features/reports/AdminReportsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -79,6 +81,9 @@ export default function App() {
         <Route path="/admin/cases/:id" element={<AdminCaseDetailPage />} />
         <Route path="/admin/sanctions" element={<AdminSanctionsPage />} />
         <Route path="/admin/appeals" element={<AdminAppealsPage />} />
+        {/* 10 评价治理 + 运营统计（ADMIN 菜单） */}
+        <Route path="/admin/reviews" element={<AdminReviewsPage />} />
+        <Route path="/admin/reports" element={<AdminReportsPage />} />
         <Route path="/admin/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />
