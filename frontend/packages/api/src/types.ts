@@ -1447,6 +1447,7 @@ export interface AdminMeetingPlace {
   area: string | null;
   note: string | null;
   active: boolean;
+  createdAt: string;
 }
 
 export interface MeetingPlaceUpsertRequest {

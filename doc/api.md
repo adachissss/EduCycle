@@ -302,7 +302,7 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 |---|---|---|---|
 | GET | /api/v1/meeting-places | 登录 | 有效面交点列表（下单选择） |
 | GET | /api/v1/notices/current | 登录 | 当前生效公告（首页横幅） |
-| GET | /api/v1/admin/meeting-places | 后台 | 面交点列表（含停用） |
+| GET | /api/v1/admin/meeting-places | 后台 | 面交点列表（含停用，响应含 `createdAt`） |
 | POST | /api/v1/admin/meeting-places | 后台 | 新增 `{name 1~64, area?≤128, note?≤255}` |
 | PUT | /api/v1/admin/meeting-places/{id} | 后台 | 编辑 |
 | PUT | /api/v1/admin/meeting-places/{id}/active | 后台 | 启用/停用 `{active}` |

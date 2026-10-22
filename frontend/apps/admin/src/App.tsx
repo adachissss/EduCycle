@@ -25,6 +25,11 @@ import { AdminAppealsPage } from './features/appeals/AdminAppealsPage';
 import { AdminDemandsPage } from './features/demands/AdminDemandsPage';
 import { AdminReviewsPage } from './features/reviews/AdminReviewsPage';
 import { AdminReportsPage } from './features/reports/AdminReportsPage';
+import { FundsLedgerPage } from './features/ledger/FundsLedgerPage';
+import { ServiceLedgerPage } from './features/ledger/ServiceLedgerPage';
+import { MeetingPlacesPage } from './features/platform/MeetingPlacesPage';
+import { NoticesPage } from './features/platform/NoticesPage';
+import { AuditLogsPage } from './features/audit/AuditLogsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -84,6 +89,12 @@ export default function App() {
         {/* 10 评价治理 + 运营统计（ADMIN 菜单） */}
         <Route path="/admin/reviews" element={<AdminReviewsPage />} />
         <Route path="/admin/reports" element={<AdminReportsPage />} />
+        {/* 11 台账与平台（ADMIN 菜单） */}
+        <Route path="/admin/ledger/funds" element={<FundsLedgerPage />} />
+        <Route path="/admin/ledger/service" element={<ServiceLedgerPage />} />
+        <Route path="/admin/platform/meeting-places" element={<MeetingPlacesPage />} />
+        <Route path="/admin/platform/notices" element={<NoticesPage />} />
+        <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
         <Route path="/admin/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />

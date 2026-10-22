@@ -126,7 +126,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 
 | 接口 | 说明 |
 |---|---|
-| `GET /admin/meeting-places` | 面交点列表（含停用） |
+| `GET /admin/meeting-places` | 面交点列表（含停用；响应含 `createdAt`） |
 | `POST /admin/meeting-places` | `{name, area, note}` 创建；重名 CONFLICT |
 | `PUT /admin/meeting-places/{id}` | `{name?, area?, note?}` 修改 |
 | `PUT /admin/meeting-places/{id}/active` | `{active}` 启用/停用；停用后不可被新订单选择，已有订单不受影响 |
