@@ -31,15 +31,18 @@ public class FundService {
     private final FundConfirmationRepository confirmationRepository;
     private final TradeOrderService orderService;
     private final TradeCompletionService completionService;
+    private final com.educycle.governance.service.CaseService caseService;
 
     public FundService(FundRecordRepository fundRepository,
                        FundConfirmationRepository confirmationRepository,
                        TradeOrderService orderService,
-                       TradeCompletionService completionService) {
+                       TradeCompletionService completionService,
+                       com.educycle.governance.service.CaseService caseService) {
         this.fundRepository = fundRepository;
         this.confirmationRepository = confirmationRepository;
         this.orderService = orderService;
         this.completionService = completionService;
+        this.caseService = caseService;
     }
 
     /** 款项列表：仅参与者。 */
@@ -140,6 +143,9 @@ public class FundService {
         FundRecord fund = requireFund(fundId);
         TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
                 fund.getPayerId(), fund.getPayeeId());
+        if (order.getStage().terminal()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，款项不可操作");
+        }
         if (!fund.getPayerId().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅付款方可声明");
         }
@@ -161,6 +167,9 @@ public class FundService {
         FundRecord fund = requireFund(fundId);
         TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
                 fund.getPayerId(), fund.getPayeeId());
+        if (order.getStage().terminal()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，款项不可操作");
+        }
         if (!fund.getPayeeId().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅收款方可确认");
         }
@@ -182,6 +191,9 @@ public class FundService {
         FundRecord fund = requireFund(fundId);
         TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
                 fund.getPayerId(), fund.getPayeeId());
+        if (order.getStage().terminal()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，款项不可操作");
+        }
         if (Boolean.TRUE.equals(fund.getDisputed())) {
             throw new BizException(ErrorCode.FUND_STATE_CONFLICT, "款项已存在异议");
         }
@@ -208,15 +220,15 @@ public class FundService {
         FundRecord fund = requireFund(fundId);
         TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
                 fund.getPayerId(), fund.getPayeeId());
+        if (order.getStage().terminal()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，款项不可操作");
+        }
         if (!Boolean.TRUE.equals(fund.getDisputed())) {
             throw new BizException(ErrorCode.FUND_STATE_CONFLICT, "款项不存在异议");
         }
         fund.setDisputed(false);
         fundRepository.save(fund);
-        if (fundRepository.findByOrderIdAndDisputedTrue(fund.getOrderId()).isEmpty()) {
-            order.setDisputeFlag(false);
-            orderRepositorySave(order);
-        }
+        caseService.recomputeOrderDisputeFlag(order);
         long eventId = orderService.recordEvent(order, "FUND_RESOLVED", null, null, actorId, note,
                 Map.of("fundId", fundId));
         orderService.notify(order, other(order, actorId), "FUND_RESOLVED", "FUND_RESOLVED:" + eventId,
@@ -230,8 +242,14 @@ public class FundService {
         FundRecord fund = requireFund(fundId);
         TradeOrder order = orderService.requireFundAccess(fund.getOrderId(), actorId, true,
                 fund.getPayerId(), fund.getPayeeId());
+        if (order.getStage().terminal()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，款项不可操作");
+        }
         if (fund.getFundType() != FundType.ADJUSTMENT && fund.getFundType() != FundType.DEPOSIT_RETURN) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "核心款项不能撤回");
+        }
+        if (fund.getSourceChangeId() != null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "变更生成的款项不能撤回");
         }
         if (fund.getCreatedBy() == null || !fund.getCreatedBy().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅创建者可撤回");

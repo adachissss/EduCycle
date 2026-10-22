@@ -385,6 +385,7 @@ create table if not exists fund_record (
     settlement      varchar(16) not null default 'OFFLINE',
     due_context     varchar(16) not null default 'AT_HANDOVER',
     against_fund_id bigint references fund_record(id),
+    source_change_id bigint references order_change(id),
     note            text not null default '',
     disputed        boolean not null default false,
     created_by      bigint references app_user(id),

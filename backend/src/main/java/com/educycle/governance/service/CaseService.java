@@ -74,6 +74,7 @@ public class CaseService {
     private final UserNotifier notifier;
     private final AuditService auditService;
     private final com.educycle.infrastructure.file.FileAttachmentRepository attachmentRepository;
+    private final com.educycle.trade.service.TradeCompletionService completionService;
 
     public CaseService(CaseRecordRepository caseRepository,
                        AppUserRepository appUserRepository,
@@ -91,7 +92,8 @@ public class CaseService {
                        RateLimiter rateLimiter,
                        UserNotifier notifier,
                        AuditService auditService,
-                       com.educycle.infrastructure.file.FileAttachmentRepository attachmentRepository) {
+                       com.educycle.infrastructure.file.FileAttachmentRepository attachmentRepository,
+                       com.educycle.trade.service.TradeCompletionService completionService) {
         this.caseRepository = caseRepository;
         this.appUserRepository = appUserRepository;
         this.itemRepository = itemRepository;
@@ -109,6 +111,7 @@ public class CaseService {
         this.notifier = notifier;
         this.auditService = auditService;
         this.attachmentRepository = attachmentRepository;
+        this.completionService = completionService;
     }
 
     // ---------- 学生端（06 §2.1） ----------
@@ -137,7 +140,7 @@ public class CaseService {
             if (refType != CaseRefType.ORDER) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "纠纷对象必须为 ORDER");
             }
-            order = orderRepository.findById(req.targetId())
+            order = orderRepository.lockById(req.targetId())
                     .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
             if (!order.isParticipant(me)) {
                 throw new BizException(ErrorCode.FORBIDDEN, "仅订单参与者可发起纠纷");
@@ -173,10 +176,9 @@ public class CaseService {
             fileService.bind(fileIds.get(i), CaseEvidenceFileRule.BUSINESS_TYPE, c.getId(), i, me);
         }
 
-        // DISPUTE 联动：订单争议标记 + 事件 + 通知对方
+        // DISPUTE 联动：订单争议标记（行锁后重算）+ 事件 + 通知对方
         if (order != null) {
-            order.setDisputeFlag(true);
-            orderRepository.save(order);
+            recomputeOrderDisputeFlag(order);
             recordOrderEvent(order, "DISPUTE_OPENED", me, req.description().trim());
             notifyUser(targetUserId, "DISPUTE_OPENED", "DISPUTE_OPENED:" + c.getId(),
                     "订单存在履约纠纷", "订单 " + order.getOrderNo() + " 存在纠纷，已通知平台介入。",
@@ -321,11 +323,12 @@ public class CaseService {
         caseRepository.save(c);
 
         if (c.getOrderId() != null) {
-            TradeOrder order = orderRepository.findById(c.getOrderId())
+            TradeOrder order = orderRepository.lockById(c.getOrderId())
                     .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
             boolean closed = to == CaseStatus.RESOLVED || to == CaseStatus.DISMISSED;
             if (closed) {
                 recomputeOrderDisputeFlag(order);
+                completionService.evaluate(order.getId());
                 recordOrderEvent(order, "DISPUTE_RESOLVED", adminId, result.trim());
                 notifyUser(order.getBuyerId(), "CASE_RESOLVED", "CASE_RESOLVED:" + c.getId(),
                         "订单纠纷已处理", "订单 " + order.getOrderNo() + " 的纠纷案件已处理：" + result.trim(),
@@ -339,8 +342,8 @@ public class CaseService {
                 to.name() + (c.getResult() == null ? "" : ":" + c.getResult()), null);
     }
 
-    /** dispute_flag 重算：存在未决纠纷案件或有争议款项 → true，否则 false。 */
-    void recomputeOrderDisputeFlag(TradeOrder order) {
+    /** dispute_flag 重算：存在未决纠纷案件或有争议款项 → true，否则 false（款项 resolve 亦调用）。 */
+    public void recomputeOrderDisputeFlag(TradeOrder order) {
         boolean openCases = caseRepository.countByOrderIdAndStatusIn(order.getId(), OPEN_STATUSES) > 0;
         boolean disputedFund = fundRepository.findByOrderIdAndDisputedTrue(order.getId()).stream()
                 .anyMatch(FundRecord::getDisputed);

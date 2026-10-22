@@ -50,6 +50,7 @@ import jakarta.persistence.PersistenceContext;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -70,6 +71,15 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 @Service
 public class TradeOrderService {
+
+    /** 自注入代理：超时取消走独立事务（REQUIRES_NEW 须经代理生效）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private TradeOrderService self;
+
+    private TradeOrderService self() {
+        return self != null ? self : this;
+    }
 
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter ORDER_NO_TS = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
@@ -359,17 +369,18 @@ public class TradeOrderService {
     /** 物主接受：PENDING_RESPONSE 且未过期；过期则同事务自动取消并返回过期错误。 */
     @Transactional
     public void accept(long actorId, long orderId) {
+        // 超时检查+取消在独立事务提交，避免抛业务错误时同事务回滚掉取消
+        TradeOrder pre = self().expireResponseIfTimeout(orderId);
+        boolean expired = pre.getStage() != OrderStage.PENDING_RESPONSE;
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
+            if (expired) {
+                throw new BizException(ErrorCode.ORDER_RESPONSE_EXPIRED, "订单响应已超时，已自动取消");
+            }
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
         }
         if (!order.getOwnerId().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅物主可接受订单");
-        }
-        if (Instant.now().isAfter(order.getResponseDeadlineAt())) {
-            cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
-                    "响应超时", null, "RESPONSE_TIMEOUT", null);
-            throw new BizException(ErrorCode.ORDER_RESPONSE_EXPIRED, "订单响应已超时，已自动取消");
         }
         order.setStage(OrderStage.AWAITING_HANDOVER);
         order.setAcceptedAt(Instant.now());
@@ -523,6 +534,19 @@ public class TradeOrderService {
     }
 
     // ---------- 内部工具（供 05 其他服务复用） ----------
+
+    /** 响应超时检查+自动取消（独立事务）：已超时则取消并提交，返回订单最新状态。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public TradeOrder expireResponseIfTimeout(long orderId) {
+        TradeOrder order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (order.getStage() == OrderStage.PENDING_RESPONSE
+                && Instant.now().isAfter(order.getResponseDeadlineAt())) {
+            cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
+                    "响应超时", null, "RESPONSE_TIMEOUT", null);
+        }
+        return order;
+    }
 
     public TradeOrder requireParticipant(long orderId, long userId, boolean writeLock) {
         TradeOrder order = writeLock

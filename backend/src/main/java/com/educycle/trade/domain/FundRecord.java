@@ -56,6 +56,10 @@ public class FundRecord {
     @Column(name = "against_fund_id")
     private Long againstFundId;
 
+    /** 由预约变更生成的款项（不可撤回，05 §3.4/§3.6）。 */
+    @Column(name = "source_change_id")
+    private Long sourceChangeId;
+
     @Column(nullable = false, columnDefinition = "text")
     private String note = "";
 

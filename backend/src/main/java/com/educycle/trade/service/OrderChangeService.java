@@ -66,10 +66,12 @@ public class OrderChangeService {
         if (changeRepository.findFirstByOrderIdAndChangeTypeAndStatus(orderId, type, ChangeStatus.PENDING).isPresent()) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "已存在未处理的同类变更");
         }
+        Map<String, Object> p = proposal == null ? new HashMap<>() : proposal;
+        validateProposal(type, order, p);
         OrderChange change = new OrderChange();
         change.setOrderId(orderId);
         change.setChangeType(type);
-        change.setProposal(proposal == null ? new HashMap<>() : proposal);
+        change.setProposal(p);
         change.setProposedBy(actorId);
         change.setStatus(ChangeStatus.PENDING);
         changeRepository.save(change);
@@ -82,7 +84,8 @@ public class OrderChangeService {
     /** 对方接受：重查阶段约束后生效。 */
     @Transactional
     public void accept(long actorId, long changeId) {
-        OrderChange change = changeRepository.findById(changeId)
+        // 行锁串行化并发处理；锁后状态检查才安全
+        OrderChange change = changeRepository.lockById(changeId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "变更不存在"));
         if (change.getStatus() != ChangeStatus.PENDING) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "变更已处理");
@@ -90,6 +93,9 @@ public class OrderChangeService {
         TradeOrder order = orderService.requireTrader(change.getOrderId(), actorId, true);
         if (change.getProposedBy().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅对方可接受变更");
+        }
+        if (order.getStage().terminal()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单已结束，不能接受变更");
         }
         requireStageForType(order, change.getChangeType());
         Map<String, Object> p = change.getProposal();
@@ -114,6 +120,7 @@ public class OrderChangeService {
                 orderRepository.save(order);
             }
             case AMOUNT_ADJUST -> {
+                p.put("__changeId", changeId);
                 long fundId = applyAmountAdjust(order, p);
                 Map<String, Object> details = new HashMap<>(Map.of("changeId", changeId));
                 details.put("fundId", fundId);
@@ -138,7 +145,8 @@ public class OrderChangeService {
 
     @Transactional
     public void reject(long actorId, long changeId, String reason) {
-        OrderChange change = changeRepository.findById(changeId)
+        // 行锁串行化并发处理；锁后状态检查才安全
+        OrderChange change = changeRepository.lockById(changeId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "变更不存在"));
         if (change.getStatus() != ChangeStatus.PENDING) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "变更已处理");
@@ -161,7 +169,8 @@ public class OrderChangeService {
 
     @Transactional
     public void withdraw(long actorId, long changeId) {
-        OrderChange change = changeRepository.findById(changeId)
+        // 行锁串行化并发处理；锁后状态检查才安全
+        OrderChange change = changeRepository.lockById(changeId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "变更不存在"));
         if (change.getStatus() != ChangeStatus.PENDING) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "变更已处理");
@@ -182,6 +191,81 @@ public class OrderChangeService {
     }
 
     // ---------- 内部 ----------
+
+    /** 提案结构校验（05 §3.4）：按类型校验字段，避免非法值在 accept 时 500。 */
+    private void validateProposal(ChangeType type, TradeOrder order, Map<String, Object> p) {
+        switch (type) {
+            case CANCEL -> {}
+            case RESCHEDULE -> {
+                Long placeId = asLong(p.get("meetingPlaceId"));
+                orderService.requireMeetingPlace(placeId);
+                Instant t = parseInstant(p.get("meetingTime"), "meetingTime");
+                if (!t.isAfter(Instant.now())) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "新约时间须晚于当前时间");
+                }
+            }
+            case RETURN_SCHEDULE -> {
+                LocalDate date = parseLocalDate(p.get("returnDate"), "returnDate");
+                LocalDate start = order.getStartDate();
+                if (start != null && date.isBefore(start)) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "归还日不能早于起租日");
+                }
+                Long placeId = asLong(p.get("returnMeetingPlaceId"));
+                if (placeId != null) {
+                    orderService.requireMeetingPlace(placeId);
+                }
+                Object t = p.get("returnMeetingTime");
+                if (t != null) {
+                    parseInstant(t, "returnMeetingTime");
+                }
+            }
+            case AMOUNT_ADJUST -> {
+                FundType ft;
+                try {
+                    ft = FundType.valueOf(p.get("fundType") == null ? "" : String.valueOf(p.get("fundType")));
+                } catch (Exception e) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "fundType 不合法");
+                }
+                if (ft != FundType.DEPOSIT_RETURN && ft != FundType.ADJUSTMENT) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "调整仅限押金退还或金额调整");
+                }
+                if (asLong(p.get("amountCents")) == null) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "金额必填");
+                }
+                Long payerId = asLong(p.get("payerId"));
+                Long payeeId = asLong(p.get("payeeId"));
+                if (payerId == null || payeeId == null || payerId.equals(payeeId)
+                        || !order.isParticipant(payerId) || !order.isParticipant(payeeId)) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "收付款方须为订单双方");
+                }
+                if (ft == FundType.DEPOSIT_RETURN && !order.getOwnerId().equals(payerId)) {
+                    throw new BizException(ErrorCode.VALIDATION_ERROR, "押金退还须由物主发起");
+                }
+            }
+        }
+    }
+
+    private static Instant parseInstant(Object o, String field) {
+        if (o == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必填");
+        }
+        try {
+            return Instant.parse(String.valueOf(o));
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 格式非法");
+        }
+    }
+
+    private static LocalDate parseLocalDate(Object o, String field) {
+        if (o == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 必填");
+        }
+        try {
+            return LocalDate.parse(String.valueOf(o));
+        } catch (Exception e) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, field + " 格式非法");
+        }
+    }
 
     void requireStageForType(TradeOrder order, ChangeType type) {
         switch (type) {
@@ -235,7 +319,11 @@ public class OrderChangeService {
         if (type != FundType.DEPOSIT_RETURN && type != FundType.ADJUSTMENT) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "调整仅限押金退还或金额调整");
         }
-        long amount = asLong(p.get("amountCents"));
+        if (type == FundType.DEPOSIT_RETURN && !order.getOwnerId().equals(asLong(p.get("payerId")))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "押金退还须由物主发起");
+        }
+        Long amountBoxed = asLong(p.get("amountCents"));
+        long amount = amountBoxed == null ? -1 : amountBoxed;
         if (amount <= 0) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "金额须为正数");
         }
@@ -264,6 +352,7 @@ public class OrderChangeService {
                 settlement, type == FundType.DEPOSIT_RETURN ? DueContext.AT_RETURN : DueContext.AT_HANDOVER,
                 String.valueOf(p.getOrDefault("note", "")));
         fund.setCreatedBy(payerId);
+        fund.setSourceChangeId(asLong(p.get("__changeId")));
         fundRepository.save(fund);
         if (completionService.confirmedCredit(order.getId(), 0) < 0
                 && (type == FundType.DEPOSIT_RETURN || settlement == SettlementMethod.DEPOSIT_OFFSET)) {
