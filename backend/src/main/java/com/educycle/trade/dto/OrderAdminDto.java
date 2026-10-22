@@ -24,7 +24,9 @@ public final class OrderAdminDto {
             String buyerName,
             Long ownerId,
             String ownerName,
-            Instant createdAt) {
+            Long totalCents,
+            Instant createdAt,
+            Instant updatedAt) {
     }
 
     public record AbnormalCloseRequest(

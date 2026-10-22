@@ -96,7 +96,8 @@ public final class OrderDto {
             UserBrief counterparty,
             Long totalCents,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            Instant responseDeadlineAt) {
     }
 
     public record DetailItem(
@@ -142,6 +143,11 @@ public final class OrderDto {
             String type,
             String status,
             String proposedBy,
+            @JsonSerialize(using = ToStringSerializer.class) String proposedById,
+            /** 提议内容（按 type 解析：CANCEL reason / RESCHEDULE 面交点+时间 / RETURN_SCHEDULE 归还安排 / AMOUNT_ADJUST 款项字段）。 */
+            Map<String, Object> proposal,
+            /** 拒绝原因（REJECTED 时）。 */
+            String responseNote,
             Instant createdAt) {
     }
 

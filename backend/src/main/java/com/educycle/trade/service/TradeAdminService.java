@@ -69,7 +69,7 @@ public class TradeAdminService {
                     o.getStage().name(), o.getDisputeFlag(),
                     String.valueOf(o.getItemId()), title == null ? "" : title.toString(),
                     o.getBuyerId(), buyerName, o.getOwnerId(), ownerName,
-                    o.getCreatedAt()));
+                    orderService.totalCents(o), o.getCreatedAt(), o.getUpdatedAt()));
         }
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }

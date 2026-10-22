@@ -452,7 +452,7 @@ public class TradeOrderService {
                     String.valueOf(o.getItemId()), titleOf(o),
                     firstImage(o.getSnapshot()),
                     new OrderDto.UserBrief(counterpartyId, cp == null ? "?" : cp.getNickname()),
-                    totalCents(o), o.getCreatedAt(), o.getUpdatedAt()));
+                    totalCents(o), o.getCreatedAt(), o.getUpdatedAt(), o.getResponseDeadlineAt()));
         }
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -495,7 +495,9 @@ public class TradeOrderService {
         for (com.educycle.trade.domain.OrderChange c
                 : orderChangeRows(orderId)) {
             changeItems.add(new OrderDto.ChangeItem(String.valueOf(c.getId()), c.getChangeType().name(),
-                    c.getStatus().name(), proposedByName(c.getProposedBy()), c.getCreatedAt()));
+                    c.getStatus().name(), proposedByName(c.getProposedBy()), String.valueOf(c.getProposedBy()),
+                    c.getProposal() == null ? Map.of() : c.getProposal(),
+                    c.getResponseNote(), c.getCreatedAt()));
         }
 
         List<OrderDto.EventItem> timeline = new ArrayList<>();
@@ -787,7 +789,8 @@ public class TradeOrderService {
         return t == null ? "订单" : t.toString();
     }
 
-    private long totalCents(TradeOrder o) {
+    /** 订单总额（SALE=单价；RENTAL=租金+押金+服务费）。 */
+    public long totalCents(TradeOrder o) {
         if (o.getOrderType() == OrderType.SALE) {
             return o.getUnitPriceCents();
         }
