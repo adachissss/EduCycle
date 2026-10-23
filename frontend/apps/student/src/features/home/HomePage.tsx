@@ -17,7 +17,7 @@ import {
   SkinOutlined,
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
-import type { OrderSummary } from '@educycle/api';
+import type { DemandSummary, OrderSummary } from '@educycle/api';
 import {
   getCurrentNotice,
   getMySanctions,
@@ -37,6 +37,7 @@ import {
   formatDateTime,
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
+import { useIsMobile } from '../../layout/AppShell';
 
 const ORDER_TABS = ['bought', 'sold', 'rented', 'rented_out'] as const;
 type OrderTab = (typeof ORDER_TABS)[number];
@@ -169,12 +170,74 @@ function SectionTitle({ title, onMore }: { title: string; onMore: () => void }) 
 }
 
 /**
+ * 求租预览行：
+ * - 宽屏（PC）：标题/品类/日期/最高日租单行并排；
+ * - 窄屏（移动端）：三层堆叠（标题最多两行 → 品类 + 租赁日期 → 最高日租），
+ *   各字段独占一行或自动换行，避免 nowrap 字段相互重叠。
+ */
+function HomeDemandRow({ d, isMobile, onClick }: { d: DemandSummary; isMobile: boolean; onClick: () => void }) {
+  if (isMobile) {
+    return (
+      <div
+        onClick={onClick}
+        style={{ display: 'flex', flexDirection: 'column', gap: 4, cursor: 'pointer', padding: '8px 0' }}
+      >
+        <Typography.Paragraph strong ellipsis={{ rows: 2 }} style={{ fontSize: 14, marginBottom: 0 }}>
+          {d.title}
+        </Typography.Paragraph>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 12, color: '#6b7280' }}>
+          <span style={{ whiteSpace: 'nowrap' }}>{d.categoryName}</span>
+          <span style={{ whiteSpace: 'nowrap' }}>
+            {d.startDate} ~ {d.returnDate}
+          </span>
+        </div>
+        {d.maxDailyRentCents != null && (
+          <span style={{ fontSize: 13, fontWeight: 600, color: '#d4380d', whiteSpace: 'nowrap' }}>
+            ≤ {formatCentsYuan(d.maxDailyRentCents)}/天
+          </span>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        cursor: 'pointer',
+        padding: '8px 0',
+      }}
+    >
+      <Space size={12} style={{ minWidth: 0 }}>
+        <Typography.Text strong ellipsis style={{ maxWidth: 240 }}>
+          {d.title}
+        </Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+          {d.categoryName}
+        </Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+          {d.startDate} ~ {d.returnDate}
+        </Typography.Text>
+      </Space>
+      {d.maxDailyRentCents != null && (
+        <Typography.Text style={{ color: '#d4380d', whiteSpace: 'nowrap' }}>
+          ≤ {formatCentsYuan(d.maxDailyRentCents)}/天
+        </Typography.Text>
+      )}
+    </div>
+  );
+}
+
+/**
  * 学生首页（03）：状态横幅、公告、品类快捷入口、最新商品、求租墙预览、我的订单待办。
  * 各区块独立 loading/空/错误态，任一数据源失败不阻塞其余区块；
  * 横幅仅本会话内可关闭（刷新恢复）；SUSPENDED 横幅由 AppShell 全局展示，此处不重复。
  */
 export function HomePage() {
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const user = useSession((s) => s.user);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -446,34 +509,12 @@ export function HomePage() {
         <Card size="small" style={{ marginBottom: 20 }}>
           <Space direction="vertical" size={0} style={{ width: '100%' }}>
             {demandsQ.data?.items.map((d) => (
-              <div
+              <HomeDemandRow
                 key={d.id}
+                d={d}
+                isMobile={isMobile}
                 onClick={() => navigate(`/demands/${d.id}`)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  cursor: 'pointer',
-                  padding: '8px 0',
-                }}
-              >
-                <Space size={12} style={{ minWidth: 0 }}>
-                  <Typography.Text strong ellipsis style={{ maxWidth: 240 }}>
-                    {d.title}
-                  </Typography.Text>
-                  <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                    {d.categoryName}
-                  </Typography.Text>
-                  <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
-                    {d.startDate} ~ {d.returnDate}
-                  </Typography.Text>
-                </Space>
-                {d.maxDailyRentCents != null && (
-                  <Typography.Text style={{ color: '#d4380d', whiteSpace: 'nowrap' }}>
-                    ≤ {formatCentsYuan(d.maxDailyRentCents)}/天
-                  </Typography.Text>
-                )}
-              </div>
+              />
             ))}
           </Space>
         </Card>
