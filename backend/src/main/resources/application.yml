@@ -48,7 +48,7 @@ educycle:
     video-max: 50MB
   ai:
     base-url: ${AI_BASE_URL:https://api.deepseek.com}
-    api-key: ${AI_API_KEY:}
+    api-key: ${AI_API_KEY:sk-168513de97314145924cf8168eec5f31}
     model: ${AI_MODEL:deepseek-flash}
     timeout: 30s
     max-concurrent: 4
