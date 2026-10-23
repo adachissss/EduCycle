@@ -161,7 +161,8 @@ export function DemandFormFields({ form }: { form: FormInstance }) {
                   validator: (_, v) => {
                     if (!v) return Promise.resolve();
                     const start = getFieldValue('startDate') as dayjs.Dayjs | undefined;
-                    if (start && v.isSameOrBefore(start)) return Promise.reject(new Error('归还日期须晚于开始日期'));
+                    // isSameOrBefore 是 dayjs 插件（未加载），用核心方法 isAfter 等价判定
+                    if (start && !v.isAfter(start)) return Promise.reject(new Error('归还日期须晚于开始日期'));
                     if (start && v.diff(start, 'day') > MAX_RENT_DAYS) {
                       return Promise.reject(new Error(`租期不能超过 ${MAX_RENT_DAYS} 天`));
                     }
