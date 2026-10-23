@@ -390,14 +390,15 @@ export function ConversationDetailPage() {
   const conv = convQ.data;
   const itemRef = conv.item;
   const orderRef = conv.order;
-  const chatHeight = `calc(100vh - ${isMobile ? 80 : 104}px${suspended ? ' - 50px' : ''})`;
   // SUSPENDED 仅可在已有订单会话内发送（后端裁决，前端保守禁用输入栏）
   const canSend = !suspended || conv.kind === 'ORDER';
 
   return (
-    <div style={{ maxWidth: 860, margin: '0 auto' }}>
+    // 三段式：头部/输入区固定高度，消息区占满剩余高度（父级 Layout.Content 提供明确高度，
+    // 此处 100% 即其内容区高度，不依赖 100vh 估算，页面本身不产生滚动）
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
       {/* 头部：返回 + 对方 + 关联对象入口 */}
-      <Card size="small" style={{ marginBottom: 12, borderRadius: 16 }}>
+      <Card size="small" style={{ flexShrink: 0, borderRadius: 16 }}>
         <Space align="center" size={12}>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/conversations')}>
             返回
@@ -423,11 +424,11 @@ export function ConversationDetailPage() {
         </Space>
       </Card>
 
-      {/* 消息区（内部滚动） */}
+      {/* 消息区：占满剩余高度（flex:1 + min-height:0 收缩），仅此处允许纵向滚动 */}
       <Card
         size="small"
-        style={{ borderRadius: 16 }}
-        styles={{ body: { padding: 0, height: chatHeight, display: 'flex', flexDirection: 'column', position: 'relative' } }}
+        style={{ borderRadius: 16, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
+        styles={{ body: { flex: 1, minHeight: 0, padding: 0, display: 'flex', flexDirection: 'column', position: 'relative' } }}
       >
         <div
           ref={containerRef}
@@ -501,8 +502,8 @@ export function ConversationDetailPage() {
         )}
       </Card>
 
-      {/* 输入区：上下两层一体式（上层输入框，下层工具行 + 圆形发送钮） */}
-      <Card size="small" style={{ marginTop: 12, borderRadius: 16 }} styles={{ body: { padding: 12 } }}>
+      {/* 输入区：固定高度（textarea 多行增高时消息区自动收缩） */}
+      <Card size="small" style={{ flexShrink: 0, borderRadius: 16 }} styles={{ body: { padding: 12 } }}>
         <div style={{ border: '1px solid #e8eaed', borderRadius: 14, padding: '10px 12px 8px', background: '#fff' }}>
           {pendingImage && (
             <div style={{ marginBottom: 8, display: 'inline-block', position: 'relative' }}>
