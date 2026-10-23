@@ -908,6 +908,36 @@ export interface AiTaskDetail {
   finishedAt: string | null;
 }
 
+export interface AdminAiTaskListParams {
+  flowType?: string;
+  status?: string;
+  /** ISO-8601 时间，按创建时间过滤。 */
+  from?: string;
+  to?: string;
+  page: number;
+  size: number;
+}
+
+/** 后台任务监控列表行（12 §3.7；敏感字段后端已裁剪）。 */
+export interface AdminAiTaskListItem {
+  id: string;
+  flowType: string;
+  /** 发起人用户 ID。 */
+  initiatorId: string | null;
+  refType: string | null;
+  refId: string | null;
+  promptConfigKey: string | null;
+  modelId: string | null;
+  status: string;
+  /** 稳定业务错误码，失败时。 */
+  error: string | null;
+  durationMs: number | null;
+  inputSummary: Record<string, unknown> | null;
+  output: Record<string, unknown> | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
 // —— 后台订单（06） ——
 export interface AdminOrderListParams {
   stage?: string;

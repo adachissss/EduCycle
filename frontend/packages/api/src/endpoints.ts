@@ -1,5 +1,7 @@
 import { api } from './client';
 import type {
+  AdminAiTaskListItem,
+  AdminAiTaskListParams,
   AdminAuditLogItem,
   AdminAuditLogParams,
   AdminCategory,
@@ -404,6 +406,10 @@ export const createAiTask = (flowType: string, input: Record<string, unknown>, r
   api.post<AiTaskCreated>('/ai/tasks', { flowType, refType, refId, input });
 
 export const getAiTask = (id: string) => api.get<AiTaskDetail>(`/ai/tasks/${id}`);
+
+/** 后台任务监控（12 §3.7）。 */
+export const listAdminAiTasks = (params: AdminAiTaskListParams) =>
+  api.get<Page<AdminAiTaskListItem>>('/admin/ai/tasks', { params });
 
 // —— 后台订单（06） ——
 export const listAdminOrders = (params: AdminOrderListParams) =>
