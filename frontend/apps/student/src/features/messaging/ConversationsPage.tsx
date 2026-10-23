@@ -66,19 +66,25 @@ export function ConversationsPage() {
               dataSource={items}
               renderItem={(conv) => (
                 <List.Item
-                  style={{ padding: '12px 4px', cursor: 'pointer' }}
+                  style={{ padding: '14px 4px', cursor: 'pointer' }}
                   onClick={() => navigate(`/conversations/${conv.id}`)}
                   extra={
-                    <Typography.Text type="secondary" style={{ fontSize: 12, flexShrink: 0 }}>
+                    <Typography.Text
+                      type="secondary"
+                      style={{ fontSize: 12, flexShrink: 0, marginInlineStart: 8 }}
+                    >
                       {formatDateTime(conv.lastMessage?.createdAt, false)}
                     </Typography.Text>
                   }
                 >
-                  <AvatarImage fileId={conv.partner.avatarFileId} size={44} />
+                  {/* 头像固定尺寸不收缩，与文字区保持 12px 间距（List.Item 为 flex 容器，无默认 gap） */}
+                  <span style={{ flexShrink: 0, marginInlineEnd: 12, display: 'inline-flex' }}>
+                    <AvatarImage fileId={conv.partner.avatarFileId} size={44} />
+                  </span>
                   <List.Item.Meta
                     title={
                       <Space size={8}>
-                        <Typography.Text strong ellipsis style={{ maxWidth: 220 }}>
+                        <Typography.Text strong ellipsis style={{ maxWidth: 220, minWidth: 0 }}>
                           {conv.partner.nickname}
                         </Typography.Text>
                         <StatusTag value={conv.kind} meta={CONVERSATION_KIND_META} />
@@ -127,16 +133,17 @@ function ConversationTarget({ conv }: { conv: Conversation }) {
         {url ? (
           <Image src={url} width={20} height={20} preview={false} style={{ objectFit: 'cover', borderRadius: 4 }} />
         ) : null}
-        <Typography.Text type="secondary" ellipsis style={{ maxWidth: 240, fontSize: 12 }}>
+        <Typography.Text type="secondary" ellipsis style={{ maxWidth: 240, minWidth: 0, fontSize: 12 }}>
           {conv.item.title}
         </Typography.Text>
-        <RightOutlined style={{ fontSize: 10, color: '#bfbfbf' }} />
+        <RightOutlined style={{ fontSize: 10, color: '#bfbfbf', flexShrink: 0 }} />
       </Space>
     );
   }
   if (conv.order) {
+    // 长订单号窄屏下省略截断，避免换行撑高或与右侧时间重叠
     return (
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+      <Typography.Text type="secondary" ellipsis style={{ fontSize: 12, maxWidth: '100%' }}>
         订单 {conv.order.orderNo || conv.order.id}
       </Typography.Text>
     );
