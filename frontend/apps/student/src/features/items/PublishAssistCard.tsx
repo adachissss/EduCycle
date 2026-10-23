@@ -3,17 +3,15 @@ import {
   Alert,
   Button,
   Card,
-  Col,
   Form,
   Input,
-  Row,
   Select,
   Space,
   Spin,
   Tag,
   Typography,
 } from 'antd';
-import { BulbOutlined, RobotOutlined } from '@ant-design/icons';
+import { BulbOutlined, DownOutlined, RobotOutlined, UpOutlined } from '@ant-design/icons';
 import type { Category } from '@educycle/api';
 import { FileUpload, useAiTask } from '@educycle/shared';
 
@@ -45,6 +43,8 @@ export function PublishAssistCard({
   const ai = useAiTask();
   const appliedTaskRef = useRef<string | null>(null);
   const [applied, setApplied] = useState(false);
+  /** 补充识别信息（品类提示/补充说明）默认收起，降低首屏占用。 */
+  const [extraOpen, setExtraOpen] = useState(false);
 
   const running = ai.phase === 'running';
   const out: PublishAssistOutput | null =
@@ -94,6 +94,7 @@ export function PublishAssistCard({
     <Card
       size="small"
       style={{ marginBottom: 16 }}
+      styles={{ body: { padding: 16 } }}
       title={
         <Space size={8}>
           <RobotOutlined />
@@ -102,58 +103,55 @@ export function PublishAssistCard({
       }
       extra={<Tag color="purple">AI 建议</Tag>}
     >
-      <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>
-        最多 3 张图，识别品类成色并生成标题描述；AI 未配置或失败时可手工填写。
+      <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 10 }}>
+        拍 1–3 张图，AI 辅助识别品类成色、生成标题描述（仅用于识别，不计入商品图）。
       </Typography.Text>
 
-      <Row gutter={16}>
-        <Col xs={24} sm={12}>
-          <Typography.Text strong style={{ fontSize: 13 }}>
-            商品图片（1–3 张）
-          </Typography.Text>
-          <div style={{ marginTop: 6 }}>
-            <FileUpload
-              purpose="item_image"
-              value={imageFileIds}
-              onChange={setImageFileIds}
-              maxCount={3}
-              maxMB={5}
-              image
-            />
-          </div>
-        </Col>
-        <Col xs={24} sm={12}>
-          <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            <Select
-              value={categoryHint}
-              onChange={setCategoryHint}
-              allowClear
-              placeholder="品类提示（可选）"
-              options={categories?.map((c) => ({ label: c.name, value: c.code })) ?? []}
-              style={{ width: '100%' }}
-            />
-            <Input.TextArea
-              value={supplement}
-              onChange={(e) => setSupplement(e.target.value)}
-              rows={2}
-              maxLength={500}
-              showCount
-              placeholder="补充说明（可选，≤500 字）"
-            />
-            <Space>
-              <Button
-                type="primary"
-                icon={<BulbOutlined />}
-                disabled={imageFileIds.length === 0}
-                loading={running}
-                onClick={trigger}
-              >
-                AI 生成标题描述
-              </Button>
-            </Space>
-          </Space>
-        </Col>
-      </Row>
+      <FileUpload
+        purpose="item_image"
+        value={imageFileIds}
+        onChange={setImageFileIds}
+        maxCount={3}
+        maxMB={5}
+        image
+      />
+
+      <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <Button
+          type="primary"
+          icon={<BulbOutlined />}
+          disabled={imageFileIds.length === 0}
+          loading={running}
+          onClick={trigger}
+        >
+          AI 生成标题描述
+        </Button>
+        <Button type="link" size="small" style={{ padding: 0 }} onClick={() => setExtraOpen((v) => !v)}>
+          补充识别信息（可选） {extraOpen ? <UpOutlined /> : <DownOutlined />}
+        </Button>
+      </div>
+
+      {extraOpen && (
+        <div style={{ marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <Select
+            value={categoryHint}
+            onChange={setCategoryHint}
+            allowClear
+            placeholder="品类提示（可选）"
+            options={categories?.map((c) => ({ label: c.name, value: c.code })) ?? []}
+            style={{ width: '100%', minWidth: 160, maxWidth: 280 }}
+          />
+          <Input.TextArea
+            value={supplement}
+            onChange={(e) => setSupplement(e.target.value)}
+            rows={2}
+            maxLength={500}
+            showCount
+            placeholder="补充说明（可选，≤500 字）"
+            style={{ flex: 1, minWidth: 200 }}
+          />
+        </div>
+      )}
 
       {running && (
         <Space size={8} style={{ marginTop: 12 }}>

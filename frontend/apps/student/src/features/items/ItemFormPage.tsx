@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -6,7 +6,6 @@ import {
   Button,
   Card,
   Col,
-  Divider,
   Form,
   Input,
   InputNumber,
@@ -29,14 +28,15 @@ import {
   yuanToCents,
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
+import { useIsMobile } from '../../layout/AppShell';
 import { ItemImagePicker } from './ItemImagePicker';
 import { PublishAssistCard } from './PublishAssistCard';
 import { DualPricingDrawer } from './DualPricingDrawer';
 
 /**
- * 发布/编辑商品（04 §3.3）：五段式表单（基本信息/品类与属性/图片/租售设置/预览提交）。
- * 动态属性按品类 schema 渲染；价格元录入、提交转分；
- * 提交分支：保存草稿（DRAFT）/ 提交审核（PENDING）。
+ * 发布/编辑商品（04 §3.3）：四段式表单（基本信息含品类/商品图片/租售设置/预览提交），
+ * 新建时顶部附拍照 AI 生成卡。动态属性按品类 schema 渲染在品类下方；
+ * 价格元录入、提交转分；提交分支：保存草稿（DRAFT）/ 提交审核（PENDING）。
  */
 export function ItemFormPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,6 +45,7 @@ export function ItemFormPage() {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
   const user = useSession((s) => s.user);
+  const isMobile = useIsMobile();
   const [form] = Form.useForm();
   const [pricingOpen, setPricingOpen] = useState(false);
 
@@ -185,7 +186,7 @@ export function ItemFormPage() {
         images: imageWatch ?? [],
         categoryId: categoryId ?? '',
         categoryName: category?.name ?? '',
-        conditionGrade: condWatch ?? 'LIKE_NEW',
+        conditionGrade: condWatch ?? '',
         forSale,
         salePriceCents: forSale ? yuanToCents(salePriceYuan ?? 0) : null,
         forRent,
@@ -197,7 +198,8 @@ export function ItemFormPage() {
 
   return (
     <div style={{ maxWidth: 840, margin: '0 auto' }}>
-      <PageHeader title={isEdit ? '编辑商品' : '发布商品'} />
+      {/* 移动端顶部栏已显示页标题，正文大标题仅在桌面保留 */}
+      {!isMobile && <PageHeader title={isEdit ? '编辑商品' : '发布商品'} />}
 
       {!isEdit && (
         <PublishAssistCard form={form} categories={categoriesQ.data} />
@@ -217,8 +219,8 @@ export function ItemFormPage() {
       )}
 
       <Form form={form} layout="vertical" disabled={locked} requiredMark="optional">
-        {/* ① 基本信息 */}
-        <Card size="small" title="基本信息" style={{ marginBottom: 16 }}>
+        {/* ① 基本信息（含品类；动态属性显示在品类下方） */}
+        <Card size="small" title="基本信息" style={{ marginBottom: 16 }} styles={{ body: { padding: 16 } }}>
           <Form.Item
             name="title"
             label="标题"
@@ -233,6 +235,23 @@ export function ItemFormPage() {
             <Input.TextArea rows={4} maxLength={2000} showCount placeholder="物品情况、入手渠道、使用感受…" />
           </Form.Item>
           <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="categoryId"
+                label="品类"
+                rules={[{ required: true, message: '请选择品类' }]}
+              >
+                <Select
+                  placeholder="选择品类"
+                  options={categoriesQ.data?.map((c) => ({
+                    label: c.name,
+                    value: c.id,
+                    disabled: !c.saleEnabled && !c.rentalEnabled,
+                  }))}
+                  notFoundContent={categoriesQ.isLoading ? '加载中…' : '暂无品类'}
+                />
+              </Form.Item>
+            </Col>
             <Col xs={24} sm={12}>
               <Form.Item
                 name="conditionGrade"
@@ -262,6 +281,9 @@ export function ItemFormPage() {
                 />
               </Form.Item>
             </Col>
+          </Row>
+          {category && <CategoryAttrs category={category} form={form} />}
+          <Row gutter={16}>
             <Col xs={24} sm={12}>
               <Form.Item
                 name="accessories"
@@ -276,36 +298,16 @@ export function ItemFormPage() {
                 />
               </Form.Item>
             </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item name="flaws" label="瑕疵说明">
+                <Input.TextArea rows={2} maxLength={500} showCount placeholder="如实描述影响，降低纠纷" />
+              </Form.Item>
+            </Col>
           </Row>
-          <Form.Item name="flaws" label="瑕疵说明">
-            <Input.TextArea rows={2} maxLength={500} showCount placeholder="如实描述影响，降低纠纷" />
-          </Form.Item>
         </Card>
 
-        {/* ② 品类与属性 */}
-        <Card size="small" title="品类与属性" style={{ marginBottom: 16 }}>
-          <Form.Item
-            name="categoryId"
-            label="品类"
-            rules={[{ required: true, message: '请选择品类' }]}
-          >
-            <Select
-              placeholder="选择品类"
-              options={categoriesQ.data?.map((c) => ({
-                label: c.name,
-                value: c.id,
-                disabled: !c.saleEnabled && !c.rentalEnabled,
-              }))}
-              notFoundContent={categoriesQ.isLoading ? '加载中…' : '暂无品类'}
-            />
-          </Form.Item>
-          {category && (
-            <CategoryAttrs category={category} form={form} />
-          )}
-        </Card>
-
-        {/* ③ 图片 */}
-        <Card size="small" title="图片" style={{ marginBottom: 16 }}>
+        {/* ③ 商品图片（展示用；与上方 AI 识别图区分） */}
+        <Card size="small" title="商品图片" style={{ marginBottom: 16 }} styles={{ body: { padding: 16 } }}>
           <Form.Item name="imageFileIds" valuePropName="value" initialValue={[]}>
             <ItemImagePicker />
           </Form.Item>
@@ -316,6 +318,7 @@ export function ItemFormPage() {
           size="small"
           title="租售设置"
           style={{ marginBottom: 16 }}
+          styles={{ body: { padding: 16 } }}
           extra={
             !locked && categoryId && (forSale || forRent) ? (
               <Button size="small" icon={<RobotOutlined />} onClick={() => setPricingOpen(true)}>
@@ -327,13 +330,11 @@ export function ItemFormPage() {
           <SaleRentSection form={form} category={category} forSale={forSale} forRent={forRent} />
         </Card>
 
-        <Divider />
-
-        {/* ⑤ 预览提交 */}
-        <Card size="small" title="预览" style={{ marginBottom: 16 }}>
+        {/* ⑤ 预览（移动端紧凑尺寸，成色未选时中性占位） */}
+        <Card size="small" title="预览" style={{ marginBottom: 16 }} styles={{ body: { padding: 16 } }}>
           {preview ? (
-            <div style={{ maxWidth: 320 }}>
-              <ItemCard item={preview} />
+            <div style={{ maxWidth: isMobile ? undefined : 320 }}>
+              <ItemCard item={preview} compact={isMobile} />
             </div>
           ) : (
             <Typography.Text type="secondary">登录信息加载中…</Typography.Text>
@@ -341,17 +342,33 @@ export function ItemFormPage() {
         </Card>
 
         {!locked && (
-          <Space>
-            <Button icon={<SaveOutlined />} loading={submitMut.isPending} onClick={() => submitMut.mutate(false)}>
-              保存草稿
-            </Button>
-            <Button type="primary" icon={<SendOutlined />} loading={submitMut.isPending} onClick={() => submitMut.mutate(true)}>
-              提交审核
-            </Button>
-            <Button icon={<EyeOutlined />} type="link" onClick={() => form.validateFields().catch(() => undefined)}>
-              校验表单
-            </Button>
-          </Space>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+              <Button
+                type="link"
+                size="small"
+                icon={<EyeOutlined />}
+                style={{ padding: 0 }}
+                onClick={() => form.validateFields().catch(() => undefined)}
+              >
+                校验表单
+              </Button>
+            </div>
+            <div style={{ display: 'flex', gap: 12 }}>
+              <Button icon={<SaveOutlined />} loading={submitMut.isPending} onClick={() => submitMut.mutate(false)}>
+                保存草稿
+              </Button>
+              <Button
+                type="primary"
+                icon={<SendOutlined />}
+                loading={submitMut.isPending}
+                onClick={() => submitMut.mutate(true)}
+                style={isMobile ? { flex: 1 } : undefined}
+              >
+                提交审核
+              </Button>
+            </div>
+          </div>
         )}
         {locked && (
           <Button onClick={() => navigate(`/items/${id}`)}>返回商品详情</Button>
@@ -403,7 +420,11 @@ function CategoryAttrs({ category, form }: { category: Category; form: ReturnTyp
   );
 }
 
-/** 租售设置：出售/出租开关 + 对应价格字段；至少启用其一。 */
+/**
+ * 租售设置：名称左 / 开关右，开启后下方显示对应价格字段。
+ * 「至少一项」规则挂在出售字段上（出租变更触发复校验），只产生一条错误提示；
+ * 组级普通说明常驻，替代原先重复的「可选」与底部警告。
+ */
 function SaleRentSection({
   form,
   category,
@@ -418,75 +439,75 @@ function SaleRentSection({
   const serviceFeeYuan = Form.useWatch('serviceFeeYuan', form);
   const saleEnabled = category ? category.saleEnabled : true;
   const rentEnabled = category ? category.rentalEnabled : true;
+  const atLeastOne = forSale || forRent;
+
+  // 名称左、开关右同一行；校验错误（「至少一项」）显示在开关下方
+  const optionHeader = (name: string, enabled: boolean, switchItem: ReactNode) => (
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+      <div style={{ paddingTop: 4 }}>
+        <Typography.Text strong style={{ fontSize: 14 }}>
+          {name}
+        </Typography.Text>
+        {!enabled && (
+          <Tooltip title={`该品类未开放${name}`}>
+            <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 6 }}>
+              品类未开放
+            </Typography.Text>
+          </Tooltip>
+        )}
+      </div>
+      {switchItem}
+    </div>
+  );
 
   return (
-    <Space direction="vertical" size={4} style={{ width: '100%' }}>
-      <Row gutter={16} align="top">
+    <div>
+      <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>
+        出售、出租至少开启一项，可同时开启。
+      </Typography.Text>
+      <Row gutter={[16, 16]} align="top">
         <Col xs={24} sm={12}>
-          <Form.Item
-            name="forSale"
-            valuePropName="checked"
-            initialValue={false}
-            rules={[
-              {
-                validator: () =>
-                  forSale || forRent ? Promise.resolve() : Promise.reject(new Error('至少开启出售或出租其中一项')),
-              },
-            ]}
-            label={
-              <Space>
-                出售
-                {!saleEnabled && (
-                  <Tooltip title="该品类未开放出售">
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      品类未开放
-                    </Typography.Text>
-                  </Tooltip>
-                )}
-              </Space>
-            }
-          >
-            <Switch disabled={!saleEnabled} />
-          </Form.Item>
-          {forSale && saleEnabled && (
+          {optionHeader(
+            '出售',
+            saleEnabled,
             <Form.Item
-              name="salePriceYuan"
-              label="售价（元）"
-              rules={[{ required: true, message: '请输入售价' }]}
+              name="forSale"
+              valuePropName="checked"
+              initialValue={false}
+              dependencies={['forRent']}
+              style={{ marginBottom: 0 }}
+              rules={[
+                {
+                  validator: () =>
+                    atLeastOne ? Promise.resolve() : Promise.reject(new Error('至少开启出售或出租其中一项')),
+                },
+              ]}
             >
-              <InputNumber min={0.01} step={1} precision={2} style={{ width: '100%' }} placeholder="0.00" />
-            </Form.Item>
+              <Switch disabled={!saleEnabled} />
+            </Form.Item>,
+          )}
+          {forSale && saleEnabled && (
+            <div style={{ marginTop: 12 }}>
+              <Form.Item
+                name="salePriceYuan"
+                label="售价（元）"
+                rules={[{ required: true, message: '请输入售价' }]}
+              >
+                <InputNumber min={0.01} step={1} precision={2} style={{ width: '100%' }} placeholder="0.00" />
+              </Form.Item>
+            </div>
           )}
         </Col>
         <Col xs={24} sm={12}>
-          <Form.Item
-            name="forRent"
-            valuePropName="checked"
-            initialValue={false}
-            dependencies={['forSale']}
-            rules={[
-              {
-                validator: () =>
-                  forSale || forRent ? Promise.resolve() : Promise.reject(new Error('至少开启出售或出租其中一项')),
-              },
-            ]}
-            label={
-              <Space>
-                出租
-                {!rentEnabled && (
-                  <Tooltip title="该品类未开放出租">
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      品类未开放
-                    </Typography.Text>
-                  </Tooltip>
-                )}
-              </Space>
-            }
-          >
-            <Switch disabled={!rentEnabled} />
-          </Form.Item>
+          {optionHeader(
+            '出租',
+            rentEnabled,
+            <Form.Item name="forRent" valuePropName="checked" initialValue={false} style={{ marginBottom: 0 }}>
+              <Switch disabled={!rentEnabled} />
+            </Form.Item>,
+          )}
           {forRent && rentEnabled && (
-            <>
+            <div style={{ marginTop: 12 }}>
               <Form.Item
                 name="dailyRentYuan"
                 label="日租（元）"
@@ -495,17 +516,17 @@ function SaleRentSection({
                 <InputNumber min={0.01} step={1} precision={2} style={{ width: '100%' }} placeholder="0.00" />
               </Form.Item>
               <Row gutter={16}>
-                <Col span={8}>
+                <Col xs={24} md={8}>
                   <Form.Item name="depositYuan" label="押金（元）">
                     <InputNumber min={0} step={10} style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} md={8}>
                   <Form.Item name="minRentDays" label="最短租期（天）">
                     <InputNumber min={1} style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
-                <Col span={8}>
+                <Col xs={24} md={8}>
                   <Form.Item
                     name="maxRentDays"
                     label="最长租期（天）"
@@ -540,13 +561,10 @@ function SaleRentSection({
                   <Input maxLength={128} showCount placeholder="例：含清洁与消毒" />
                 </Form.Item>
               )}
-            </>
+            </div>
           )}
         </Col>
       </Row>
-      {!forSale && !forRent && (
-        <Alert type="warning" showIcon message="至少开启出售或出租其中一项" />
-      )}
-    </Space>
+    </div>
   );
 }

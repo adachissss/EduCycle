@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { App, Button, Space, Spin, Tooltip, Upload, Typography } from 'antd';
+import { App, Button, Spin, Tooltip, Upload, Typography } from 'antd';
 import type { UploadProps } from 'antd';
 import {
   DeleteOutlined,
@@ -10,9 +10,13 @@ import {
 import { uploadFile } from '@educycle/api';
 import { FileImage } from '@educycle/shared';
 
+/** 方形格子边长（上传格与缩略图尺寸一致）。 */
+const CELL = 92;
+
 /**
  * 商品图片选择器（04 §3.3.3）：最多 9 张，首图为封面，支持删除与上下移重排。
- * value/onChange 对接 antd Form.Item。
+ * 方形上传格：空态为虚线格，上传后展示等尺寸缩略图，删除/排序操作叠加在图上，
+ * 卡片高度随内容增长，无图片时不留大块空白。value/onChange 对接 antd Form.Item。
  */
 export function ItemImagePicker({ value, onChange }: { value?: string[]; onChange?: (ids: string[]) => void }) {
   const { message } = App.useApp();
@@ -55,9 +59,20 @@ export function ItemImagePicker({ value, onChange }: { value?: string[]; onChang
 
   return (
     <div>
-      <Space wrap align="start" size={[12, 12]}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         {list.map((fid, i) => (
-          <div key={fid} style={{ position: 'relative', width: 96 }}>
+          <div
+            key={fid}
+            style={{
+              position: 'relative',
+              width: CELL,
+              height: CELL,
+              borderRadius: 8,
+              overflow: 'hidden',
+              background: '#fafafa',
+            }}
+          >
+            <FileImage fileId={fid} size={{ width: CELL, height: CELL }} />
             {i === 0 && (
               <span
                 style={{
@@ -66,7 +81,7 @@ export function ItemImagePicker({ value, onChange }: { value?: string[]; onChang
                   left: 0,
                   background: 'rgba(212,56,13,0.85)',
                   color: '#fff',
-                  borderRadius: '6px 0 6px 0',
+                  borderRadius: '8px 0 8px 0',
                   padding: '0 6px',
                   lineHeight: '18px',
                   fontSize: 11,
@@ -76,10 +91,35 @@ export function ItemImagePicker({ value, onChange }: { value?: string[]; onChang
                 封面
               </span>
             )}
-            <FileImage fileId={fid} size={{ width: 96, height: 96 }} />
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}>
+            <Tooltip title="删除">
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() => remove(i)}
+                style={{ position: 'absolute', top: 2, right: 2, background: 'rgba(255,255,255,0.9)', boxShadow: 'none', zIndex: 1 }}
+              />
+            </Tooltip>
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                display: 'flex',
+                background: 'rgba(0,0,0,0.45)',
+              }}
+            >
               <Tooltip title="上移">
-                <Button type="text" size="small" icon={<StepBackwardOutlined />} disabled={i === 0} onClick={() => move(i, -1)} />
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<StepBackwardOutlined />}
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                  style={{ flex: 1, color: '#fff', background: 'transparent', boxShadow: 'none' }}
+                />
               </Tooltip>
               <Tooltip title="下移">
                 <Button
@@ -88,25 +128,39 @@ export function ItemImagePicker({ value, onChange }: { value?: string[]; onChang
                   icon={<StepForwardOutlined />}
                   disabled={i === list.length - 1}
                   onClick={() => move(i, 1)}
+                  style={{ flex: 1, color: '#fff', background: 'transparent', boxShadow: 'none' }}
                 />
-              </Tooltip>
-              <Tooltip title="删除">
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => remove(i)} />
               </Tooltip>
             </div>
           </div>
         ))}
         {list.length < 9 && (
           <Upload {...uploadProps}>
-            <Button icon={uploading ? <Spin size="small" /> : <PlusOutlined />} disabled={uploading}>
-              上传图片
-            </Button>
+            <div
+              style={{
+                width: CELL,
+                height: CELL,
+                border: '1px dashed #d9d9d9',
+                borderRadius: 8,
+                background: '#fafafa',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                color: '#8c8c8c',
+                cursor: uploading ? 'not-allowed' : 'pointer',
+              }}
+            >
+              {uploading ? <Spin size="small" /> : <PlusOutlined />}
+              <span style={{ fontSize: 12 }}>上传</span>
+            </div>
           </Upload>
         )}
-      </Space>
+      </div>
       <div style={{ marginTop: 8 }}>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          最多 9 张，首图为封面；可上移/下移调整顺序。
+          用于商品展示，最多 9 张，首图为封面；缩略图底部箭头可调整顺序。
         </Typography.Text>
       </div>
     </div>
