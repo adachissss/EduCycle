@@ -30,6 +30,7 @@ import { ServiceLedgerPage } from './features/ledger/ServiceLedgerPage';
 import { MeetingPlacesPage } from './features/platform/MeetingPlacesPage';
 import { NoticesPage } from './features/platform/NoticesPage';
 import { AuditLogsPage } from './features/audit/AuditLogsPage';
+import { AiTasksPage } from './features/ai/AiTasksPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
 /**
@@ -96,6 +97,8 @@ export default function App() {
         <Route path="/admin/platform/meeting-places" element={<MeetingPlacesPage />} />
         <Route path="/admin/platform/notices" element={<NoticesPage />} />
         <Route path="/admin/audit-logs" element={<AuditLogsPage />} />
+        {/* 12 AI 任务监控（ADMIN 菜单） */}
+        <Route path="/admin/ai-tasks" element={<AiTasksPage />} />
         <Route path="/admin/*" element={<PlaceholderPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/admin" replace />} />

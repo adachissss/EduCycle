@@ -27,6 +27,7 @@ import {
 } from '@educycle/api';
 import type { AdminDemandDetail, AdminDemandListItem, DemandStatus } from '@educycle/api';
 import {
+  AiContentReviewBlock,
   DEMAND_STATUS_META,
   ErrorState,
   LoadingBlock,
@@ -427,6 +428,15 @@ function DemandDetailDrawer({
                 )}
               </div>
             )}
+          </div>
+
+          <Divider style={{ margin: '12px 0' }} />
+
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            AI 内容检查
+          </Typography.Text>
+          <div style={{ marginTop: 8 }}>
+            <AiContentReviewBlock targetType="DEMAND" targetId={d.id} />
           </div>
 
           <Divider style={{ margin: '12px 0' }} />

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -16,19 +16,18 @@ import {
   Timeline,
   Typography,
 } from 'antd';
-import { ArrowLeftOutlined, RobotOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  createAiTask,
   getAdminCase,
   getAdminItem,
   getAdminUser,
-  getAiTask,
   issueCaseSanction,
   processCase,
 } from '@educycle/api';
-import type { AdminCaseDetail, AiTaskDetail } from '@educycle/api';
+import type { AdminCaseDetail } from '@educycle/api';
 import {
+  AiContentReviewBlock,
   APPEAL_RESULT_META,
   APPEAL_STATUS_META,
   CASE_KIND_META,
@@ -132,104 +131,16 @@ function TargetSnapshot({ detail }: { detail: AdminCaseDetail }) {
   return <Typography.Text>求租需求 #{targetId}</Typography.Text>;
 }
 
-/** AI 内容检查（08 §3.6）：仅 ITEM/DEMAND/MESSAGE 可用。 */
+/** AI 内容检查（08 §3.6）：仅 ITEM/DEMAND/MESSAGE 可用（12 §3.6 共享组件）。 */
 function AiCheckBlock({ targetType, targetId }: { targetType: string; targetId: string }) {
-  const { message } = App.useApp();
-  const [running, setRunning] = useState(false);
-  const [task, setTask] = useState<AiTaskDetail | null>(null);
-  const timerRef = useRef<number | null>(null);
-
-  const run = async () => {
-    setRunning(true);
-    setTask(null);
-    try {
-      const { taskId } = await createAiTask('CONTENT_REVIEW', {
-        targetType,
-        targetId: Number(targetId),
-      });
-      for (let i = 0; i < 20; i++) {
-        await new Promise((r) => {
-          timerRef.current = window.setTimeout(r, 1500);
-        });
-        const t = await getAiTask(taskId);
-        if (t.status === 'SUCCEEDED') {
-          setTask(t);
-          return;
-        }
-        if (t.status === 'FAILED' || t.status === 'EXPIRED') {
-          throw new Error(t.error ?? 'AI 任务失败');
-        }
-      }
-      throw new Error('AI 任务超时');
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : 'AI 内容检查失败，可重试');
-    } finally {
-      setRunning(false);
-    }
-  };
-
-  const out = (task?.output ?? null) as
-    | { riskTypes?: string[]; hits?: Array<{ content: string; type: string }>; suggestedAction?: string; confidence?: number }
-    | null;
-
   return (
-    <div>
-      <Space>
-        <Button icon={<RobotOutlined />} loading={running} onClick={() => void run()}>
-          AI 内容检查
-        </Button>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          AI 建议仅供参考，最终处置由人工决定
-        </Typography.Text>
-      </Space>
-      {task && out && (
-        <div style={{ marginTop: 10, background: '#fafafa', borderRadius: 8, padding: 10 }}>
-          {out.riskTypes && out.riskTypes.length > 0 ? (
-            <div style={{ marginBottom: 6 }}>
-              {out.riskTypes.map((r) => (
-                <Tag key={r} color="volcano" style={{ marginBottom: 4 }}>
-                  {r}
-                </Tag>
-              ))}
-            </div>
-          ) : (
-            <Tag color="success" style={{ marginBottom: 6 }}>
-              未识别到风险类型
-            </Tag>
-          )}
-          {out.hits && out.hits.length > 0 && (
-            <div style={{ marginBottom: 6 }}>
-              {out.hits.map((h, i) => (
-                <div key={i} style={{ fontSize: 12, marginBottom: 2 }}>
-                  <Tag>{h.type}</Tag>
-                  <Typography.Text style={{ fontSize: 12 }}>{h.content}</Typography.Text>
-                </div>
-              ))}
-            </div>
-          )}
-          {out.suggestedAction && (
-            <div style={{ fontSize: 12, marginBottom: 4 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12, marginRight: 6 }}>
-                建议
-              </Typography.Text>
-              {out.suggestedAction}
-            </div>
-          )}
-          {typeof out.confidence === 'number' && (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              置信度 {(out.confidence * 100).toFixed(0)}%
-            </Typography.Text>
-          )}
-        </div>
-      )}
-    </div>
+    <AiContentReviewBlock
+      targetType={targetType as 'ITEM' | 'DEMAND' | 'MESSAGE'}
+      targetId={targetId}
+    />
   );
 }
 
-/**
- * 管理端案件详情（08 §3.6）：
- * 学生端全部信息 + 对象快照 + AI 内容检查 + 处理区（处理中/结案）+ 处罚区（等级/类型/期限/理由）。
- */
 export function AdminCaseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();

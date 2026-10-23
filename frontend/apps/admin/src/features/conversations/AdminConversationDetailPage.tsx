@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Card, Space, Spin, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Divider, Drawer, Space, Spin, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -12,6 +12,7 @@ import {
 } from '@educycle/api';
 import type { Message } from '@educycle/api';
 import {
+  AiContentReviewBlock,
   CONVERSATION_KIND_META,
   EmptyState,
   ErrorState,
@@ -43,6 +44,7 @@ export function AdminConversationDetailPage() {
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [aiMsg, setAiMsg] = useState<Message | null>(null);
 
   const convQ = useQuery({
     queryKey: ['admin', 'conversations', 'detail', id],
@@ -167,18 +169,24 @@ export function AdminConversationDetailPage() {
     {
       title: '操作',
       key: 'ops',
-      width: 110,
+      width: 150,
       fixed: 'right',
-      render: (_: unknown, m) =>
-        m.hidden ? (
-          <Button size="small" onClick={() => doShow(m)}>
-            恢复
+      render: (_: unknown, m) => (
+        <Space size={4}>
+          {m.hidden ? (
+            <Button size="small" onClick={() => doShow(m)}>
+              恢复
+            </Button>
+          ) : (
+            <Button size="small" danger ghost onClick={() => void doHide(m)}>
+              隐藏
+            </Button>
+          )}
+          <Button size="small" onClick={() => setAiMsg(m)}>
+            AI 检查
           </Button>
-        ) : (
-          <Button size="small" danger ghost onClick={() => void doHide(m)}>
-            隐藏
-          </Button>
-        ),
+        </Space>
+      ),
     },
   ];
 
@@ -267,6 +275,23 @@ export function AdminConversationDetailPage() {
           />
         )}
       </Card>
+
+      {/* AI 内容检查（单条消息，12 §3.6；建议与人工隐藏/恢复分离） */}
+      <Drawer
+        title="AI 内容检查"
+        open={aiMsg != null}
+        onClose={() => setAiMsg(null)}
+        width={480}
+        destroyOnClose
+      >
+        {aiMsg && (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <MessageContent m={aiMsg} />
+            <Divider style={{ margin: '4px 0' }} />
+            <AiContentReviewBlock targetType="MESSAGE" targetId={aiMsg.id} />
+          </Space>
+        )}
+      </Drawer>
       {reasonModal.node}
     </div>
   );

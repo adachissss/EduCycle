@@ -22,6 +22,7 @@ import {
   takedownAdminItem,
 } from '@educycle/api';
 import {
+  AiContentReviewBlock,
   CONDITION_GRADE_META,
   EmptyState,
   ITEM_AVAILABILITY_META,
@@ -38,7 +39,7 @@ import {
 } from '@educycle/shared';
 
 /**
- * 后台商品详情（04 §3.5.2）：Tabs 商品信息/物主/审核信息/AI（占位）。
+ * 后台商品详情（04 §3.5.2）：Tabs 商品信息/物主/审核信息/AI 建议（12 §3.6 CONTENT_REVIEW）。
  * PENDING 可通过/驳回，APPROVED 可违规下架（均必填原因弹窗，下架占用中 CONFLICT → toast）。
  */
 export function AdminItemDetailPage() {
@@ -212,11 +213,7 @@ export function AdminItemDetailPage() {
     </Space>
   );
 
-  const aiTab = (
-    <Card size="small">
-      <EmptyState description="AI 审核建议（占位，12 模块接入）" />
-    </Card>
-  );
+  const aiTab = <AiContentReviewBlock targetType="ITEM" targetId={id!} />;
 
   return (
     <div>
