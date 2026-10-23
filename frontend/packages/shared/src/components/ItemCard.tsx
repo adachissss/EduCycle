@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { Card, Image, Typography } from 'antd';
 import { FileImageOutlined } from '@ant-design/icons';
 import type { ItemSummary } from '@educycle/api';
@@ -6,7 +7,11 @@ import { formatCentsYuan } from '../format';
 import { StatusTag } from './StatusTag';
 import { useFileUrl } from './FileImage';
 
-/** 价格行：出售 ¥x ｜ 日租 ¥y/天（按启用情况并排）。 */
+/**
+ * 价格行：出售 ¥x ｜ 日租 ¥y/天（按启用情况并排）。
+ * 每个价格项为不可拆分单元（nowrap），整体宽度不足时作为整体换行，
+ * 避免「日租 ¥15.00/」断行后只剩「天」的碎片换行。
+ */
 export function ItemPriceText({
   item,
 }: {
@@ -16,9 +21,28 @@ export function ItemPriceText({
   if (item.forSale) parts.push(`出售 ${formatCentsYuan(item.salePriceCents)}`);
   if (item.forRent) parts.push(`日租 ${formatCentsYuan(item.dailyRentCents)}/天`);
   return (
-    <Typography.Text strong style={{ color: '#d4380d', fontSize: 14 }}>
-      {parts.join(' ｜ ') || '—'}
-    </Typography.Text>
+    <span
+      style={{
+        display: 'inline-flex',
+        flexWrap: 'wrap',
+        alignItems: 'baseline',
+        rowGap: 2,
+        color: '#d4380d',
+        fontSize: 14,
+        fontWeight: 600,
+      }}
+    >
+      {parts.length === 0 ? (
+        '—'
+      ) : (
+        parts.map((p, i) => (
+          <Fragment key={p}>
+            {i > 0 && <span style={{ whiteSpace: 'nowrap' }}> ｜ </span>}
+            <span style={{ whiteSpace: 'nowrap' }}>{p}</span>
+          </Fragment>
+        ))
+      )}
+    </span>
   );
 }
 
@@ -53,7 +77,8 @@ export function ItemCard({ item, onClick }: { item: ItemSummary; onClick?: () =>
         <Typography.Paragraph ellipsis={{ rows: 2 }} style={{ marginBottom: 4, minHeight: 40, fontSize: 14 }}>
           {item.title}
         </Typography.Paragraph>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+        {/* 窄屏下价格整体换行到成色标签下方（上下排列），宽屏保持并排 */}
+        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 6px', marginBottom: 6 }}>
           <StatusTag value={item.conditionGrade} meta={CONDITION_GRADE_META} />
           <ItemPriceText item={item} />
         </div>
