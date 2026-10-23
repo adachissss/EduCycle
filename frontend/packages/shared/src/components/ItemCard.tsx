@@ -49,14 +49,24 @@ export function ItemPriceText({
 /**
  * 商品卡片（00 §9 公共组件，03 首页 / 04 列表共用）：
  * 首图、标题（两行截断）、成色标签、价格行、物主昵称、可用状态标签。
+ * compact：表单内预览用紧凑尺寸（小图区、紧内边距）。
  */
-export function ItemCard({ item, onClick }: { item: ItemSummary; onClick?: () => void }) {
+export function ItemCard({
+  item,
+  onClick,
+  compact = false,
+}: {
+  item: ItemSummary;
+  onClick?: () => void;
+  compact?: boolean;
+}) {
   const { url, error } = useFileUrl(item.images[0] ?? null);
+  const imgHeight = compact ? 96 : 150;
   return (
     <Card size="small" hoverable onClick={onClick} styles={{ body: { padding: 0 } }}>
       <div
         style={{
-          height: 150,
+          height: imgHeight,
           background: '#fafafa',
           display: 'flex',
           alignItems: 'center',
@@ -65,7 +75,7 @@ export function ItemCard({ item, onClick }: { item: ItemSummary; onClick?: () =>
         }}
       >
         {url ? (
-          <Image src={url} alt={item.title} width="100%" height={150} style={{ objectFit: 'cover' }} preview={false} />
+          <Image src={url} alt={item.title} width="100%" height={imgHeight} style={{ objectFit: 'cover' }} preview={false} />
         ) : (
           <span style={{ color: '#bfbfbf', fontSize: 12 }}>
             <FileImageOutlined style={{ fontSize: 20, marginRight: 6 }} />
@@ -73,13 +83,22 @@ export function ItemCard({ item, onClick }: { item: ItemSummary; onClick?: () =>
           </span>
         )}
       </div>
-      <div style={{ padding: '8px 12px 10px' }}>
+      <div style={{ padding: compact ? '6px 10px 8px' : '8px 12px 10px' }}>
         <Typography.Paragraph ellipsis={{ rows: 2 }} style={{ marginBottom: 4, minHeight: 40, fontSize: 14 }}>
           {item.title}
         </Typography.Paragraph>
         {/* 窄屏下价格整体换行到成色标签下方（上下排列），宽屏保持并排 */}
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 6px', marginBottom: 6 }}>
-          <StatusTag value={item.conditionGrade} meta={CONDITION_GRADE_META} />
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '4px 6px',
+            marginBottom: compact ? 4 : 6,
+          }}
+        >
+          {/* 成色未填时中性占位，避免预览默认显示「几乎全新」 */}
+          <StatusTag value={item.conditionGrade} meta={CONDITION_GRADE_META} fallback={item.conditionGrade ? undefined : '未选择'} />
           <ItemPriceText item={item} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
