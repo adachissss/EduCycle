@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -17,7 +17,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
-import { EyeOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
+import { EyeOutlined, RobotOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { Category, ItemCreateRequest, ItemSummary } from '@educycle/api';
 import { createItem, errorCode, getItem, listCategories, updateItem } from '@educycle/api';
@@ -30,6 +30,8 @@ import {
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
 import { ItemImagePicker } from './ItemImagePicker';
+import { PublishAssistCard } from './PublishAssistCard';
+import { DualPricingDrawer } from './DualPricingDrawer';
 
 /**
  * 发布/编辑商品（04 §3.3）：五段式表单（基本信息/品类与属性/图片/租售设置/预览提交）。
@@ -44,6 +46,7 @@ export function ItemFormPage() {
   const queryClient = useQueryClient();
   const user = useSession((s) => s.user);
   const [form] = Form.useForm();
+  const [pricingOpen, setPricingOpen] = useState(false);
 
   const itemQ = useQuery({
     queryKey: ['items', 'detail', id],
@@ -196,6 +199,10 @@ export function ItemFormPage() {
     <div style={{ maxWidth: 840, margin: '0 auto' }}>
       <PageHeader title={isEdit ? '编辑商品' : '发布商品'} />
 
+      {!isEdit && (
+        <PublishAssistCard form={form} categories={categoriesQ.data} />
+      )}
+
       {isEdit && (
         <Alert
           type={locked ? 'warning' : 'info'}
@@ -305,7 +312,18 @@ export function ItemFormPage() {
         </Card>
 
         {/* ④ 租售设置 */}
-        <Card size="small" title="租售设置" style={{ marginBottom: 16 }}>
+        <Card
+          size="small"
+          title="租售设置"
+          style={{ marginBottom: 16 }}
+          extra={
+            !locked && categoryId && (forSale || forRent) ? (
+              <Button size="small" icon={<RobotOutlined />} onClick={() => setPricingOpen(true)}>
+                AI 价格建议
+              </Button>
+            ) : undefined
+          }
+        >
           <SaleRentSection form={form} category={category} forSale={forSale} forRent={forRent} />
         </Card>
 
@@ -339,6 +357,17 @@ export function ItemFormPage() {
           <Button onClick={() => navigate(`/items/${id}`)}>返回商品详情</Button>
         )}
       </Form>
+
+      <DualPricingDrawer
+        open={pricingOpen}
+        onClose={() => setPricingOpen(false)}
+        isEdit={isEdit}
+        itemId={id}
+        categoryId={categoryId}
+        forSale={forSale && (category ? category.saleEnabled : true)}
+        forRent={forRent && (category ? category.rentalEnabled : true)}
+        form={form}
+      />
     </div>
   );
 }
