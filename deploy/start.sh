@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# EduCycle 一键启动脚本（开发环境）
+#
+# 用法：
+#   ./deploy/start.sh            # 启动全部：PostgreSQL → 后端(8080) → 学生端(5173) → 管理端(5174)
+#   ./deploy/start.sh status     # 查看各服务状态
+#   ./deploy/start.sh stop       # 停止前端与后端（PostgreSQL 保留数据、不停容器）
+#   ./deploy/start.sh stop-all   # 停止全部（含 PostgreSQL 容器）
+#
+# 说明：
+# - 幂等：已在运行的服务自动跳过；后端 jar 落后于源码时自动重新打包。
+# - 日志：deploy/logs/{backend,student,admin}.log；stop 按监听端口找进程（不依赖 PID 文件）。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEPLOY="$ROOT/deploy"
+LOGS="$DEPLOY/logs"
+mkdir -p "$LOGS"
+
+# —— 路径与常量 ——
+BACKEND_JAR="$ROOT/backend/build/libs/educycle-backend-0.1.0.jar"
+PG_CONTAINER="educycle-postgres"
+STUDENT_APP="$ROOT/frontend/apps/student"
+ADMIN_APP="$ROOT/frontend/apps/admin"
+
+# —— 工具函数 ——
+log()  { printf '\033[1;32m[start]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[start]\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m[start]\033[0m %s\n' "$*" >&2; exit 1; }
+
+# 确保 node 可用（nvm 非交互 shell 不注入 PATH）
+ensure_node() {
+  if command -v node >/dev/null 2>&1; then return 0; fi
+  local cand
+  for cand in "$HOME"/.nvm/versions/node/*/bin; do
+    [ -x "$cand/node" ] && { export PATH="$cand:$PATH"; return 0; }
+  done
+  die "未找到 node，请先安装 Node.js 或 source nvm"
+}
+
+# 找 Java 21+（jar 按 Java 21 编译）
+find_java() {
+  local c out major
+  for c in "${JAVA_HOME:-}/bin/java" "$(command -v java || true)" \
+           /usr/lib/jvm/temurin-21/bin/java /usr/lib/jvm/temurin-25/bin/java \
+           /usr/lib/jvm/temurin-17/bin/java; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    out="$("$c" -version 2>&1 | head -1)"
+    # 兼容 `version "21.0.12"`（OpenJDK）与 `version=21`（JDK 8）两种输出
+    major="$(printf '%s' "$out" | sed -n 's/.*version[ =]\{1,2\}"\{0,1\}\([0-9][0-9]*\).*/\1/p')"
+    if [ -n "$major" ] && [ "$major" -ge 21 ]; then
+      echo "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+port_open() { curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1"; }
+
+wait_http() { # $1=port $2=名称 $3=秒
+  local i
+  for i in $(seq 1 "$3"); do
+    if port_open "$1"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+# 按端口找监听进程 pid（ss 同用户下可见 pid=）
+pid_on_port() {
+  ss -ltnp 2>/dev/null | awk -v port=":$1" '$4 ~ port"$" && match($0, /pid=[0-9]+/) {
+    print substr($0, RSTART + 4, RLENGTH - 4); exit
+  }'
+}
+
+stop_port() { # $1=端口 $2=名称
+  local name="$2" pid
+  pid="$(pid_on_port "$1")"
+  if [ -z "$pid" ]; then
+    log "$name 未在运行（端口 $1 空闲）"
+    return 0
+  fi
+  kill "$pid" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6 7 8; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    warn "$name 未响应 SIGTERM，强制结束（pid $pid）"
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+  log "$name 已停止（pid $pid）"
+}
+
+# —— 服务启动 ——
+start_postgres() {
+  docker info >/dev/null 2>&1 || die "docker 未运行，请先启动 Docker"
+  if docker ps --format '{{.Names}}' | grep -qx "$PG_CONTAINER"; then
+    log "PostgreSQL 已在运行（$PG_CONTAINER）"
+    return 0
+  fi
+  if docker ps -a --format '{{.Names}}' | grep -qx "$PG_CONTAINER"; then
+    log "启动 PostgreSQL 容器…"
+    docker start "$PG_CONTAINER" >/dev/null
+  else
+    log "容器不存在，用 docker compose 创建…"
+    (cd "$DEPLOY" && docker compose up -d postgres) >/dev/null
+  fi
+  local i
+  for i in $(seq 1 30); do
+    if docker exec "$PG_CONTAINER" pg_isready -U educycle -d educycle >/dev/null 2>&1; then
+      log "PostgreSQL 就绪（localhost:5432/educycle）"
+      return 0
+    fi
+    sleep 1
+  done
+  die "PostgreSQL 30s 内未就绪，请查看: docker logs $PG_CONTAINER"
+}
+
+start_backend() {
+  local java_bin
+  if port_open 8080 && curl -s --max-time 2 http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+    log "后端已在运行（8080）"
+    return 0
+  fi
+  java_bin="$(find_java)" || die "未找到 Java 21+（可用 JAVA_HOME 指定），当前 jar 按 Java 21 编译"
+
+  # jar 缺失或落后于源码 → 重新打包
+  if [ ! -f "$BACKEND_JAR" ] || [ -n "$(find "$ROOT/backend/src" -type f \( -name '*.java' -o -name '*.yml' -o -name '*.sql' \) -newer "$BACKEND_JAR" -print -quit 2>/dev/null)" ]; then
+    warn "jar 缺失/落后于源码，重新打包（./gradlew bootJar）…"
+    (cd "$ROOT/backend" && JAVA_HOME="$(dirname "$(dirname "$java_bin")")" ./gradlew bootJar -q)
+  fi
+
+  log "启动后端（$java_bin）…"
+  (cd "$ROOT/backend" && exec nohup "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1) &
+  wait_http 8080 "backend" 60 || die "后端 60s 内未就绪，查看日志: $LOGS/backend.log"
+  log "后端就绪（http://localhost:8080，日志 $LOGS/backend.log）"
+}
+
+start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
+  local app="$1" port="$2" name="$3" path="$4"
+  if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${port}${path}"; then
+    log "$name 已在运行（$port）"
+    return 0
+  fi
+  [ -x "$app/node_modules/.bin/vite" ] || die "缺少 $app/node_modules/.bin/vite，请先 pnpm install"
+  log "启动 $name（$port）…"
+  (cd "$app" && exec nohup ./node_modules/.bin/vite --port "$port" --strictPort >> "$LOGS/$name.log" 2>&1) &
+  wait_http "$port" "$name" 30 || die "$name 30s 内未就绪，查看日志: $LOGS/$name.log"
+  log "$name 就绪（http://localhost:${port}${path}）"
+}
+
+# —— 命令 ——
+cmd_start() {
+  ensure_node
+  log "=== EduCycle 启动开始（$(date '+%F %T')）==="
+  start_postgres
+  start_backend
+  start_frontend "$STUDENT_APP" 5173 "student" "/"
+  start_frontend "$ADMIN_APP"  5174 "admin"  "/admin/"
+  cat <<'EOF'
+  ─────────────────────────────────────────────
+   学生端  http://localhost:5173/
+   管理端  http://localhost:5174/admin/
+   后端    http://localhost:8080 （健康检查 /actuator/health）
+
+   测试账号（密码统一 Test123456）：
+     admin      管理员（管理端）
+     rev2       审核员（管理端）
+     stu_smoke  学生（学生端，已认证）
+     stu09test  学生（学生端，已认证，可作买方）
+
+   停止：./deploy/start.sh stop   状态：./deploy/start.sh status
+  ─────────────────────────────────────────────
+EOF
+}
+
+cmd_status() {
+  printf '%-10s %-9s %s\n' "服务" "端口" "状态"
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$PG_CONTAINER"; then
+    printf '%-10s %-9s %s\n' "postgres" "5432" "运行中（$PG_CONTAINER）"
+  else
+    printf '%-10s %-9s %s\n' "postgres" "5432" "未运行"
+  fi
+  if curl -s --max-time 2 http://127.0.0.1:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
+    printf '%-10s %-9s %s\n' "backend" "8080" "运行中"
+  else
+    printf '%-10s %-9s %s\n' "backend" "8080" "未运行"
+  fi
+  for pair in "student|5173|/" "admin|5174|/admin/"; do
+    local name="${pair%%|*}"; local rest="${pair#*|}"; local port="${rest%%|*}"; local path="${rest#*|}"
+    if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${port}${path}"; then
+      printf '%-10s %-9s %s\n' "$name" "$port" "运行中"
+    else
+      printf '%-10s %-9s %s\n' "$name" "$port" "未运行"
+    fi
+  done
+}
+
+cmd_stop() { # $1=all 时含 postgres
+  stop_port 5174 "管理端"
+  stop_port 5173 "学生端"
+  stop_port 8080 "后端"
+  if [ "${1:-}" = "all" ]; then
+    docker stop "$PG_CONTAINER" >/dev/null 2>&1 && log "PostgreSQL 容器已停止" || log "PostgreSQL 容器未在运行"
+  fi
+}
+
+case "${1:-start}" in
+  start)    cmd_start ;;
+  status)   cmd_status ;;
+  stop)     cmd_stop ;;
+  stop-all) cmd_stop all ;;
+  *) die "未知命令：$1（可用：start / status / stop / stop-all）" ;;
+esac
