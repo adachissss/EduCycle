@@ -24,6 +24,8 @@ const TITLES: Array<[string, string]> = [
 ];
 
 function pageTitle(pathname: string): string {
+  // 编辑路由 /items/:id/edit 无静态表项，单独映射
+  if (/^\/items\/[^/]+\/edit$/.test(pathname)) return '编辑商品';
   const hit = TITLES.filter(([p]) => pathname === p || pathname.startsWith(`${p}/`)).sort(
     (a, b) => b[0].length - a[0].length,
   )[0];

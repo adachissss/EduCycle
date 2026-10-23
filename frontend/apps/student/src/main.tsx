@@ -17,6 +17,10 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           colorPrimary: '#1677ff',
           borderRadius: 8,
         },
+        components: {
+          // 表单项间距收紧（默认 24 → 16）
+          Form: { itemMarginBottom: 16 },
+        },
       }}
     >
       <AntdApp>
