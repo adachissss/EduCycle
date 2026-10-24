@@ -7,6 +7,7 @@ import {
   ACCOUNT_STATUS_META,
   AUTH_STATUS_META,
   AvatarImage,
+  compressImage,
   PageHeader,
   ROLE_META,
   StatusTag,
@@ -76,7 +77,8 @@ export function ProfilePage() {
     }
     setSaving(true);
     try {
-      const res = await uploadFile(file, 'avatar');
+      const target = await compressImage(file);
+      const res = await uploadFile(target, 'avatar');
       await patchMe({ avatarFileId: res.fileId });
       setAvatarFileId(res.fileId);
       message.success('头像已更新');
