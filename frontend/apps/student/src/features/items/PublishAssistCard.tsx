@@ -114,6 +114,7 @@ export function PublishAssistCard({
         maxCount={3}
         maxMB={5}
         image
+        compress
       />
 
       <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>

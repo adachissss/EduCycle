@@ -8,7 +8,7 @@ import {
   StepForwardOutlined,
 } from '@ant-design/icons';
 import { uploadFile } from '@educycle/api';
-import { FileImage } from '@educycle/shared';
+import { compressImage, FileImage } from '@educycle/shared';
 
 /** 方形格子边长（上传格与缩略图尺寸一致）。 */
 const CELL = 92;
@@ -41,7 +41,7 @@ export function ItemImagePicker({ value, onChange }: { value?: string[]; onChang
     customRequest: async ({ file, onSuccess, onError }) => {
       setUploading(true);
       try {
-        const res = await uploadFile(file as File, 'item_image');
+        const res = await uploadFile(await compressImage(file as File), 'item_image');
         if (list.length >= 9) {
           message.warning('最多 9 张图片，本次未添加');
           return;
