@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -6,6 +6,7 @@ import {
   Card,
   Col,
   Descriptions,
+  Grid,
   Image,
   Modal,
   Row,
@@ -64,6 +65,9 @@ export function ItemDetailPage() {
   const [contactOpen, setContactOpen] = useState(false);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const [casePreset, setCasePreset] = useState<NewCasePreset | null>(null);
+  // 当前主图（多图时缩略图点击切换；切换商品时回到第一张）
+  const [activeImage, setActiveImage] = useState(0);
+  useEffect(() => setActiveImage(0), [id]);
 
   const itemQ = useQuery({
     queryKey: ['items', 'detail', id],
@@ -169,6 +173,12 @@ export function ItemDetailPage() {
   const busy = item.availability !== 'AVAILABLE';
   const busyTip = item.availability === 'OCCUPIED' ? '已预约，暂时无法下单' : item.availability === 'RENTING_OUT' ? '租出中，等归还后可租' : '当前状态不可交易';
 
+  const active = Math.min(activeImage, Math.max(item.images.length - 1, 0));
+  // 长描述：详细说明/瑕疵/配件/属性移到双栏下方全宽区，上方专注"看商品、看价格"
+  const longDesc = (item.description?.length ?? 0) > 120;
+  // 过滤历史脏数据（字面量 "undefined"/"null"，来自早期表单 bug）
+  const attrEntries = Object.entries(item.attrs).filter(([, v]) => v != null && !/^(undefined|null)$/i.test(String(v)));
+
   return (
     <div style={{ maxWidth: 960, margin: '0 auto' }}>
       <PageHeader
@@ -191,23 +201,14 @@ export function ItemDetailPage() {
         />
       )}
 
+      {/* 主区：桌面左图右信息（图列更宽）；移动端图在上、信息在下。
+          描述过长时，详细描述/瑕疵/配件/属性移到下方全宽区块，主区只承担「看商品、看价格」。 */}
       <Card size="small" style={{ marginBottom: 16 }}>
         <Row gutter={[24, 16]}>
-          {/* 图片查看器：全量横向 + 点击放大 */}
-          <Col xs={24} md={10}>
-            <Image.PreviewGroup>
-              <Space size={8} wrap style={{ maxHeight: 320, overflowY: 'auto' }}>
-                {item.images.length === 0 ? (
-                  <div style={{ width: 240, height: 180, background: '#fafafa', borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bfbfbf', fontSize: 12 }}>
-                    暂无图片
-                  </div>
-                ) : (
-                  item.images.map((fid, i) => <DetailImage key={fid} fileId={fid} big={i === 0} />)
-                )}
-              </Space>
-            </Image.PreviewGroup>
+          <Col xs={24} md={11}>
+            <ItemImages item={item} active={active} onActive={setActiveImage} />
           </Col>
-          <Col xs={24} md={14}>
+          <Col xs={24} md={13}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               <Space size={8} wrap>
                 <Typography.Title level={4} style={{ margin: 0 }}>
@@ -220,16 +221,16 @@ export function ItemDetailPage() {
                 {item.categoryName} · 发布于 {item.publishedAt ? formatDateTime(item.publishedAt) : '—'}
               </Typography.Text>
               <PriceArea item={item} />
-              {item.description && (
+              {!longDesc && item.description && (
                 <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{item.description}</div>
               )}
-              {item.flaws && (
+              {!longDesc && item.flaws && (
                 <div>
                   <Typography.Text strong>瑕疵说明：</Typography.Text>
                   <div style={{ whiteSpace: 'pre-wrap' }}>{item.flaws}</div>
                 </div>
               )}
-              {item.accessories.length > 0 && (
+              {!longDesc && item.accessories.length > 0 && (
                 <div>
                   <Typography.Text strong>配件：</Typography.Text>{' '}
                   {item.accessories.map((a) => (
@@ -237,11 +238,11 @@ export function ItemDetailPage() {
                   ))}
                 </div>
               )}
-              {Object.keys(item.attrs).length > 0 && (
+              {!longDesc && Object.keys(item.attrs).length > 0 && (
                 <Descriptions
-                  column={1}
+                  column={{ xs: 1, sm: 2 }}
                   size="small"
-                  items={Object.entries(item.attrs).map(([k, v]) => ({
+                  items={attrEntries.map(([k, v]) => ({
                     key: k,
                     label: attrLabels.get(k) ?? k,
                     children: String(v),
@@ -252,6 +253,40 @@ export function ItemDetailPage() {
           </Col>
         </Row>
       </Card>
+
+      {/* 长描述：详细说明 + 属性全宽展示 */}
+      {longDesc && (
+        <Card size="small" title="详细描述" style={{ marginBottom: 16 }}>
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{item.description}</div>
+            {item.flaws && (
+              <div>
+                <Typography.Text strong>瑕疵说明：</Typography.Text>
+                <div style={{ whiteSpace: 'pre-wrap' }}>{item.flaws}</div>
+              </div>
+            )}
+            {item.accessories.length > 0 && (
+              <div>
+                <Typography.Text strong>配件：</Typography.Text>{' '}
+                {item.accessories.map((a) => (
+                  <Tag key={a}>{a}</Tag>
+                ))}
+              </div>
+            )}
+            {attrEntries.length > 0 && (
+              <Descriptions
+                column={{ xs: 1, sm: 2 }}
+                size="small"
+                items={attrEntries.map(([k, v]) => ({
+                  key: k,
+                  label: attrLabels.get(k) ?? k,
+                  children: String(v),
+                }))}
+              />
+            )}
+          </Space>
+        </Card>
+      )}
 
       {/* 物主卡片 */}
       <Card size="small" title="物主" style={{ marginBottom: 16 }}>
@@ -339,17 +374,25 @@ export function ItemDetailPage() {
   );
 }
 
-/** 单张鉴权图片：blob URL 由 useFileUrl 管理生命周期。 */
-function DetailImage({ fileId, big }: { fileId: string; big?: boolean }) {
-  const { url, error } = useFileUrl(fileId);
-  if (error) {
+/** 详情页图片区：主图占满列宽、按图片自身比例展示（不拉伸不裁切）；多图缩略图点击切换；主图点击放大（高清原图）。 */
+function ItemImages({
+  item,
+  active,
+  onActive,
+}: {
+  item: { images: string[] };
+  active: number;
+  onActive: (i: number) => void;
+}) {
+  const screens = Grid.useBreakpoint();
+  if (item.images.length === 0) {
     return (
       <div
         style={{
-          width: big ? 240 : 72,
-          height: big ? 180 : 72,
+          width: '100%',
+          height: 200,
           background: '#fafafa',
-          borderRadius: 6,
+          borderRadius: 8,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -357,34 +400,105 @@ function DetailImage({ fileId, big }: { fileId: string; big?: boolean }) {
           fontSize: 12,
         }}
       >
-        图片加载失败
-      </div>
-    );
-  }
-  if (!url) {
-    return (
-      <div
-        style={{
-          width: big ? 240 : 72,
-          height: big ? 180 : 72,
-          background: '#fafafa',
-          borderRadius: 6,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <Spin size="small" />
+        暂无图片
       </div>
     );
   }
   return (
+    <Image.PreviewGroup>
+      <MainDetailImage fileId={item.images[active]} maxHeight={screens.md ? 560 : undefined} />
+      {item.images.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+          {item.images.map((fid, i) => (
+            <ThumbDetailImage key={fid} fileId={fid} active={i === active} onClick={() => onActive(i)} />
+          ))}
+        </div>
+      )}
+    </Image.PreviewGroup>
+  );
+}
+
+/** 主图：宽度 100% 随列自适应，高度按图片比例；桌面端 maxHeight 封顶后 contain 居中，完整展示不裁切。 */
+function MainDetailImage({ fileId, maxHeight }: { fileId: string; maxHeight?: number }) {
+  const { url, error } = useFileUrl(fileId);
+  if (error) return <ImageBox h={maxHeight ?? 200}>图片加载失败</ImageBox>;
+  if (!url)
+    return (
+      <ImageBox h={maxHeight ?? 200}>
+        <Spin size="small" />
+      </ImageBox>
+    );
+  return (
     <Image
       src={url}
-      width={big ? 240 : 72}
-      height={big ? 180 : 72}
-      style={{ objectFit: 'cover', borderRadius: 6, border: '1px solid #f0f0f0' }}
+      style={{
+        display: 'block',
+        width: '100%',
+        height: 'auto',
+        ...(maxHeight ? { maxHeight, objectFit: 'contain' } : {}),
+        background: '#fafafa',
+        borderRadius: 8,
+      }}
     />
+  );
+}
+
+/** 缩略图：点击切换主图（非预览入口，预览走主图点击）。 */
+function ThumbDetailImage({ fileId, active, onClick }: { fileId: string; active: boolean; onClick: () => void }) {
+  const { url, error } = useFileUrl(fileId);
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') onClick();
+      }}
+      style={{
+        width: 64,
+        height: 64,
+        borderRadius: 6,
+        overflow: 'hidden',
+        cursor: 'pointer',
+        border: active ? '2px solid #1677ff' : '1px solid #f0f0f0',
+        opacity: active ? 1 : 0.65,
+        background: '#fafafa',
+        transition: 'opacity 0.2s',
+      }}
+    >
+      {url ? (
+        <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+      ) : error ? (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: '#bfbfbf' }}>
+          加载失败
+        </div>
+      ) : (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Spin size="small" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 图片占位框（空态/加载/失败）。 */
+function ImageBox({ h, children }: { h: number; children?: ReactNode }) {
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: h,
+        background: '#fafafa',
+        borderRadius: 8,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#bfbfbf',
+        fontSize: 12,
+      }}
+    >
+      {children}
+    </div>
   );
 }
 
