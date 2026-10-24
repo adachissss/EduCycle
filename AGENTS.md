@@ -4,3 +4,18 @@
 3.项目无需进行任何hash校验，不需要进行复杂的生产性测试,保证模块功能正常运行
 4.项目中，生成的文档禁止包含历史，过去的描述，仅描述当前现在最新状态，禁止有历史包袱，有历史遗留的文档会导致腐烂
 5.我仅负责项目的代码编写，不需要承担过多的任务
+
+### 前端 UI 验证（所有 agent 通用）
+统一用全局安装的 Playwright CLI + 系统 Chrome（`npm i -g playwright`，已装，版本见 `npx playwright --version`），不引入项目依赖。
+
+- **截图/验证脚本**：`frontend/scripts/ui-shot.mjs`，自动 API 登录注入会话（测试账号密码统一 `Test123456`：`stu_smoke`/`stu09test` 学生、`admin` 管理员、`rev2` 审核员）。
+  ```bash
+  NODE_PATH=$(dirname $(dirname $(which node)))/lib/node_modules \
+    node frontend/scripts/ui-shot.mjs --app student --path /items --shot /tmp/x.png --wait '.item-card' --console
+  ```
+  参数：`--app <student|admin>`、`--path`、`--shot`（必填）、`--user`、`--full-page`、`--wait <selector>`、`--console`（有 console 错误则退出码 1）。
+- **两种模式**：
+  - 默认无头：自动起临时 Chrome，验证完即关，不干扰用户。
+  - `--cdp http://127.0.0.1:9222`：接管已开调试端口的活 Chrome（可见窗口，实时可看）。
+- **启动可接管的 Chrome**：`./deploy/chrome-cdp.sh`（`status` / `stop`）。Chrome 136+ 要求调试端口必须配非默认 `--user-data-dir`，脚本自动用主 profile 的副本 `~/.config/chrome-debug-profile`（首次自动复制，主 profile 不受影响）。
+- **注意**：裸 `npx playwright screenshot` 不能带 `--channel` 于子命令前（会报用法错误），选项须写在子命令后；本项目脚本已封装，优先用脚本。
