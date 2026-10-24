@@ -111,20 +111,30 @@ export function LeftBar({ collapsed, onCollapse, disabled, onLogout }: LeftBarPr
             background: '#fff',
           }}
         >
-          <Space align="center" style={{ width: '100%' }}>
-            <AvatarImage fileId={user?.avatarFileId} size={36} />
-            {!collapsed && (
+          {collapsed ? (
+            // 折叠窄栏（64px）：头像与退出纵向居中，避免横排溢出被裁切
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <Tooltip title={`${user?.nickname ?? '—'} · ${AUTH_STATUS_META[user?.authStatus ?? 'UNVERIFIED'].label}`}>
+                <AvatarImage fileId={user?.avatarFileId} size={36} />
+              </Tooltip>
+              <Tooltip title="退出登录">
+                <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
+              </Tooltip>
+            </div>
+          ) : (
+            <Space align="center" style={{ width: '100%' }}>
+              <AvatarImage fileId={user?.avatarFileId} size={36} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Typography.Text ellipsis style={{ display: 'block', maxWidth: 104 }}>
                   {user?.nickname ?? '—'}
                 </Typography.Text>
                 <StatusTag value={user?.authStatus ?? 'UNVERIFIED'} meta={AUTH_STATUS_META} />
               </div>
-            )}
-            <Tooltip title="退出登录">
-              <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
-            </Tooltip>
-          </Space>
+              <Tooltip title="退出登录">
+                <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
+              </Tooltip>
+            </Space>
+          )}
         </div>
       </div>
     </Layout.Sider>
