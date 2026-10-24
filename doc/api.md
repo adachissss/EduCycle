@@ -162,6 +162,8 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | POST | /api/v1/files | 登录 | multipart `file` + `purpose` → `{fileId}`。purpose：`item_image` / `verification_proof` / `avatar` / `handover_photo` / `handover_video` / `chat_image` / `evidence`（案件证据与服务成本凭证共用；图/视频/PDF ≤50MB）；其余图片类 ≤5MB，MIME 魔数校验 |
 | GET | /api/v1/files/{id}/content | 登录 | 鉴权取文件流（Content-Type + `Cache-Control: private, max-age=3600`）。归属/可见性校验：如聊天图片仅会话参与者可读，后台隐藏后参与者不可读 |
 
+前端统一图片预处理（`@educycle/shared` 的 `compressImage`，适用于商品照片 `item_image` 与头像 `avatar` 两个 purpose）：最长边 1920px 等比缩小、小图不放大；JPEG 质量从 85 起按需递减，透明 PNG 保留 PNG 格式；小于 300KB 且尺寸达标的文件跳过；压缩结果比原文件更大时上传原文件。非 JPEG/PNG（如 WebP）不处理。处理在用户设备端完成，服务端校验与存储不变。
+
 ### 3.3 品类与商品（03）
 
 | 方法 | 路径 | 权限 | 说明 |

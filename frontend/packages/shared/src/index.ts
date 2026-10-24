@@ -1,5 +1,6 @@
 export * from './domain';
 export * from './format';
+export * from './image';
 export * from './components/StatusTag';
 export * from './components/ItemCard';
 export * from './components/UserCard';

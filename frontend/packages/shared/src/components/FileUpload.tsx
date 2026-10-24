@@ -3,6 +3,7 @@ import { Button, message, Upload, UploadFile, UploadProps } from 'antd';
 import { useEffect, useState } from 'react';
 import type { FilePurpose } from '@educycle/api';
 import { uploadFile } from '@educycle/api';
+import { compressImage } from '../image';
 
 interface FileUploadProps {
   purpose: FilePurpose;
@@ -14,6 +15,8 @@ interface FileUploadProps {
   accept?: string;
   /** 图片用 picture-card 缩略图，非图片用文本列表。 */
   image?: boolean;
+  /** 图片文件上传前按统一规则压缩（商品照片、头像等场景）。 */
+  compress?: boolean;
   tip?: string;
 }
 
@@ -33,6 +36,7 @@ export function FileUpload({
   maxMB = 5,
   accept,
   image = true,
+  compress = false,
   tip,
 }: FileUploadProps) {
   const [list, setList] = useState<Entry[]>([]);
@@ -59,7 +63,14 @@ export function FileUpload({
 
   const customRequest: UploadProps['customRequest'] = async ({ file, onSuccess, onError }) => {
     try {
-      const res = await uploadFile(file as File, purpose);
+      let target = file as File;
+      if (compress && target.type.startsWith('image/')) {
+        target = await compressImage(target);
+        if (target.size > maxMB * 1024 * 1024) {
+          throw new Error(`压缩后文件大小仍超过 ${maxMB}MB`);
+        }
+      }
+      const res = await uploadFile(target, purpose);
       // 传对象避开 antd 对字符串 response 的 JSON.parse（fileId 必须保持 string）
       onSuccess?.({ fileId: res.fileId });
     } catch (err) {
@@ -76,6 +87,8 @@ export function FileUpload({
         maxCount={maxCount}
         customRequest={customRequest}
         beforeUpload={(file) => {
+          // 开启压缩的图片在上传前统一预处理，大小在压缩后校验
+          if (compress && file.type.startsWith('image/')) return true;
           if (file.size > maxMB * 1024 * 1024) {
             message.error(`文件大小不能超过 ${maxMB}MB`);
             return Upload.LIST_IGNORE;
