@@ -440,8 +440,11 @@ function SaleRentSection({
   const saleEnabled = category ? category.saleEnabled : true;
   const rentEnabled = category ? category.rentalEnabled : true;
   const atLeastOne = forSale || forRent;
+  // 「至少一项」错误文案自绘在标题行下方（固定位置）；
+  // 若用 Form.Item 内联 help，错误文本会撑宽标题行右侧的开关容器，导致开关随错误出现/消失左右漂移
+  const [touched, setTouched] = useState(false);
 
-  // 名称左、开关右同一行；校验错误（「至少一项」）显示在开关下方
+  // 名称左、开关右同一行（开关容器宽度恒定，位置不随子内容变化）
   const optionHeader = (name: string, enabled: boolean, switchItem: ReactNode) => (
     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
       <div style={{ paddingTop: 4 }}>
@@ -471,11 +474,11 @@ function SaleRentSection({
             '出售',
             saleEnabled,
             <Form.Item
+              noStyle
               name="forSale"
               valuePropName="checked"
               initialValue={false}
               dependencies={['forRent']}
-              style={{ marginBottom: 0 }}
               rules={[
                 {
                   validator: () =>
@@ -483,8 +486,13 @@ function SaleRentSection({
                 },
               ]}
             >
-              <Switch disabled={!saleEnabled} />
+              <Switch disabled={!saleEnabled} onChange={() => setTouched(true)} />
             </Form.Item>,
+          )}
+          {touched && !atLeastOne && (
+            <Typography.Text type="danger" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+              至少开启出售或出租其中一项
+            </Typography.Text>
           )}
           {forSale && saleEnabled && (
             <div style={{ marginTop: 12 }}>
@@ -503,7 +511,7 @@ function SaleRentSection({
             '出租',
             rentEnabled,
             <Form.Item name="forRent" valuePropName="checked" initialValue={false} style={{ marginBottom: 0 }}>
-              <Switch disabled={!rentEnabled} />
+              <Switch disabled={!rentEnabled} onChange={() => setTouched(true)} />
             </Form.Item>,
           )}
           {forRent && rentEnabled && (
