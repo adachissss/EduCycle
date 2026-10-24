@@ -94,13 +94,17 @@ export function ItemFormPage() {
   const submitMut = useMutation({
     mutationFn: async (submit: boolean) => {
       // 表单校验失败不视为网络错误（字段错误已在表内提示）
-      const v = await form.validateFields().catch(() => {
+      const v = await form.validateFields().catch((e) => {
+        // 定位到第一个未填项（validateFields 不触发 Form 的自动滚动）
+        const first = (e as { errorFields?: { name: (string | number)[] }[] })?.errorFields?.[0];
+        if (first?.name?.length) form.scrollToField(first.name, { block: 'center' });
         throw new Error('FORM_VALIDATION');
       });
       // 只保留当前品类 schema 内的属性键（切换品类后清理残留）
       const schemaKeys = new Set(category?.attributeSchema.map((a) => a.key) ?? []);
       const attrs: Record<string, string> = {};
       for (const [k, val] of Object.entries(v.attrs ?? {})) {
+        if (val == null) continue; // 未填写的字段不发（否则 String(undefined) 会把字面量 "undefined" 提交给后端）
         const s = String(val).trim();
         if (schemaKeys.has(k) && s !== '') attrs[k] = s;
       }
@@ -148,7 +152,11 @@ export function ItemFormPage() {
       navigate('/my/items', { state: { tab: res.reviewStatus === 'PENDING' ? 'pending' : 'draft' } });
     },
     onError: (err) => {
-      if (err instanceof Error && err.message === 'FORM_VALIDATION') return; // 字段错误已内联提示
+      if (err instanceof Error && err.message === 'FORM_VALIDATION') {
+        // 字段错误已内联标红并自动滚动到首个错误项；补一句原因说明
+        message.warning('表单还有未填写的必填项，请检查标红处');
+        return;
+      }
       const code = errorCode(err);
       if (code === 'VERIFICATION_REQUIRED') {
         message.warning('完成校园认证后即可发布商品');
@@ -218,7 +226,7 @@ export function ItemFormPage() {
         />
       )}
 
-      <Form form={form} layout="vertical" disabled={locked} requiredMark="optional">
+      <Form form={form} layout="vertical" disabled={locked} requiredMark="optional" scrollToFirstError>
         {/* ① 基本信息（含品类；动态属性显示在品类下方） */}
         <Card size="small" title="基本信息" style={{ marginBottom: 16 }} styles={{ body: { padding: 16 } }}>
           <Form.Item
