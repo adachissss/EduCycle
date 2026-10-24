@@ -296,7 +296,7 @@ export function ItemFormPage() {
               <Form.Item
                 name="accessories"
                 label="配件"
-                rules={[{ max: 20, message: '最多 20 个配件' }]}
+                rules={[{ type: 'array', max: 20, message: '最多 20 个配件' }]}
               >
                 <Select
                   mode="tags"
