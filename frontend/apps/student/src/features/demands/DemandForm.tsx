@@ -30,6 +30,7 @@ export function toDemandRequest(
   const schemaKeys = new Set((category?.attributeSchema ?? []).map((a) => a.key));
   const requiredAttrs: Record<string, string> = {};
   for (const [k, val] of Object.entries(v.requiredAttrs ?? {})) {
+    if (val == null) continue; // 未填写的字段不发（避免字面量 "undefined" 提交给后端）
     const s = String(val).trim();
     if (schemaKeys.has(k) && s !== '') requiredAttrs[k] = s;
   }
@@ -85,7 +86,7 @@ export function DemandFormFields({ form }: { form: FormInstance }) {
   const startDateVal = (Form.useWatch('startDate', form) ?? undefined) as dayjs.Dayjs | undefined;
 
   return (
-    <Form form={form} layout="vertical" requiredMark="optional">
+    <Form form={form} layout="vertical" requiredMark="optional" scrollToFirstError>
       <Card size="small" title="基本信息" style={{ marginBottom: 16 }}>
         <Form.Item
           name="title"

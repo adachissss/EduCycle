@@ -20,7 +20,10 @@ export function DemandFormPage() {
 
   const submitMut = useMutation({
     mutationFn: async (submit: boolean) => {
-      const v = (await form.validateFields().catch(() => {
+      const v = (await form.validateFields().catch((e) => {
+        // 定位到第一个未填项（validateFields 不触发 Form 的自动滚动）
+        const first = (e as { errorFields?: { name: (string | number)[] }[] })?.errorFields?.[0];
+        if (first?.name?.length) form.scrollToField(first.name, { block: 'center' });
         throw new Error('FORM_VALIDATION');
       })) as DemandFormValues;
       const category = categoriesQ.data?.find((c) => c.id === v.categoryId);
@@ -31,7 +34,10 @@ export function DemandFormPage() {
       navigate('/my/demands', { state: { tab: res.status === 'PENDING' ? 'PENDING' : 'DRAFT' } });
     },
     onError: (err) => {
-      if (err instanceof Error && err.message === 'FORM_VALIDATION') return; // 字段错误已内联提示
+      if (err instanceof Error && err.message === 'FORM_VALIDATION') {
+        message.warning('表单还有未填写的必填项，请检查标红处');
+        return;
+      }
       const code = errorCode(err);
       if (code === 'VERIFICATION_REQUIRED') {
         message.warning('完成校园认证后即可发布求租');

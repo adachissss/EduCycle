@@ -102,7 +102,10 @@ export function DemandDetailPage() {
   // —— 编辑保存（PATCH：DRAFT 保持草稿，ACTIVE 回 PENDING） ——
   const patchMut = useMutation({
     mutationFn: async () => {
-      const v = (await editForm.validateFields().catch(() => {
+      const v = (await editForm.validateFields().catch((e) => {
+        // 定位到第一个未填项（validateFields 不触发 Form 的自动滚动）
+        const first = (e as { errorFields?: { name: (string | number)[] }[] })?.errorFields?.[0];
+        if (first?.name?.length) editForm.scrollToField(first.name, { block: 'center' });
         throw new Error('FORM_VALIDATION');
       })) as DemandFormValues;
       const category = categoriesQ.data?.find((c) => c.id === v.categoryId);
@@ -114,7 +117,10 @@ export function DemandDetailPage() {
       refresh();
     },
     onError: (err) => {
-      if (err instanceof Error && err.message === 'FORM_VALIDATION') return;
+      if (err instanceof Error && err.message === 'FORM_VALIDATION') {
+        message.warning('表单还有未填写的必填项，请检查标红处');
+        return;
+      }
       const code = errorCode(err);
       if (code === 'CONFLICT' || code === 'DEMAND_NOT_ACTIVE') {
         message.warning('需求状态已变化，请刷新后重试');
