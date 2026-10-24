@@ -171,20 +171,30 @@ export function AdminLeftBar({ collapsed, onCollapse, onLogout }: LeftBarProps) 
             background: '#fff',
           }}
         >
-          <Space align="center" style={{ width: '100%' }}>
-            <AvatarImage fileId={user?.avatarFileId} size={36} />
-            {!collapsed && (
+          {collapsed ? (
+            // 窄栏（64px）横排放不下「头像+退出」，改纵向居中；昵称/角色收进头像 tooltip
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <Tooltip title={`${user?.nickname ?? '—'}（${ROLE_META[role ?? 'STUDENT']?.label ?? role}）`}>
+                <AvatarImage fileId={user?.avatarFileId} size={36} />
+              </Tooltip>
+              <Tooltip title="退出登录">
+                <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
+              </Tooltip>
+            </div>
+          ) : (
+            <Space align="center" style={{ width: '100%' }}>
+              <AvatarImage fileId={user?.avatarFileId} size={36} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Typography.Text ellipsis style={{ display: 'block', maxWidth: 110 }}>
                   {user?.nickname ?? '—'}
                 </Typography.Text>
                 <StatusTag value={role ?? 'STUDENT'} meta={ROLE_META} />
               </div>
-            )}
-            <Tooltip title="退出登录">
-              <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
-            </Tooltip>
-          </Space>
+              <Tooltip title="退出登录">
+                <LogoutOutlined style={{ cursor: 'pointer', color: '#8c8c8c' }} onClick={onLogout} />
+              </Tooltip>
+            </Space>
+          )}
         </div>
       </div>
     </Layout.Sider>
