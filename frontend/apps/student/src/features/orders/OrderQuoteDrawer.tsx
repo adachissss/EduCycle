@@ -24,6 +24,7 @@ import {
   StatusTag,
   formatCentsYuan,
   formatDateTime,
+  newId,
 } from '@educycle/shared';
 import { createOrder, errorCode, listMeetingPlaces, quoteOrder } from '@educycle/api';
 import type { ItemDetail, OrderQuoteResponse } from '@educycle/api';
@@ -64,7 +65,7 @@ export function OrderQuoteDrawer({
   // 抽屉打开期间生成一次幂等键
   const idempotencyRef = useRef('');
   useEffect(() => {
-    if (open) idempotencyRef.current = crypto.randomUUID();
+    if (open) idempotencyRef.current = newId();
   }, [open]);
 
   const [orderType, setOrderType] = useState<'SALE' | 'RENTAL'>(item.forSale ? 'SALE' : 'RENTAL');

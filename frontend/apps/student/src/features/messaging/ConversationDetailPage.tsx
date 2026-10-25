@@ -24,6 +24,7 @@ import {
   FileImage,
   LoadingBlock,
   StatusTag,
+  newId,
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
 import { useIsMobile } from '../../layout/AppShell';
@@ -319,12 +320,12 @@ export function ConversationDetailPage() {
   const doSend = () => {
     if (sending || !id) return;
     if (pendingImage) {
-      void send({ fileId: pendingImage.fileId, clientMsgId: crypto.randomUUID() });
+      void send({ fileId: pendingImage.fileId, clientMsgId: newId() });
       return;
     }
     const text = input.trim();
     if (!text) return;
-    void send({ text, clientMsgId: crypto.randomUUID() });
+    void send({ text, clientMsgId: newId() });
   };
 
   const resend = (local: PendingMessage) => {

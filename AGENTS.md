@@ -10,6 +10,7 @@
 - 端口：学生端 5173、管理端 5174、后端 8080（健康检查 `/actuator/health`）、PostgreSQL 5432（docker 容器 `educycle-postgres`）。
 - 前端以 `--host` 启动（绑定所有网卡）：局域网设备（同一 Wi-Fi）用本机 Wi-Fi IP 直接访问 `http://<本机IP>:5173/`、`http://<本机IP>:5174/admin/`。本机 Wi-Fi IP 用 `ip -4 -o addr show` 查（wlp 接口）。CDP 调试口 9222 保持仅本机。
 - 局域网 403 的两个来源（均已配置）：① Vite dev server 的 Host 校验——vite.config 中 `server.allowedHosts: true`（IPv6/主机名不放行会 403）；② 后端 CORS——`SecurityConfig` 用 `setAllowedOriginPatterns` 放行 5173/5174 端口的任意主机（浏览器经 Vite 同源反代请求 `/api` 时仍携带页面 Origin，局域网 IP 不放行会 403）。
+- 局域网走 HTTP 属**非安全上下文**：`crypto.randomUUID` 等安全上下文 API 在局域网 IP 下不存在（localhost 下正常），会令组件崩溃白屏。前端生成客户端唯一 ID 一律用 `@educycle/shared` 的 `newId()`，勿直接调 `crypto.randomUUID`。
 
 ### 前端 UI 验证（所有 agent 通用）
 统一用全局安装的 Playwright CLI + 系统 Chrome（`npm i -g playwright`，已装，版本见 `npx playwright --version`），不引入项目依赖。
