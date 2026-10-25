@@ -87,11 +87,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Layout.Content>
       </Layout>
       {isMobile && (
-        <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} placement="left" width={240} styles={{ body: { padding: 0 } }}>
+        <Drawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          placement="left"
+          width={240}
+          closable={false}
+          styles={{ body: { padding: 0 } }}
+        >
           <LeftBar
             collapsed={false}
             onCollapse={() => {}}
             disabled={disabled}
+            onClose={() => setDrawerOpen(false)}
             onLogout={() => {
               setDrawerOpen(false);
               void doLogout();
