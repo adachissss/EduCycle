@@ -30,16 +30,17 @@ public class ItemController {
         this.service = service;
     }
 
-    /** 商品列表：keyword/categoryId/mode/priceMin/priceMax 可选。 */
+    /** 商品列表：keyword/categoryId/mode/priceMin/priceMax/availability 可选；availability 缺省 AVAILABLE，支持 occupied/renting_out/all。 */
     @GetMapping
     public PageResponse<ItemDto.ListItem> list(@RequestParam(required = false) String keyword,
                                                @RequestParam(required = false) Long categoryId,
                                                @RequestParam(required = false) String mode,
                                                @RequestParam(required = false) Long priceMin,
                                                @RequestParam(required = false) Long priceMax,
+                                               @RequestParam(required = false) String availability,
                                                @Valid PageQuery page) {
         CurrentUser.require();
-        return service.search(keyword, categoryId, mode, priceMin, priceMax, page.toPageable());
+        return service.search(keyword, categoryId, mode, priceMin, priceMax, availability, page.toPageable());
     }
 
     /** 我的商品：status 缺省 all。 */

@@ -27,6 +27,8 @@ import com.educycle.infrastructure.file.FileObjectRepository;
 import com.educycle.infrastructure.file.FilePurpose;
 import com.educycle.infrastructure.file.FileService;
 import com.educycle.infrastructure.web.PageResponse;
+import com.educycle.trade.domain.ItemOccupancy;
+import com.educycle.trade.repository.ItemOccupancyRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -59,12 +61,14 @@ public class ItemService {
     private final SanctionQueryPort sanctionQueryPort;
     private final AuditService auditService;
     private final EduCycleProperties props;
+    private final ItemOccupancyRepository occupancyRepository;
 
     public ItemService(ItemRepository itemRepository, CategoryRepository categoryRepository,
                        AppUserRepository userRepository, FileObjectRepository fileRepository,
                        FileAttachmentRepository attachmentRepository, FileService fileService,
                        SanctionQueryPort sanctionQueryPort,
-                       AuditService auditService, EduCycleProperties props) {
+                       AuditService auditService, EduCycleProperties props,
+                       ItemOccupancyRepository occupancyRepository) {
         this.itemRepository = itemRepository;
         this.categoryRepository = categoryRepository;
         this.userRepository = userRepository;
@@ -74,6 +78,7 @@ public class ItemService {
         this.sanctionQueryPort = sanctionQueryPort;
         this.auditService = auditService;
         this.props = props;
+        this.occupancyRepository = occupancyRepository;
     }
 
     // ---------- 学生端 ----------
@@ -81,7 +86,8 @@ public class ItemService {
     /** 商品列表（03 §2.1）：APPROVED 且 AVAILABLE/OCCUPIED/RENTING_OUT，单条 SQL 聚合。 */
     @Transactional(readOnly = true)
     public PageResponse<ItemDto.ListItem> search(String keyword, Long categoryId, String mode,
-                                                 Long priceMin, Long priceMax, Pageable pageable) {
+                                                 Long priceMin, Long priceMax, String availability,
+                                                 Pageable pageable) {
         String m = blankToNull(mode);
         if (m != null && !"sale".equals(m) && !"rent".equals(m)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "mode 应为 sale 或 rent");
@@ -93,7 +99,8 @@ public class ItemService {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "priceMax 不能为负");
         }
         Page<ItemRepository.StudentRow> rows =
-                itemRepository.studentPage(blankToNull(keyword), categoryId, m, priceMin, priceMax, pageable);
+                itemRepository.studentPage(blankToNull(keyword), categoryId, m, priceMin, priceMax,
+                        availabilitySet(availability), pageable);
 
         // 分页作用于商品行；首 3 图批量富化（按 sort 顺序，每商品至多 3 张）
         Map<Long, List<String>> imagesByItem =
@@ -150,9 +157,11 @@ public class ItemService {
             }
         }
         Page<Item> page = itemRepository.ownerPage(userId, reviewStatus, availability, pageable);
+        Map<Long, Long> occupying = occupyingOrderIds(
+                page.getContent().stream().map(Item::getId).toList());
         List<ItemDto.MineItem> items = new ArrayList<>();
         for (Item item : page.getContent()) {
-            items.add(toMineItem(item));
+            items.add(toMineItem(item, occupying.get(item.getId())));
         }
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -527,7 +536,7 @@ public class ItemService {
     }
 
     /** 我的商品项：完整图片 + 审核状态。 */
-    private ItemDto.MineItem toMineItem(Item item) {
+    private ItemDto.MineItem toMineItem(Item item, Long occupyingOrderId) {
         Category category = categoryRepository.findById(item.getCategoryId())
                 .orElseThrow(() -> new BizException(ErrorCode.INTERNAL_ERROR, "品类缺失"));
         AppUser owner = userRepository.findById(item.getOwnerId())
@@ -536,7 +545,20 @@ public class ItemService {
                 item.getCategoryId(), category.getName(), item.getConditionGrade().name(),
                 item.getForSale(), item.getSalePriceCents(), item.getForRent(), item.getDailyRentCents(),
                 item.getAvailability().name(), item.getReviewStatus().name(), item.getReviewReason(),
-                ItemDto.Owner.of(owner.getId(), owner.getNickname(), owner.getAvatarFileId()));
+                ItemDto.Owner.of(owner.getId(), owner.getNickname(), owner.getAvatarFileId()),
+                occupyingOrderId);
+    }
+
+    /** 批量查询商品占用订单（item_id → order_id），用于我的发布“占用订单”入口。 */
+    private Map<Long, Long> occupyingOrderIds(List<Long> itemIds) {
+        Map<Long, Long> map = new HashMap<>();
+        if (itemIds.isEmpty()) {
+            return map;
+        }
+        for (ItemOccupancy occ : occupancyRepository.findByItemIdIn(itemIds)) {
+            map.putIfAbsent(occ.getItemId(), occ.getOrderId());
+        }
+        return map;
     }
 
     /** 图片文件 ID 列表（字符串化，按 sort 顺序）。 */
@@ -574,5 +596,23 @@ public class ItemService {
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    /**
+     * 学生端可展示状态集合（03 §2.1）：缺省仅 AVAILABLE；
+     * occupied/renting_out 单一状态；all = 可交易 + 已预约 + 租出中。
+     */
+    private static String availabilitySet(String availability) {
+        String a = blankToNull(availability);
+        if (a == null || "available".equals(a)) {
+            return "AVAILABLE";
+        }
+        return switch (a) {
+            case "occupied" -> "OCCUPIED";
+            case "renting_out" -> "RENTING_OUT";
+            case "all" -> "AVAILABLE,OCCUPIED,RENTING_OUT";
+            default -> throw new BizException(ErrorCode.VALIDATION_ERROR,
+                    "availability 取值应为 available/occupied/renting_out/all");
+        };
     }
 }

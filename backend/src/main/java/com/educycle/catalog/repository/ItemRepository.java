@@ -24,9 +24,10 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
     // ---- 学生端列表（03 §2.1）：分页作用于商品行；首 3 图由 Service 批量富化，避免图片行干扰分页 ----
 
+    /** :availabilitySet 为逗号分隔的可展示状态集合（服务层解析 availability 参数；数据与分页总数同一条件）。 */
     String STUDENT_LIST_FILTER =
             "where i.review_status = 'APPROVED' " +
-            "and i.availability in ('AVAILABLE', 'OCCUPIED', 'RENTING_OUT') " +
+            "and i.availability = any(string_to_array(cast(:availabilitySet as varchar), ',')) " +
             "and (cast(:keyword as varchar) is null or i.search_text ilike '%' || cast(:keyword as varchar) || '%') " +
             "and (cast(:categoryId as bigint) is null or i.category_id = :categoryId) " +
             "and (cast(:mode as varchar) is null " +
@@ -58,6 +59,7 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
                                  @Param("mode") String mode,
                                  @Param("priceMin") Long priceMin,
                                  @Param("priceMax") Long priceMax,
+                                 @Param("availabilitySet") String availabilitySet,
                                  Pageable pageable);
 
     // ---- 后台列表（03 §2.2）：含草稿与驳回 ----

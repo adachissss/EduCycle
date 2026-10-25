@@ -42,7 +42,9 @@ public final class ItemDto {
             String availability,
             String reviewStatus,
             String reviewReason,
-            Owner owner) {
+            Owner owner,
+            /** 占用本商品的订单（OCCUPIED/RENTING_OUT 时非空；待确认租赁约定不占用商品）。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long occupyingOrderId) {
     }
 
     /**
