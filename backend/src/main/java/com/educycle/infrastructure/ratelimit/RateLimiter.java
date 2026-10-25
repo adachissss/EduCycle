@@ -20,11 +20,15 @@ public class RateLimiter {
         this.props = props;
     }
 
-    /** 校验限流；超限抛 RATE_LIMITED。key 为场景键（IP 或 userId 等）。 */
+    /** 校验限流；超限抛 RATE_LIMITED。key 为场景键（IP 或 userId 等）。容量 ≤ 0 视为不限流。 */
     public void check(RateLimitScenario scenario, String key) {
+        int capacity = scenario.capacity(props);
+        if (capacity <= 0) {
+            return;
+        }
         evictIfTooMany();
         TokenBucket bucket = buckets.computeIfAbsent(scenario.name() + ":" + key,
-                k -> new TokenBucket(scenario.capacity(props), scenario.windowMillis()));
+                k -> new TokenBucket(capacity, scenario.windowMillis()));
         if (!bucket.tryAcquire()) {
             throw new BizException(ErrorCode.RATE_LIMITED, "操作过于频繁，请稍后再试");
         }
