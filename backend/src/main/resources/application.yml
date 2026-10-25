@@ -56,6 +56,8 @@ educycle:
   rate-limit:
     # 演示期注册不限流（0 = 不限；代码默认 3 次/小时/IP，生产建议改回 3）
     register-per-hour: 0
+    # 演示期下单不限流（0 = 不限；代码默认 10 次/小时/用户，生产建议改回 10）
+    order-per-hour: 0
   platform:
     service-uid: null
 
