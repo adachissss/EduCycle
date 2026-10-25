@@ -142,8 +142,8 @@ start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
     return 0
   fi
   [ -x "$app/node_modules/.bin/vite" ] || die "缺少 $app/node_modules/.bin/vite，请先 pnpm install"
-  log "启动 $name（$port）…"
-  (cd "$app" && exec nohup ./node_modules/.bin/vite --port "$port" --strictPort >> "$LOGS/$name.log" 2>&1) &
+  log "启动 $name（$port，--host 绑定所有网卡，局域网可访问）…"
+  (cd "$app" && exec nohup ./node_modules/.bin/vite --host --port "$port" --strictPort >> "$LOGS/$name.log" 2>&1) &
   wait_http "$port" "$name" 30 || die "$name 30s 内未就绪，查看日志: $LOGS/$name.log"
   log "$name 就绪（http://localhost:${port}${path}）"
 }
@@ -156,11 +156,19 @@ cmd_start() {
   start_backend
   start_frontend "$STUDENT_APP" 5173 "student" "/"
   start_frontend "$ADMIN_APP"  5174 "admin"  "/admin/"
-  cat <<'EOF'
+  local lan_ip
+  lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  cat <<EOF
   ─────────────────────────────────────────────
-   学生端  http://localhost:5173/
-   管理端  http://localhost:5174/admin/
-   后端    http://localhost:8080 （健康检查 /actuator/health）
+   本机    学生端 http://localhost:5173/
+           管理端 http://localhost:5174/admin/
+           后端   http://localhost:8080 （健康检查 /actuator/health）
+
+   局域网（同一 Wi-Fi 的手机/电脑，用本机 IP ${lan_ip:-?}）
+           学生端 http://${lan_ip:-<本机IP>}:5173/
+           管理端 http://${lan_ip:-<本机IP>}:5174/admin/
+           （前端经 /api 同源反代到 8080，局域网无需额外配置；
+             系统防火墙需放行 5173/5174/8080，当前防火墙未启用）
 
    测试账号（密码统一 Test123456）：
      admin      管理员（管理端）
