@@ -25,6 +25,8 @@ export default defineConfig({
   ],
   server: {
     port: 5174,
+    // 局域网访问：放行所有 Host（IPv6/主机名访问不放行时 Vite 会返回 403）
+    allowedHosts: true,
     proxy: {
       '/api': { target: 'http://localhost:8080', changeOrigin: true },
     },
