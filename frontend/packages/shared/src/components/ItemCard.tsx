@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { Card, Image, Typography } from 'antd';
+import { Card, Typography } from 'antd';
 import { FileImageOutlined } from '@ant-design/icons';
 import type { ItemSummary } from '@educycle/api';
 import { CONDITION_GRADE_META, ITEM_AVAILABILITY_META } from '../domain';
@@ -61,12 +61,13 @@ export function ItemCard({
   compact?: boolean;
 }) {
   const { url, error } = useFileUrl(item.images[0] ?? null);
-  const imgHeight = compact ? 96 : 150;
   return (
     <Card size="small" hoverable onClick={onClick} styles={{ body: { padding: 0 } }}>
+      {/* 图片区：统一 4:3 比例（同列卡片一致，不固定像素），等比例完整展示（contain + 居中），
+          留白由容器浅色背景承接，不裁切图片 */}
       <div
         style={{
-          height: imgHeight,
+          aspectRatio: '4 / 3',
           background: '#fafafa',
           display: 'flex',
           alignItems: 'center',
@@ -75,7 +76,12 @@ export function ItemCard({
         }}
       >
         {url ? (
-          <Image src={url} alt={item.title} width="100%" height={imgHeight} style={{ objectFit: 'cover' }} preview={false} />
+          <img
+            src={url}
+            alt={item.title}
+            loading="lazy"
+            style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+          />
         ) : (
           <span style={{ color: '#bfbfbf', fontSize: 12 }}>
             <FileImageOutlined style={{ fontSize: 20, marginRight: 6 }} />
