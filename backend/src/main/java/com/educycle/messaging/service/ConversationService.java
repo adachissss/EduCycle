@@ -117,6 +117,13 @@ public class ConversationService {
         return toListItem(rows.get(0), e, me);
     }
 
+    /** 订单会话 ID（订单详情“协商记录”入口）；未创建返回 empty。 */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> findOrderConversationId(long orderId) {
+        return conversationRepository.findByKindAndOrderId(Conversation.Kind.ORDER, orderId)
+                .map(Conversation::getId);
+    }
+
     /**
      * 获取或创建会话（04 §2.1）：幂等。
      * ITEM：商品须 APPROVED 且非 SOLD；ORDER：须为订单参与者（OrderViewPort，05 实现）。

@@ -264,10 +264,11 @@ create table if not exists trade_order (
     owner_id              bigint not null references app_user(id),
     item_id               bigint not null references item(id),
     source_demand_id      bigint,
+    source_conversation_id bigint,
     order_type            varchar(8) not null,
     stage                 varchar(20) not null default 'PENDING_RESPONSE',
     dispute_flag          boolean not null default false,
-    unit_price_cents      bigint not null,
+    unit_price_cents      bigint,
     rent_days             smallint,
     base_rent_cents       bigint,
     deposit_cents         bigint not null default 0,
@@ -305,10 +306,17 @@ create table if not exists trade_order (
         and return_due_date > start_date
         and base_rent_cents is not null and base_rent_cents >= 0))
 );
+-- 已有库结构演进（幂等，新库建表即满足；须先于引用新列的索引）
+alter table trade_order add column if not exists source_conversation_id bigint;
+alter table trade_order alter column unit_price_cents drop not null;
 create index if not exists idx_order_buyer on trade_order (buyer_id, created_at desc);
 create index if not exists idx_order_owner on trade_order (owner_id, created_at desc);
 create index if not exists idx_order_stage_deadline on trade_order (stage, response_deadline_at);
 create index if not exists idx_order_item on trade_order (item_id, created_at desc);
+create index if not exists idx_order_source_conv on trade_order (source_conversation_id);
+-- 同一租客对同一商品仅一份待确认租赁约定（不影响出售订单）
+create unique index if not exists uk_order_pending_rental on trade_order (item_id, buyer_id)
+    where order_type = 'RENTAL' and stage = 'PENDING_RESPONSE';
 
 create table if not exists item_occupancy (
     item_id     bigint primary key references item(id),

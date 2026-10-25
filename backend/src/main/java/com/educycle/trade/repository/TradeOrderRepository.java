@@ -56,4 +56,18 @@ public interface TradeOrderRepository extends JpaRepository<TradeOrder, Long> {
     @Query(value = "select * from trade_order where stage = 'PENDING_RESPONSE' and response_deadline_at <= now() "
             + "for update skip locked", nativeQuery = true)
     List<TradeOrder> findExpiredPendingResponse();
+
+    /** 同一买家对同一商品的待确认租赁约定（提交前检查；并发由 uk_order_pending_rental 兜底）。 */
+    boolean existsByItemIdAndBuyerIdAndOrderTypeAndStage(long itemId, long buyerId,
+                                                         OrderType orderType, OrderStage stage);
+
+    /** 商品会话内的租赁约定记录（按 id 倒序）。 */
+    @Query("select o from TradeOrder o where o.sourceConversationId = :cid "
+            + "and o.orderType = com.educycle.trade.domain.OrderType.RENTAL "
+            + "order by o.id desc")
+    Page<TradeOrder> agreementPage(@Param("cid") long cid, Pageable pageable);
+
+    /** 会话内当前待确认租赁约定（每个商品会话至多一份）。 */
+    Optional<TradeOrder> findFirstBySourceConversationIdAndOrderTypeAndStage(
+            long sourceConversationId, OrderType orderType, OrderStage stage);
 }

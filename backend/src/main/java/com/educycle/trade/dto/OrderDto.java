@@ -171,6 +171,10 @@ public final class OrderDto {
             Boolean disputeFlag,
             /** 来源求租需求（08 §3）：由需求发起的订单可追溯来源。 */
             @JsonSerialize(using = ToStringSerializer.class) Long sourceDemandId,
+            /** 来源商品会话（租赁约定）。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long sourceConversationId,
+            /** 订单会话（确认后创建）。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long orderConversationId,
             DetailItem item,
             UserBrief buyer,
             UserBrief owner,

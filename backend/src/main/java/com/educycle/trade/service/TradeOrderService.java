@@ -149,7 +149,7 @@ public class TradeOrderService {
 
     // ---------- 试算（05 §3.1） ----------
 
-    /** 金额试算：服务端按商品当前价格计算，不落库。 */
+    /** 金额试算：只处理 SALE，服务端按商品售价计算，不落库；RENTAL 须经商品会话协商。 */
     @Transactional(readOnly = true)
     public OrderDto.QuoteResponse quote(long userId, OrderDto.QuoteRequest req) {
         Item item = itemRepository.findById(req.itemId())
@@ -164,64 +164,27 @@ public class TradeOrderService {
             throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
         }
         OrderType type = parseOrderType(req.orderType());
-        if (type == OrderType.SALE && !Boolean.TRUE.equals(item.getForSale())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "商品不支持出售");
+        if (type == OrderType.RENTAL) {
+            throw new BizException(ErrorCode.RENTAL_NEGOTIATION_REQUIRED,
+                    "租赁须在商品会话中协商并提交租赁约定，不支持直接下单");
         }
-        if (type == OrderType.RENTAL && !Boolean.TRUE.equals(item.getForRent())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "商品不支持出租");
+        if (!Boolean.TRUE.equals(item.getForSale())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "商品不支持出售");
         }
         requireMeetingPlace(req.meetingPlaceId());
 
-        Long unitPrice;
-        Integer rentDays = null;
-        Long baseRent = null;
-        LocalDate startDate = null;
-        LocalDate returnDue = null;
-        long deposit;
-        List<OrderDto.FeeItem> fees = new ArrayList<>();
-        if (type == OrderType.SALE) {
-            unitPrice = item.getSalePriceCents();
-            deposit = 0L;
-        } else {
-            if (req.startDate() == null || req.rentDays() == null) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "租赁订单需 startDate 与 rentDays");
-            }
-            LocalDate today = LocalDate.now(ZONE);
-            if (req.startDate().isBefore(today)) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "开始日期不能早于今天");
-            }
-            int days = req.rentDays();
-            if (days < 1 || days > 30) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "租期须在 1–30 天");
-            }
-            if (item.getMinRentDays() != null && days < item.getMinRentDays()) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "不满足最短租期 " + item.getMinRentDays() + " 天");
-            }
-            if (item.getMaxRentDays() != null && days > item.getMaxRentDays()) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "超过最长租期 " + item.getMaxRentDays() + " 天");
-            }
-            unitPrice = item.getDailyRentCents();
-            baseRent = unitPrice * days;
-            rentDays = days;
-            startDate = req.startDate();
-            returnDue = startDate.plusDays(days);
-            deposit = item.getDepositCents();
-        }
-        long serviceFee = item.getServiceFeeCents();
-        Long serviceUid = props.getPlatform().getServiceUid();
-        if (type == OrderType.RENTAL && serviceFee > 0 && serviceUid != null) {
-            fees.add(new OrderDto.FeeItem(FundType.SERVICE_FEE.name(), serviceFee,
-                    item.getServiceFeeNote(), DueContext.AT_RETURN.name()));
-        }
-        long dueAtHandover = type == OrderType.SALE ? unitPrice : baseRent + deposit;
-        long dueAtReturn = fees.stream().mapToLong(OrderDto.FeeItem::amountCents).sum();
+        // SALE：货款即售价，无押金与服务费（服务费随租赁约定）
+        long unitPrice = item.getSalePriceCents();
+        List<OrderDto.FeeItem> fees = List.of();
+        long dueAtHandover = unitPrice;
+        long dueAtReturn = 0L;
 
         AppUser owner = userRepository.findById(item.getOwnerId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "物主不存在"));
         Category category = categoryRepository.findById(item.getCategoryId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "品类不存在"));
         return new OrderDto.QuoteResponse(
-                unitPrice, rentDays, baseRent, deposit, fees, dueAtHandover, dueAtReturn, returnDue,
+                unitPrice, null, null, 0L, fees, dueAtHandover, dueAtReturn, null,
                 new OrderDto.ItemBrief(item.getId(), item.getTitle(), itemImageIds(item.getId()),
                         item.getConditionGrade().name(), item.getFlaws()),
                 new OrderDto.OwnerBrief(owner.getId(), owner.getNickname()),
@@ -230,11 +193,15 @@ public class TradeOrderService {
 
     // ---------- 创建（05 §3.1） ----------
 
-    /** 创建订单：试算比对 → 订单行（幂等）→ 锁商品 → 占用 → 款项 → 会话 → 事件+通知。 */
+    /** 创建订单：只处理 SALE；试算比对 → 订单行（幂等）→ 锁商品 → 占用 → 款项 → 会话 → 事件+通知。 */
     @Transactional
     public OrderDto.CreateResponse create(long buyerId, OrderDto.CreateRequest req) {
         AppUser buyer = requireUser(buyerId);
         OrderType type = parseOrderType(req.orderType());
+        if (type == OrderType.RENTAL) {
+            throw new BizException(ErrorCode.RENTAL_NEGOTIATION_REQUIRED,
+                    "租赁须在商品会话中协商并提交租赁约定，不支持直接下单");
+        }
         long expHandover = nz(req.expectedTotals() == null ? null : req.expectedTotals().dueAtHandoverCents());
         long expReturn = nz(req.expectedTotals() == null ? null : req.expectedTotals().dueAtReturnCents());
         long expDeposit = nz(req.expectedTotals() == null ? null : req.expectedTotals().depositCents());
@@ -297,15 +264,7 @@ public class TradeOrderService {
         order.setOrderType(type);
         order.setStage(OrderStage.PENDING_RESPONSE);
         order.setUnitPriceCents(q.unitPriceCents());
-        if (type == OrderType.RENTAL) {
-            order.setRentDays(q.rentDays());
-            order.setBaseRentCents(q.baseRentCents());
-            order.setDepositCents(q.depositCents());
-            order.setStartDate(req.startDate());
-            order.setReturnDueDate(q.returnDueDate());
-        } else {
-            order.setDepositCents(0L);
-        }
+        order.setDepositCents(0L);
         order.setMeetingPlaceId(req.meetingPlaceId());
         order.setMeetingTime(req.meetingTime());
         order.setSnapshot(buildSnapshot(item, type));
@@ -371,7 +330,9 @@ public class TradeOrderService {
     public void accept(long actorId, long orderId) {
         // 超时检查+取消在独立事务提交，避免抛业务错误时同事务回滚掉取消
         TradeOrder pre = self().expireResponseIfTimeout(orderId);
-        boolean expired = pre.getStage() != OrderStage.PENDING_RESPONSE;
+        // 仅“超时被自动取消”才是过期错误；已接受/已拒绝等属状态冲突
+        boolean expired = pre.getStage() == OrderStage.CANCELLED
+                && Instant.now().isAfter(pre.getResponseDeadlineAt());
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             if (expired) {
@@ -382,13 +343,105 @@ public class TradeOrderService {
         if (!order.getOwnerId().equals(actorId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅物主可接受订单");
         }
-        order.setStage(OrderStage.AWAITING_HANDOVER);
-        order.setAcceptedAt(Instant.now());
-        orderRepository.save(order);
+        if (order.getOrderType() == OrderType.RENTAL) {
+            confirmRentalAgreement(order);
+        } else {
+            order.setStage(OrderStage.AWAITING_HANDOVER);
+            order.setAcceptedAt(Instant.now());
+            orderRepository.save(order);
+        }
         long eventId = recordEvent(order, "ORDER_ACCEPTED", OrderStage.PENDING_RESPONSE.name(),
                 OrderStage.AWAITING_HANDOVER.name(), actorId, null, null);
         notify(order, order.getBuyerId(), "ORDER_ACCEPTED", "ORDER_ACCEPTED:" + eventId,
-                "订单已被接受", "「" + titleOf(order) + "」的订单已被接受，请按约定时间地点交接。", eventId);
+                order.getOrderType() == OrderType.RENTAL ? "租赁约定已确认" : "订单已被接受",
+                "「" + titleOf(order) + "」" + (order.getOrderType() == OrderType.RENTAL
+                        ? "的租赁约定已确认，商品已预约，请按约定时间地点交接"
+                        : "的订单已被接受，请按约定时间地点交接"),
+                eventId);
+    }
+
+    /**
+     * 确认租赁约定：锁商品行（锁顺序：订单行 → 商品行），写占用、按约定生成款项、进入待交接、建立订单会话；
+     * 同事务，失败不留部分成交数据。重复确认由阶段检查与占用唯一约束兜底。
+     */
+    private void confirmRentalAgreement(TradeOrder order) {
+        Item locked = itemRepository.lockById(order.getItemId())
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
+        em.refresh(locked); // 同上下文旧实例强制重读锁后状态
+        if (locked.getReviewStatus() != ReviewStatus.APPROVED || locked.getAvailability() != Availability.AVAILABLE) {
+            throw locked.getAvailability() == Availability.SOLD
+                    ? new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品已售出")
+                    : new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
+        }
+        if (!Boolean.TRUE.equals(locked.getForRent())) {
+            throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品不支持该交易方式");
+        }
+        ItemOccupancy occ = new ItemOccupancy();
+        occ.setItemId(locked.getId());
+        occ.setOrderId(order.getId());
+        occ.setOccupiedAt(Instant.now());
+        try {
+            occupancyRepository.saveAndFlush(occ);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
+        }
+        locked.setAvailability(Availability.OCCUPIED);
+        itemRepository.save(locked);
+
+        createAgreementFunds(order);
+
+        order.setStage(OrderStage.AWAITING_HANDOVER);
+        order.setAcceptedAt(Instant.now());
+        orderRepository.save(order);
+
+        conversationService.getOrCreate(order.getBuyerId(),
+                new ConversationDto.CreateRequest("ORDER", null, order.getId()));
+    }
+
+    /** 按提交时保存的约定金额生成款项（不按商品参考价重算）。 */
+    @SuppressWarnings("unchecked")
+    void createAgreementFunds(TradeOrder order) {
+        Map<String, Object> agreement =
+                order.getSnapshot().get("agreement") instanceof Map<?, ?> a ? (Map<String, Object>) a : Map.of();
+        long baseRent = asLong(agreement.get("baseRentCents"), order.getBaseRentCents());
+        long deposit = asLong(agreement.get("depositCents"), order.getDepositCents());
+        saveFund(order.getId(), FundType.RENT, order.getBuyerId(), order.getOwnerId(),
+                baseRent, SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "租金（约定总额）");
+        if (deposit > 0) {
+            saveFund(order.getId(), FundType.DEPOSIT, order.getBuyerId(), order.getOwnerId(),
+                    deposit, SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "押金（约定）");
+        }
+        long serviceFee = asLong(agreement.get("serviceFeeCents"), null);
+        Long serviceUid = agreement.get("serviceUid") instanceof Number n ? n.longValue() : null;
+        if (serviceFee > 0 && serviceUid != null) {
+            String note = agreement.get("serviceFeeNote") instanceof String s && !s.isBlank() ? s : "服务费";
+            saveFund(order.getId(), FundType.SERVICE_FEE, order.getBuyerId(), serviceUid,
+                    serviceFee, SettlementMethod.OFFLINE, DueContext.AT_RETURN, note);
+        }
+    }
+
+    static long asLong(Object v, Long fallback) {
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        return fallback == null ? 0L : fallback;
+    }
+
+    /** 租期校验（租赁约定与出售共用口径）：起租不早于今天、1–30 天、满足商品租期范围；返回应还日期。 */
+    public LocalDate validateRentalPeriod(Item item, LocalDate startDate, int rentDays) {
+        if (startDate == null || startDate.isBefore(LocalDate.now(ZONE))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "开始日期不能早于今天");
+        }
+        if (rentDays < 1 || rentDays > 30) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "租期须在 1–30 天");
+        }
+        if (item.getMinRentDays() != null && rentDays < item.getMinRentDays()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不满足最短租期 " + item.getMinRentDays() + " 天");
+        }
+        if (item.getMaxRentDays() != null && rentDays > item.getMaxRentDays()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "超过最长租期 " + item.getMaxRentDays() + " 天");
+        }
+        return startDate.plusDays(rentDays);
     }
 
     /** 物主拒绝：reason 必填。 */
@@ -520,6 +573,8 @@ public class TradeOrderService {
         return new OrderDto.DetailResponse(
                 String.valueOf(o.getId()), o.getOrderNo(), o.getOrderType().name(),
                 o.getStage().name(), o.getDisputeFlag(), o.getSourceDemandId(),
+                o.getSourceConversationId(),
+                conversationService.findOrderConversationId(o.getId()).orElse(null),
                 new OrderDto.DetailItem(String.valueOf(o.getItemId()),
                         (String) snapItem.get("title"), firstImageOf(snap), categoryNameOf(snap)),
                 new OrderDto.UserBrief(buyer.getId(), buyer.getNickname()),
@@ -609,14 +664,16 @@ public class TradeOrderService {
         releaseOccupancy(order, Availability.AVAILABLE);
     }
 
-    /** 释放占用并置商品为目标状态（取消→AVAILABLE；完成 SALE→SOLD / RENTAL→归还状态）。 */
+    /** 释放占用并置商品为目标状态（取消→AVAILABLE；完成 SALE→SOLD / RENTAL→归还状态）。
+     *  仅释放本订单拥有的占用；未占用商品的订单（如待确认租赁约定）取消不改变商品状态。 */
     public void releaseOccupancy(TradeOrder order, Availability target) {
         ItemOccupancy occ = occupancyRepository.findByOrderId(order.getId()).orElse(null);
-        if (occ != null) {
-            occ.setReleasedAt(Instant.now());
-            occupancyRepository.deleteByItemIdAndOrderId(order.getItemId(), order.getId());
-            em.flush();
+        if (occ == null) {
+            return;
         }
+        occ.setReleasedAt(Instant.now());
+        occupancyRepository.deleteByItemIdAndOrderId(order.getItemId(), order.getId());
+        em.flush();
         Item item = itemRepository.findById(order.getItemId()).orElse(null);
         if (item != null && (item.getAvailability() == Availability.OCCUPIED
                 || item.getAvailability() == Availability.RENTING_OUT)) {

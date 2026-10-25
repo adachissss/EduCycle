@@ -50,6 +50,10 @@ public class TradeOrder {
     @Column(name = "source_demand_id")
     private Long sourceDemandId;
 
+    /** 来源商品会话（租赁约定从商品会话发起；不加外键，服务层校验） */
+    @Column(name = "source_conversation_id")
+    private Long sourceConversationId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "order_type", nullable = false, length = 8)
     private OrderType orderType;
@@ -62,8 +66,8 @@ public class TradeOrder {
     @Column(name = "dispute_flag", nullable = false)
     private Boolean disputeFlag = false;
 
-    /** 单价（分）：出售为售价，租赁为日租金 */
-    @Column(name = "unit_price_cents", nullable = false)
+    /** 单价（分）：出售为售价；租赁为空，租金以约定总额 base_rent_cents 为准 */
+    @Column(name = "unit_price_cents")
     private Long unitPriceCents;
 
     @JdbcTypeCode(SqlTypes.SMALLINT)
