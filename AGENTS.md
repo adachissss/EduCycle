@@ -8,7 +8,8 @@
 ### 服务启动与局域网访问
 - 一键启动/停止/状态：`./deploy/start.sh`（`stop` / `status` / `stop-all`）。幂等；后端 jar 落后源码时自动重新打包。日志在 `deploy/logs/`。
 - 端口：学生端 5173、管理端 5174、后端 8080（健康检查 `/actuator/health`）、PostgreSQL 5432（docker 容器 `educycle-postgres`）。
-- 前端以 `--host` 启动（绑定所有网卡）：局域网设备（同一 Wi-Fi）用本机 Wi-Fi IP 直接访问 `http://<本机IP>:5173/`、`http://<本机IP>:5174/admin/`。前端走同源 `/api` 反代到 8080，无需 CORS 配置；本机 Wi-Fi IP 用 `ip -4 -o addr show` 查（wlp 接口）。CDP 调试口 9222 保持仅本机。
+- 前端以 `--host` 启动（绑定所有网卡）：局域网设备（同一 Wi-Fi）用本机 Wi-Fi IP 直接访问 `http://<本机IP>:5173/`、`http://<本机IP>:5174/admin/`。本机 Wi-Fi IP 用 `ip -4 -o addr show` 查（wlp 接口）。CDP 调试口 9222 保持仅本机。
+- 局域网 403 的两个来源（均已配置）：① Vite dev server 的 Host 校验——vite.config 中 `server.allowedHosts: true`（IPv6/主机名不放行会 403）；② 后端 CORS——`SecurityConfig` 用 `setAllowedOriginPatterns` 放行 5173/5174 端口的任意主机（浏览器经 Vite 同源反代请求 `/api` 时仍携带页面 Origin，局域网 IP 不放行会 403）。
 
 ### 前端 UI 验证（所有 agent 通用）
 统一用全局安装的 Playwright CLI + 系统 Chrome（`npm i -g playwright`，已装，版本见 `npx playwright --version`），不引入项目依赖。
