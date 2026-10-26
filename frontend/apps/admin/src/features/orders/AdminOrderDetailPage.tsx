@@ -37,6 +37,8 @@ import {
   StatusTag,
   formatCentsYuan,
   formatDateTime,
+  orderStageColor,
+  orderStageLabel,
   useFileUrl,
 } from '@educycle/shared';
 
@@ -116,7 +118,13 @@ export function AdminOrderDetailPage() {
         extra={
           <Space size={6} wrap>
             <StatusTag value={order.orderType} meta={ORDER_TYPE_META} />
-            <StatusTag value={order.stage} meta={ORDER_STAGE_META} />
+            <StatusTag
+              value={order.stage}
+              meta={{
+                ...ORDER_STAGE_META,
+                [order.stage]: { label: orderStageLabel(order.stage, order.orderType), color: orderStageColor(order.stage) },
+              }}
+            />
             {order.disputeFlag && <Tag color="red">争议中</Tag>}
             {!terminal && (
               <Button danger icon={<ExclamationCircleOutlined />} onClick={() => setCloseOpen(true)}>
@@ -149,7 +157,7 @@ export function AdminOrderDetailPage() {
           </div>
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
             <RowLine
-              k={order.orderType === 'RENTAL' ? `日租 × ${order.amounts.rentDays ?? '—'} 天` : '售价'}
+              k={order.orderType === 'RENTAL' ? `约定总租金（${order.amounts.rentDays ?? '—'} 天）` : '售价'}
               v={formatCentsYuan(order.orderType === 'RENTAL' ? order.amounts.baseRentCents : order.amounts.unitPriceCents)}
             />
             {order.orderType === 'RENTAL' && (
@@ -167,6 +175,23 @@ export function AdminOrderDetailPage() {
             <RowLine k="面交时间" v={formatDateTime(order.schedule.meetingTime, true)} />
             {order.schedule.returnMeetingPlace && <RowLine k="归还面交点" v={order.schedule.returnMeetingPlace} />}
             {order.schedule.returnMeetingTime && <RowLine k="归还时间" v={formatDateTime(order.schedule.returnMeetingTime, true)} />}
+          </div>
+          <div style={{ marginTop: 10, display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
+            {order.sourceConversationId && (
+              <Typography.Link onClick={() => navigate(`/admin/conversations/${order.sourceConversationId}`)}>
+                协商会话（来源商品会话）
+              </Typography.Link>
+            )}
+            {order.orderConversationId && (
+              <Typography.Link onClick={() => navigate(`/admin/conversations/${order.orderConversationId}`)}>
+                订单会话
+              </Typography.Link>
+            )}
+            {!order.sourceConversationId && !order.orderConversationId && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                无关联会话
+              </Typography.Text>
+            )}
           </div>
         </Card>
 

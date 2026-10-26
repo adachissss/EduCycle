@@ -7,10 +7,11 @@ import { useNavigate, useParams } from 'react-router-dom';
 import {
   getAdminConversation,
   hideAdminMessage,
+  listAdminConversationAgreements,
   listAdminConversationMessages,
   showAdminMessage,
 } from '@educycle/api';
-import type { Message } from '@educycle/api';
+import type { Message, RentalAgreementSummary } from '@educycle/api';
 import {
   AiContentReviewBlock,
   CONVERSATION_KIND_META,
@@ -18,9 +19,13 @@ import {
   ErrorState,
   LoadingBlock,
   MESSAGE_VISIBILITY_META,
+  ORDER_STAGE_META,
   PageHeader,
   StatusTag,
+  formatCentsYuan,
   formatDateTime,
+  orderStageColor,
+  orderStageLabel,
   useErrorHandler,
   useFileUrl,
   useReasonModal,
@@ -50,6 +55,14 @@ export function AdminConversationDetailPage() {
     queryKey: ['admin', 'conversations', 'detail', id],
     queryFn: () => getAdminConversation(id!),
     enabled: !!id,
+  });
+
+  // 商品会话的租赁约定（只读排查：待确认/历史记录）
+  const agreementsQ = useQuery({
+    queryKey: ['admin', 'agreements', id],
+    queryFn: () => listAdminConversationAgreements(id!),
+    enabled: !!id && convQ.data?.kind === 'ITEM',
+    retry: false,
   });
 
   const load = useCallback(async (cursor?: string) => {
@@ -251,6 +264,22 @@ export function AdminConversationDetailPage() {
         </Space>
       </Card>
 
+      {/* 租赁约定（商品会话；只读排查） */}
+      {conv.kind === 'ITEM' &&
+        (agreementsQ.data?.currentPending != null || (agreementsQ.data?.records.items.length ?? 0) > 0) && (
+          <Card size="small" style={{ marginBottom: 12 }}>
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Typography.Text strong>租赁约定</Typography.Text>
+              {agreementsQ.data!.currentPending && (
+                <AdminAgreementRow a={agreementsQ.data!.currentPending} />
+              )}
+              {agreementsQ.data!.records.items.map((a) => (
+                <AdminAgreementRow key={a.id} a={a} />
+              ))}
+            </Space>
+          </Card>
+        )}
+
       {/* 消息列表（游标翻页，含 HIDDEN 原文） */}
       <Card size="small">
         {hasMoreOlder && (
@@ -336,5 +365,53 @@ function AdminImagePreview({ fileId }: { fileId: string | null }) {
       alt="消息图片"
       style={{ maxHeight: 96, maxWidth: 160, borderRadius: 6, display: 'block' }}
     />
+  );
+}
+
+/** 租赁约定行（只读）：状态 + 约定摘要 + 订单入口。 */
+function AdminAgreementRow({ a }: { a: RentalAgreementSummary }) {
+  const navigate = useNavigate();
+  const pending = a.stage === 'PENDING_RESPONSE';
+  return (
+    <div style={{ background: '#fafafa', borderRadius: 10, padding: 10 }}>
+      <Space size={8} wrap>
+        <StatusTag
+          value={a.stage}
+          meta={{
+            ...ORDER_STAGE_META,
+            [a.stage]: { label: orderStageLabel(a.stage, 'RENTAL'), color: orderStageColor(a.stage) },
+          }}
+        />
+        <Typography.Text strong style={{ fontSize: 13 }}>
+          {a.orderNo}
+        </Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {a.startDate} 起 {a.rentDays} 天，{a.returnDueDate} 应还
+        </Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          约定租金 {formatCentsYuan(a.baseRentCents)} · 押金 {a.depositCents > 0 ? formatCentsYuan(a.depositCents) : '无'}
+        </Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          面交时应付 {formatCentsYuan(a.dueAtHandoverCents)}
+        </Typography.Text>
+        {pending && a.responseDeadlineAt && (
+          <Typography.Text type="warning" style={{ fontSize: 12 }}>
+            待确认，{formatDateTime(a.responseDeadlineAt)} 前处理
+          </Typography.Text>
+        )}
+      </Space>
+      {a.agreementNote && (
+        <div style={{ marginTop: 4 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            说明：{a.agreementNote}
+          </Typography.Text>
+        </div>
+      )}
+      <div style={{ marginTop: 6 }}>
+        <Button size="small" type="link" style={{ padding: 0 }} onClick={() => navigate(`/admin/orders/${a.id}`)}>
+          查看订单 →
+        </Button>
+      </div>
+    </div>
   );
 }
