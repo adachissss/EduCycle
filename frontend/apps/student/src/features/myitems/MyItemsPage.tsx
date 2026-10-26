@@ -103,6 +103,16 @@ export function MyItemsPage() {
         <Button size="small" icon={<EyeOutlined />} onClick={() => navigate(`/items/${it.id}`)}>
           查看
         </Button>
+        {it.occupyingOrderId && (
+          <Button size="small" onClick={() => navigate(`/orders/${it.occupyingOrderId}`)}>
+            占用订单
+          </Button>
+        )}
+        {it.occupyingOrderId && (
+          <Button size="small" onClick={() => navigate(`/orders/${it.occupyingOrderId}`)}>
+            占用订单
+          </Button>
+        )}
         <Tooltip title={locked ? '当前状态不可编辑' : undefined}>
           <Button size="small" disabled={locked} onClick={() => navigate(`/items/${it.id}/edit`)}>
             编辑

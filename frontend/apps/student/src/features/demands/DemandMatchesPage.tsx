@@ -15,7 +15,6 @@ import {
   ExclamationOutlined,
   MessageOutlined,
   RobotOutlined,
-  ShoppingOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSession } from '../../store/session';
@@ -26,11 +25,9 @@ import {
   getAiTask,
   getDemand,
   getDemandMatches,
-  getItem,
 } from '@educycle/api';
-import type { DemandMatchCandidate, ItemDetail } from '@educycle/api';
+import type { DemandMatchCandidate } from '@educycle/api';
 import { EmptyState, ErrorState, FileImage, LoadingBlock, PageHeader, formatCentsYuan } from '@educycle/shared';
-import { OrderQuoteDrawer } from '../orders/OrderQuoteDrawer';
 
 /** AI 重排后的候选（附 AI 分数与理由；未命中 AI 时 undefined）。 */
 interface RankedCandidate {
@@ -41,7 +38,7 @@ interface RankedCandidate {
 
 /**
  * 求租匹配页（09 §3.5）：规则候选（硬条件已过滤）+ AI 智能重排（12 §3.4）；
- * 候选卡片：查看商品 / 咨询（ITEM 会话）/ 去下单（试算抽屉携带 sourceDemandId）。
+ * 候选卡片：查看商品 / 联系协商（进入商品会话，携带来源需求；不直接下单）。
  */
 export function DemandMatchesPage() {
   const { id } = useParams<{ id: string }>();
@@ -116,33 +113,20 @@ export function DemandMatchesPage() {
     [],
   );
 
-  // —— 咨询候选商品物主（ITEM 会话，幂等） ——
+  // —— 联系协商：建立商品会话并携带来源需求（租赁约定在会话内发起，不直接下单） ——
   const convMut = useMutation({
     mutationFn: (itemId: string) => createConversation({ kind: 'ITEM', itemId }),
-    onSuccess: (conv) => navigate(`/conversations/${conv.id}`),
+    onSuccess: (conv) => navigate(`/conversations/${conv.id}?demandId=${id}`),
     onError: (err) => {
       const code = errorCode(err);
       if (code === 'VERIFICATION_REQUIRED') {
-        message.warning('完成校园认证后即可咨询');
+        message.warning('完成校园认证后即可联系协商');
         navigate('/verification');
       } else {
-        message.error(err instanceof Error ? err.message : '发起咨询失败，请重试');
+        message.error(err instanceof Error ? err.message : '发起会话失败，请重试');
       }
     },
   });
-
-  // —— 去下单：取商品详情后打开试算抽屉（携带 sourceDemandId） ——
-  const [quoteItem, setQuoteItem] = useState<ItemDetail | null>(null);
-  const [quoteOpen, setQuoteOpen] = useState(false);
-  const openQuote = async (itemId: string) => {
-    try {
-      const item = await getItem(itemId);
-      setQuoteItem(item);
-      setQuoteOpen(true);
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : '商品加载失败，可能已下架');
-    }
-  };
 
   if (demandQ.isLoading) return <LoadingBlock tip="加载中" />;
   if (demandQ.isError) {
@@ -246,19 +230,9 @@ export function DemandMatchesPage() {
               consulting={convMut.isPending}
               onView={() => navigate(`/items/${c.itemId}`)}
               onConsult={() => convMut.mutate(c.itemId)}
-              onOrder={() => void openQuote(c.itemId)}
             />
           ))}
         </div>
-      )}
-
-      {quoteItem && (
-        <OrderQuoteDrawer
-          open={quoteOpen}
-          onClose={() => setQuoteOpen(false)}
-          item={quoteItem}
-          sourceDemandId={demand.id}
-        />
       )}
     </div>
   );
@@ -272,7 +246,6 @@ function MatchCard({
   consulting,
   onView,
   onConsult,
-  onOrder,
 }: {
   c: DemandMatchCandidate;
   aiScore?: number;
@@ -280,7 +253,6 @@ function MatchCard({
   consulting: boolean;
   onView: () => void;
   onConsult: () => void;
-  onOrder: () => void;
 }) {
   return (
     <Card size="small" styles={{ body: { display: 'flex', gap: 12, alignItems: 'flex-start' } }}>
@@ -319,11 +291,8 @@ function MatchCard({
           <Button size="small" onClick={onView}>
             查看商品
           </Button>
-          <Button size="small" icon={<MessageOutlined />} loading={consulting} onClick={onConsult}>
-            咨询
-          </Button>
-          <Button size="small" type="primary" icon={<ShoppingOutlined />} onClick={onOrder}>
-            去下单
+          <Button size="small" type="primary" icon={<MessageOutlined />} loading={consulting} onClick={onConsult}>
+            联系协商
           </Button>
         </Space>
       </div>

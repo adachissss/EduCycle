@@ -528,7 +528,7 @@ export function HomePage() {
               <Alert
                 type="warning"
                 showIcon
-                message={`你有 ${todos.pendingResponse} 单待响应，超时将自动取消`}
+                message={`你有 ${todos.pendingResponse} 单待响应（租赁单需你确认约定），超时将自动取消`}
                 action={
                   <a onClick={() => navigate('/orders?tab=sold')}>
                     去处理 <RightOutlined />
