@@ -229,6 +229,28 @@ public class RentalAgreementService {
         return toCreateResponse(order, true);
     }
 
+    /** 后台排查（REVIEWER/ADMIN）：会话的租赁约定记录，无参与者校验。 */
+    @Transactional(readOnly = true)
+    public RentalAgreementDto.ListResponse adminList(long conversationId, PageQuery page) {
+        Conversation conv = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "会话不存在"));
+        if (conv.getKind() != Conversation.Kind.ITEM || conv.getItemId() == null) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "该会话不是商品会话");
+        }
+        Page<TradeOrder> p = orderRepository.agreementPage(conversationId, page.toPageable());
+        List<RentalAgreementDto.Summary> items = new ArrayList<>();
+        for (TradeOrder o : p.getContent()) {
+            items.add(toSummary(o, 0L));
+        }
+        RentalAgreementDto.Summary currentPending = orderRepository
+                .findFirstBySourceConversationIdAndOrderTypeAndStage(
+                        conversationId, OrderType.RENTAL, OrderStage.PENDING_RESPONSE)
+                .map(o -> toSummary(o, 0L)).orElse(null);
+        return new RentalAgreementDto.ListResponse(
+                PageResponse.of(items, p.getNumber(), p.getSize(), p.getTotalElements()),
+                currentPending);
+    }
+
     /** 约定记录（参与者）：标准分页 + 当前待确认约定。 */
     @Transactional(readOnly = true)
     public RentalAgreementDto.ListResponse list(long me, long conversationId, PageQuery page) {

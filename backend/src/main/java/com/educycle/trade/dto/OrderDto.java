@@ -175,6 +175,8 @@ public final class OrderDto {
             @JsonSerialize(using = ToStringSerializer.class) Long sourceConversationId,
             /** 订单会话（确认后创建）。 */
             @JsonSerialize(using = ToStringSerializer.class) Long orderConversationId,
+            /** 待响应截止时间（其余阶段为 null）。 */
+            Instant responseDeadlineAt,
             DetailItem item,
             UserBrief buyer,
             UserBrief owner,

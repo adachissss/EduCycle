@@ -6,6 +6,8 @@ import com.educycle.infrastructure.web.PageResponse;
 import com.educycle.messaging.dto.ConversationDto;
 import com.educycle.messaging.dto.MessageDto;
 import com.educycle.messaging.service.ConversationService;
+import com.educycle.trade.dto.RentalAgreementDto;
+import com.educycle.trade.service.RentalAgreementService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -27,9 +29,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminConversationController {
 
     private final ConversationService conversationService;
+    private final RentalAgreementService rentalAgreementService;
 
-    public AdminConversationController(ConversationService conversationService) {
+    public AdminConversationController(ConversationService conversationService,
+                                       RentalAgreementService rentalAgreementService) {
         this.conversationService = conversationService;
+        this.rentalAgreementService = rentalAgreementService;
     }
 
     /** 会话排查列表（kind/participantId 可选过滤，按最近消息时间倒序）。 */
@@ -44,6 +49,12 @@ public class AdminConversationController {
     @GetMapping("/conversations/{id}")
     public ConversationDto.AdminListItem detail(@PathVariable("id") long id) {
         return conversationService.adminDetail(id);
+    }
+
+    /** 商品会话的租赁约定记录（含当前待确认约定）。 */
+    @GetMapping("/conversations/{id}/rental-agreements")
+    public RentalAgreementDto.ListResponse rentalAgreements(@PathVariable("id") long id, @Valid PageQuery page) {
+        return rentalAgreementService.adminList(id, page);
     }
 
     /** 消息原文（含 HIDDEN，倒序翻页）。 */

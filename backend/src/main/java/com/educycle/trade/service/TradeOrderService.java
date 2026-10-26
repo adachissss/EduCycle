@@ -575,6 +575,7 @@ public class TradeOrderService {
                 o.getStage().name(), o.getDisputeFlag(), o.getSourceDemandId(),
                 o.getSourceConversationId(),
                 conversationService.findOrderConversationId(o.getId()).orElse(null),
+                o.getResponseDeadlineAt(),
                 new OrderDto.DetailItem(String.valueOf(o.getItemId()),
                         (String) snapItem.get("title"), firstImageOf(snap), categoryNameOf(snap)),
                 new OrderDto.UserBrief(buyer.getId(), buyer.getNickname()),
