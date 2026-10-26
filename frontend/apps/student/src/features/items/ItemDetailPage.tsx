@@ -20,7 +20,6 @@ import {
 import {
   EditOutlined,
   MessageOutlined,
-  ShopOutlined,
   StopOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -33,7 +32,6 @@ import {
   publishItem,
   setItemShelf,
 } from '@educycle/api';
-import { OrderQuoteDrawer } from '../orders/OrderQuoteDrawer';
 import { NewCaseModal } from '../governance/NewCaseModal';
 import type { NewCasePreset } from '../governance/NewCaseModal';
 import {
@@ -62,7 +60,6 @@ export function ItemDetailPage() {
   const queryClient = useQueryClient();
   const user = useSession((s) => s.user);
   const [contactOpen, setContactOpen] = useState(false);
-  const [quoteOpen, setQuoteOpen] = useState(false);
   const [casePreset, setCasePreset] = useState<NewCasePreset | null>(null);
   // 当前主图（多图时缩略图点击切换；切换商品时回到第一张）
   const [activeImage, setActiveImage] = useState(0);
@@ -312,27 +309,19 @@ export function ItemDetailPage() {
           />
         ) : (
           <Space wrap>
-            {item.forSale ? (
-              <Tooltip title={busy ? busyTip : undefined}>
-                <Button type="primary" disabled={busy} icon={<ShopOutlined />} onClick={() => setQuoteOpen(true)}>
-                  立即购买
-                </Button>
-              </Tooltip>
-            ) : (
+            <Tooltip title={item.availability === 'SOLD' ? '已售出' : busy ? busyTip : undefined}>
               <Button
                 type="primary"
                 icon={<MessageOutlined />}
                 disabled={item.availability === 'SOLD'}
                 onClick={() => setContactOpen(true)}
               >
-                联系物主
+                联系卖家
               </Button>
-            )}
-            {item.forRent && (
-              <Button icon={<MessageOutlined />} disabled={item.availability === 'SOLD'} onClick={() => setContactOpen(true)}>
-                协商租赁
-              </Button>
-            )}
+            </Tooltip>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              出售与租赁均在会话内协商，物主发送交易约定，双方确认后线下交接。
+            </Typography.Text>
             <Typography.Link
               onClick={() =>
                 setCasePreset({ kind: 'CONTENT_REPORT', targetType: 'ITEM', targetId: item.id, summary: item.title })
@@ -352,9 +341,9 @@ export function ItemDetailPage() {
         onClose={() => setCasePreset(null)}
       />
 
-      {/* 联系物主确认 */}
+      {/* 联系卖家确认 */}
       <Modal
-        title="联系物主"
+        title="联系卖家"
         open={contactOpen}
         onCancel={() => setContactOpen(false)}
         onOk={() => contactMut.mutate()}
@@ -362,12 +351,9 @@ export function ItemDetailPage() {
         okText="发送"
       >
         <Typography.Text type="secondary">
-          将为你与物主建立商品咨询会话（同一商品仅一个会话）。{item.forRent ? '会话内可填写租赁约定（租金、押金、租期、交接安排），物主确认后商品锁定。' : ''}未认证账号将无法联系。
+          将为你与物主建立商品会话（同一商品仅一个会话）。物主会在会话内发送交易约定（价格/押金/租期、交接安排），双方确认同一版本后商品锁定，款项面交时线下处理。未认证账号将无法联系。
         </Typography.Text>
       </Modal>
-
-      {/* 试算下单抽屉 */}
-      {item && <OrderQuoteDrawer open={quoteOpen} onClose={() => setQuoteOpen(false)} item={item} />}
     </div>
   );
 }

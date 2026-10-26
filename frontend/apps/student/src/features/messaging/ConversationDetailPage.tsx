@@ -14,12 +14,12 @@ import {
   getConversation,
   getItem,
   listConversationMessages,
-  listRentalAgreements,
+  listTradeAgreements,
   markConversationRead,
   sendMessage,
   uploadFile,
 } from '@educycle/api';
-import type { Message } from '@educycle/api';
+import type { Message, TradeAgreementSummary } from '@educycle/api';
 import {
   AvatarImage,
   CONVERSATION_KIND_META,
@@ -32,8 +32,9 @@ import { useSession } from '../../store/session';
 import { useIsMobile } from '../../layout/AppShell';
 import { NewCaseModal } from '../governance/NewCaseModal';
 import type { NewCasePreset } from '../governance/NewCaseModal';
-import { RentalAgreementCard } from './RentalAgreementCard';
-import { RentalAgreementDrawer } from './RentalAgreementDrawer';
+import { TradeAgreementCard } from './TradeAgreementCard';
+import { TradeMessageCard } from './TradeMessageCard';
+import { TradeAgreementDrawer } from './TradeAgreementDrawer';
 
 /** 本地待发消息（发送中/失败；重发复用同一 clientMsgId）。 */
 interface PendingMessage {
@@ -100,14 +101,15 @@ export function ConversationDetailPage() {
     enabled: !!id,
   });
 
-  // —— 租赁约定（05 §3.5）：商品会话内的待确认卡片与发起入口 ——
+  // —— 交易约定（05 §3.5）：商品会话内的待确认卡片与发起入口（仅卖家发起/修改） ——
   const [searchParams] = useSearchParams();
   const demandIdParam = searchParams.get('demand') ?? undefined;
   const [agreementOpen, setAgreementOpen] = useState(false);
+  const [editingAgreement, setEditingAgreement] = useState<TradeAgreementSummary | null>(null);
 
   const isItemConv = convQ.data?.kind === 'ITEM' && !!convQ.data.item;
   const convItemId = convQ.data?.item?.id;
-  // 取商品详情：判断本人是否为物主（物主不发起约定）；与抽屉共用缓存
+  // 取商品详情：判断本人是否为物主（约定仅物主/卖家发起）；与抽屉共用缓存
   const convItemQ = useQuery({
     queryKey: ['items', 'detail', convItemId],
     queryFn: () => getItem(convItemId!),
@@ -117,13 +119,48 @@ export function ConversationDetailPage() {
   const isItemOwner = !!convItemQ.data && convItemQ.data.owner.id === meId;
   const agreementsQ = useQuery({
     queryKey: ['agreements', id],
-    queryFn: () => listRentalAgreements(id!),
+    queryFn: () => listTradeAgreements(id!),
     enabled: !!id && isItemConv,
   });
   const currentPending = agreementsQ.data?.currentPending ?? null;
   const refreshAgreements = useCallback(
     () => void queryClient.invalidateQueries({ queryKey: ['agreements'] }),
     [queryClient],
+  );
+  const openSendDrawer = () => {
+    setEditingAgreement(null);
+    setAgreementOpen(true);
+  };
+  const openEditDrawer = (agreement: TradeAgreementSummary) => {
+    setEditingAgreement(agreement);
+    setAgreementOpen(true);
+  };
+  /** 卡片动作成功后：重载最新消息（卡片内容随后端最新态刷新）+ 约定/订单缓存。 */
+  const refreshMessages = useCallback(async () => {
+    if (!id) return;
+    try {
+      const page = await listConversationMessages(id, { limit: PAGE });
+      if (!unmountedRef.current) {
+        for (const m of page.messages) seenIdsRef.current.add(m.id);
+        setEntries(page.messages.map((m) => ({ key: m.id, server: m })));
+      }
+    } catch {
+      /* 刷新失败忽略，轮询会补 */
+    }
+  }, [id]);
+  const onTradeChanged = useCallback(() => {
+    refreshAgreements();
+    void queryClient.invalidateQueries({ queryKey: ['orders'] });
+    void queryClient.invalidateQueries({ queryKey: ['items'] });
+    void queryClient.invalidateQueries({ queryKey: ['my-items'] });
+    void refreshMessages();
+  }, [refreshAgreements, queryClient, refreshMessages]);
+  /** 消息卡片"修改"：按当前待确认约定打开抽屉（参与者均可编辑，后端同口径）。 */
+  const onTradeEdit = useCallback(
+    (agreementId: string) => {
+      if (currentPending?.id === agreementId) openEditDrawer(currentPending);
+    },
+    [currentPending],
   );
 
   // —— 已读：防抖上报（仅“已展示”的消息：页面可见且消息区在底部；上翻/隐藏时保留未读） ——
@@ -467,18 +504,22 @@ export function ConversationDetailPage() {
               ) : null}
             </div>
           </div>
-          {isItemConv && itemRef && !isItemOwner && !currentPending && (
-            <Button type="primary" ghost size="small" onClick={() => setAgreementOpen(true)}>
-              发起租赁约定
+          {isItemConv && itemRef && isItemOwner && !currentPending && (
+            <Button type="primary" ghost size="small" onClick={openSendDrawer}>
+              发送交易约定
             </Button>
           )}
         </Space>
       </Card>
 
-      {/* 待确认租赁约定卡片（会话内展示；确认/拒绝/撤回动作与订单入口） */}
+      {/* 待确认交易约定卡片（会话内展示；确认/修改/拒绝/撤回动作与订单入口） */}
       {isItemConv && itemRef && currentPending && (
         <div style={{ flexShrink: 0 }}>
-          <RentalAgreementCard agreement={currentPending} onChanged={refreshAgreements} />
+          <TradeAgreementCard
+            agreement={currentPending}
+            onEdit={() => openEditDrawer(currentPending)}
+            onChanged={refreshAgreements}
+          />
         </div>
       )}
 
@@ -542,8 +583,19 @@ export function ConversationDetailPage() {
                   没有更早的消息了
                 </div>
               )}
-              {renderMessages(entries, meId, resend, (m) =>
-                setCasePreset({ kind: 'CONTENT_REPORT', targetType: 'MESSAGE', targetId: m.id, summary: m.text || '（图片消息）' }),
+              {renderMessages(
+                entries,
+                meId,
+                resend,
+                (m) =>
+                  setCasePreset({
+                    kind: 'CONTENT_REPORT',
+                    targetType: 'MESSAGE',
+                    targetId: m.id,
+                    summary: m.text || (m.type === 'TRADE' ? '（交易卡片）' : '（图片消息）'),
+                  }),
+                onTradeEdit,
+                onTradeChanged,
               )}
             </>
           )}
@@ -623,12 +675,14 @@ export function ConversationDetailPage() {
       {/* 08 举报此消息 */}
       <NewCaseModal open={!!casePreset} preset={casePreset} onClose={() => setCasePreset(null)} />
 
-      {/* 发起租赁约定抽屉（商品会话，租客填写约定条件） */}
+      {/* 交易约定抽屉（商品会话，卖家发送/修改约定条件） */}
       {isItemConv && itemRef && (
-        <RentalAgreementDrawer
+        <TradeAgreementDrawer
           open={agreementOpen}
           onClose={() => setAgreementOpen(false)}
+          conversationId={id!}
           item={{ id: itemRef.id, title: itemRef.title }}
+          editing={editingAgreement}
           sourceDemandId={demandIdParam}
           onChanged={refreshAgreements}
         />
@@ -666,6 +720,8 @@ function renderMessages(
   meId: string,
   onResend: (local: PendingMessage) => void,
   onReport: (m: Message) => void,
+  onTradeEdit: (agreementId: string) => void,
+  onTradeChanged: () => void,
 ): ReactNode[] {
   const nodes: ReactNode[] = [];
   let group: { isMine: boolean; items: Array<{ key: string; entry: ChatEntry; time: string }> } | null = null;
@@ -688,7 +744,16 @@ function renderMessages(
         }}
       >
         {g.items.map((m, idx) => (
-          <MessageBubble key={m.key} entry={m.entry} isMine={g.isMine} margin={idx === 0 ? 0 : 10} onResend={onResend} onReport={onReport} />
+          <MessageBubble
+            key={m.key}
+            entry={m.entry}
+            isMine={g.isMine}
+            margin={idx === 0 ? 0 : 10}
+            onResend={onResend}
+            onReport={onReport}
+            onTradeEdit={onTradeEdit}
+            onTradeChanged={onTradeChanged}
+          />
         ))}
         <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 4, padding: '0 4px' }}>{last.time}</div>
       </div>,
@@ -744,12 +809,16 @@ function MessageBubble({
   margin,
   onResend,
   onReport,
+  onTradeEdit,
+  onTradeChanged,
 }: {
   entry: ChatEntry;
   isMine: boolean;
   margin: number;
   onResend: (local: PendingMessage) => void;
   onReport: (m: Message) => void;
+  onTradeEdit: (agreementId: string) => void;
+  onTradeChanged: () => void;
 }) {
   if ('local' in entry) {
     const p = entry.local;
@@ -792,6 +861,27 @@ function MessageBubble({
     return (
       <div style={{ marginTop: margin, fontSize: 12, color: '#bfbfbf', fontStyle: 'italic', padding: '6px 4px' }}>
         该消息已被隐藏
+      </div>
+    );
+  }
+
+  // TRADE 卡片：独立布局（不套气泡），trade 视图缺失时回退文本气泡
+  if (m.type === 'TRADE' && m.trade) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: isMine ? 'flex-end' : 'flex-start', marginTop: margin }}>
+        <TradeMessageCard
+          card={m.trade}
+          fallbackText={m.text ?? ''}
+          onEdit={() => onTradeEdit(m.trade!.orderId)}
+          onChanged={onTradeChanged}
+        />
+        {!isMine && (
+          <div style={{ marginTop: 2, padding: '0 4px' }}>
+            <Typography.Link style={{ fontSize: 12, color: '#bfbfbf' }} onClick={() => onReport(m)}>
+              举报此消息
+            </Typography.Link>
+          </div>
+        )}
       </div>
     );
   }

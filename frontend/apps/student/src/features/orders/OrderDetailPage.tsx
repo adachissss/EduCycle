@@ -63,7 +63,6 @@ import {
   useReasonModal,
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
-import { FundSection } from './FundSection';
 import { NewCaseModal } from '../governance/NewCaseModal';
 import type { NewCasePreset } from '../governance/NewCaseModal';
 
@@ -174,18 +173,17 @@ export function OrderDetailPage() {
   const refresh = () => {
     void orderQ.refetch();
     void handoversQ.refetch();
-    qc.invalidateQueries({ queryKey: ['orders', 'funds', id] });
     qc.invalidateQueries({ queryKey: ['orders', 'reviews', id] });
     qc.invalidateQueries({ queryKey: ['orders', 'list'] });
   };
 
   const reasonModal = useReasonModal();
 
-  // —— 订单动作 ——
+  // —— 订单动作（accept=对当前修订号的确认） ——
   const orderAct = useMutation({
     mutationFn: (a: { action: 'accept' | 'reject' | 'withdraw'; reason?: string }) => {
-      if (a.action === 'accept') return acceptOrder(id!);
-      if (a.action === 'reject') return rejectOrder(id!, a.reason);
+      if (a.action === 'accept') return acceptOrder(id!, order?.agreement?.revision ?? 0);
+      if (a.action === 'reject') return rejectOrder(id!, a.reason ?? '');
       return withdrawOrder(id!);
     },
     onSuccess: () => {
@@ -203,48 +201,16 @@ export function OrderDetailPage() {
       refresh();
     },
   });
-  // —— 变更 ——
-  const [changeType, setChangeType] = useState<'CANCEL' | 'RESCHEDULE' | 'RETURN_SCHEDULE' | 'AMOUNT_ADJUST' | null>(null);
+  // —— 变更（已锁定约定仅支持取消申请） ——
+  const [changeType, setChangeType] = useState<'CANCEL' | null>(null);
   const [cReason, setCReason] = useState('');
-  const [cPlace, setCPlace] = useState<string | undefined>(undefined);
-  const [cTime, setCTime] = useState<dayjs.Dayjs | null>(null);
-  const [cReturnDate, setCReturnDate] = useState<dayjs.Dayjs | null>(null);
-  const [cReturnPlace, setCReturnPlace] = useState<string | undefined>(undefined);
-  const [cReturnTime, setCReturnTime] = useState<dayjs.Dayjs | null>(null);
-  const [cNote, setCNote] = useState('');
-  const [cFundType, setCFundType] = useState('ADJUSTMENT');
-  const [cAmount, setCAmount] = useState<number | null>(null);
-  const [cPayer, setCPayer] = useState('');
-  const [cSettlement, setCSettlement] = useState('CASH');
-  const [cAgainst, setCAgainst] = useState<string | undefined>(undefined);
 
   const changeMut = useMutation({
     mutationFn: (a: { action: 'propose' | 'accept' | 'reject' | 'withdraw'; change?: OrderChangeInline; reason?: string }) => {
       if (a.action === 'accept' && a.change) return acceptChange(a.change.id);
       if (a.action === 'reject' && a.change) return rejectChange(a.change.id, a.reason ?? '');
       if (a.action === 'withdraw' && a.change) return withdrawChange(a.change.id);
-      const proposal: Record<string, unknown> = {};
-      if (changeType === 'CANCEL') proposal.reason = cReason;
-      if (changeType === 'RESCHEDULE') {
-        proposal.meetingPlaceId = cPlace;
-        proposal.meetingTime = cTime?.toISOString();
-      }
-      if (changeType === 'RETURN_SCHEDULE') {
-        proposal.returnDate = cReturnDate?.format('YYYY-MM-DD');
-        proposal.returnMeetingPlaceId = cReturnPlace;
-        proposal.returnMeetingTime = cReturnTime?.toISOString();
-        if (cNote) proposal.note = cNote;
-      }
-      if (changeType === 'AMOUNT_ADJUST') {
-        proposal.fundType = cFundType;
-        proposal.amountCents = Math.round((cAmount ?? 0) * 100);
-        proposal.payerId = cPayer;
-        proposal.payeeId = iAmOwner ? order!.buyer.id : order!.owner.id;
-        proposal.settlement = cSettlement;
-        if (cSettlement === 'DEPOSIT_OFFSET') proposal.againstFundId = cAgainst;
-        if (cNote) proposal.note = cNote;
-      }
-      return proposeChange({ orderId: id!, changeType: changeType!, proposal });
+      return proposeChange({ orderId: id!, changeType: 'CANCEL', proposal: { reason: cReason } });
     },
     onSuccess: () => {
       message.success('操作成功');
@@ -314,10 +280,9 @@ export function OrderDetailPage() {
 
   const actions = order.allowedActions ?? [];
   const terminal = ['COMPLETED', 'CANCELLED', 'ABNORMAL_CLOSED'].includes(order.stage);
-  /** 租赁待物主确认约定（未锁定商品、未产生款项/交接）。 */
-  const isPendingRental = order.orderType === 'RENTAL' && order.stage === 'PENDING_RESPONSE';
+  /** 待双方确认约定（未锁定商品、未产生交接）。 */
+  const isPendingAgreement = order.stage === 'PENDING_RESPONSE';
   const placeName = (pid: string) => placesQ.data?.find((p) => p.id === pid)?.name ?? '—';
-  const depositRow = order.funds.find((f) => f.type === 'DEPOSIT');
   const handoverKind =
     order.stage === 'AWAITING_HANDOVER'
       ? order.orderType === 'RENTAL'
@@ -328,20 +293,9 @@ export function OrderDetailPage() {
         : null;
 
   const myReview = reviewsQ.data?.items.find((r) => r.reviewerNickname === myNick);
-  const openChange = (t: 'CANCEL' | 'RESCHEDULE' | 'RETURN_SCHEDULE' | 'AMOUNT_ADJUST') => {
+  const openChange = (t: 'CANCEL') => {
     setChangeType(t);
     setCReason('');
-    setCPlace(undefined);
-    setCTime(null);
-    setCReturnDate(null);
-    setCReturnPlace(undefined);
-    setCReturnTime(null);
-    setCNote('');
-    setCFundType('ADJUSTMENT');
-    setCAmount(null);
-    setCPayer(myId ?? '');
-    setCSettlement('CASH');
-    setCAgainst(undefined);
   };
 
   return (
@@ -397,14 +351,24 @@ export function OrderDetailPage() {
           </div>
           <Divider style={{ margin: '10px 0' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-            <RowLine k={order.orderType === 'RENTAL' ? `约定总租金（${order.amounts.rentDays ?? '—'} 天）` : '售价'} v={formatCentsYuan(order.orderType === 'RENTAL' ? order.amounts.baseRentCents : order.amounts.unitPriceCents)} />
-            {order.orderType === 'RENTAL' && (
-              <RowLine k="押金" v={order.amounts.depositCents > 0 ? formatCentsYuan(order.amounts.depositCents) : '无押金'} />
+            {order.orderType === 'RENTAL' ? (
+              <>
+                <RowLine k={`约定总租金（${order.amounts.rentDays ?? '—'} 天）`} v={formatCentsYuan(order.amounts.baseRentCents ?? 0)} />
+                <RowLine k="押金" v={(order.amounts.depositCents ?? 0) > 0 ? formatCentsYuan(order.amounts.depositCents) : '无押金'} />
+              </>
+            ) : (
+              <RowLine k="最终价" v={formatCentsYuan(order.amounts.unitPriceCents ?? 0)} />
             )}
-            {order.amounts.fees.map((f, i) => (
-              <RowLine key={i} k={`${FUND_TYPE_META[f.type]?.label ?? f.type}${f.note ? `（${f.note}）` : ''}`} v={formatCentsYuan(f.amountCents)} />
-            ))}
-            <RowLine k="订单总额" v={formatCentsYuan(order.amounts.totalCents)} strong />
+            <RowLine
+              k={order.orderType === 'RENTAL' ? '面交时支付（租金+押金）' : '面交时支付'}
+              v={formatCentsYuan(order.amounts.totalCents ?? 0)}
+              strong
+            />
+            {order.agreement && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                约定第 {order.agreement.revision} 版 · {order.agreement.locked ? '双方已确认' : '待双方确认'} · 线下处理
+              </Typography.Text>
+            )}
           </div>
           <Divider style={{ margin: '10px 0' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
@@ -424,28 +388,28 @@ export function OrderDetailPage() {
         {/* ③ 动作区 */}
         {!terminal && (
           <Card size="small" style={{ borderRadius: 12 }}>
-            {isPendingRental && (
+            {isPendingAgreement && (
               <Alert
                 type="info"
                 showIcon
                 style={{ marginBottom: 10 }}
-                message={iAmOwner ? '等待你确认该租赁约定' : '等待物主确认约定，商品尚未锁定'}
+                message="等待双方确认同一修订，商品尚未锁定"
                 description={
-                  iAmOwner
-                    ? `确认前商品不锁定、不产生款项；${order.responseDeadlineAt ? `${formatDateTime(order.responseDeadlineAt)} 前未处理将自动取消` : '超时未处理将自动取消'}。`
-                    : '确认前商品不锁定、不产生交接与款项；物主确认后进入交接流程。'
+                  order.responseDeadlineAt
+                    ? `超时时间 ${formatDateTime(order.responseDeadlineAt)}，届时自动取消；修改约定会清空双方确认。`
+                    : '修改约定会清空双方确认。'
                 }
               />
             )}
             <Space wrap size={10}>
-              {actions.includes('accept') && (
+              {actions.includes('confirm') && (
                 <Popconfirm
-                  title={isPendingRental ? '确认该租赁约定？' : '确认接单？'}
-                  description={isPendingRental ? '确认后商品锁定，请按约定时间完成面交。' : '接单后请按约定时间完成面交。'}
+                  title="确认当前修订的约定？"
+                  description="双方确认同一修订后商品锁定，请按约定时间完成面交。"
                   onConfirm={() => orderAct.mutate({ action: 'accept' })}
                 >
                   <Button type="primary" loading={orderAct.isPending}>
-                    {isPendingRental ? '确认约定' : '接单'}
+                    确认约定
                   </Button>
                 </Popconfirm>
               )}
@@ -455,23 +419,23 @@ export function OrderDetailPage() {
                   loading={orderAct.isPending}
                   onClick={async () => {
                     const r = await reasonModal.open({
-                      title: isPendingRental ? '拒绝租赁约定' : '拒单原因',
+                      title: '拒绝该约定',
                       danger: true,
-                      content: isPendingRental ? '拒绝后租约不成立，租客可修改条件重新提交。' : undefined,
+                      content: '拒绝后约定不成立，对方可修改条件重新发起。',
                     });
                     if (r) orderAct.mutate({ action: 'reject', reason: r });
                   }}
                 >
-                  {isPendingRental ? '拒绝约定' : '拒单'}
+                  拒绝约定
                 </Button>
               )}
               {actions.includes('withdraw') && (
                 <Popconfirm
-                  title={isPendingRental ? '撤回租赁约定？' : '确认撤单？'}
-                  description={isPendingRental ? '撤回后商品不锁定，可修改条件重新发起。' : '撤单后订单关闭，商品释放占用。'}
+                  title="撤回该约定？"
+                  description="撤回后商品不锁定，可修改条件重新发起。"
                   onConfirm={() => orderAct.mutate({ action: 'withdraw' })}
                 >
-                  <Button loading={orderAct.isPending}>{isPendingRental ? '撤回约定' : '撤单'}</Button>
+                  <Button loading={orderAct.isPending}>撤回约定</Button>
                 </Popconfirm>
               )}
               {actions.includes('proposeCancel') && (
@@ -479,9 +443,6 @@ export function OrderDetailPage() {
                   申请取消
                 </Button>
               )}
-              {actions.includes('proposeReschedule') && <Button onClick={() => openChange('RESCHEDULE')}>改约面交</Button>}
-              {actions.includes('proposeReturnSchedule') && <Button onClick={() => openChange('RETURN_SCHEDULE')}>归还安排</Button>}
-              {actions.includes('proposeAmountAdjust') && <Button onClick={() => openChange('AMOUNT_ADJUST')}>金额调整</Button>}
               {actions.includes('submitHandover') && handoverKind && (
                 <Button type="primary" ghost onClick={() => navigate(`/orders/${order.id}/handover/${handoverKind}`)}>
                   填写{HANDOVER_KIND_META[handoverKind]?.label ?? '交接单'}
@@ -591,14 +552,16 @@ export function OrderDetailPage() {
           )}
         </Card>
 
-        {/* ⑥ 款项区（07）：租赁待确认前尚无款项 */}
-        <Card size="small" style={{ borderRadius: 12 }} title={<Typography.Text strong>款项</Typography.Text>}>
-          {isPendingRental ? (
+        {/* ⑥ 线下结算摘要：款项在面交/归还时线下处理，随交接单记录 */}
+        <Card size="small" style={{ borderRadius: 12 }} title={<Typography.Text strong>线下结算</Typography.Text>}>
+          {isPendingAgreement ? (
             <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              待物主确认约定后生成款项。
+              双方确认并锁定后，款项在面交时线下处理，随交接单记录。
             </Typography.Text>
           ) : (
-            <FundSection order={order} onChanged={refresh} />
+            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              金额与押金在面交/归还时线下处理，平台不经手；处理结果记录于交接单。
+            </Typography.Text>
           )}
         </Card>
 
@@ -669,64 +632,22 @@ export function OrderDetailPage() {
 
       {reasonModal.node}
 
-      {/* 变更表单 */}
+      {/* 变更表单（已锁定约定仅支持取消申请） */}
       <Modal
         title={changeType ? CHANGE_TYPE_META[changeType]?.label : ''}
         open={changeType != null}
         onCancel={() => setChangeType(null)}
         onOk={() => changeMut.mutate({ action: 'propose' })}
         confirmLoading={changeMut.isPending}
-        okText="提交提议"
+        okText="提交申请"
       >
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
           {changeType === 'CANCEL' && (
-            <Input.TextArea value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="取消原因（必填）" rows={3} maxLength={255} />
-          )}
-          {changeType === 'RESCHEDULE' && (
             <>
-              <Select placeholder="新面交点" value={cPlace} onChange={setCPlace} style={{ width: '100%' }} options={(placesQ.data ?? []).map((p) => ({ value: p.id, label: p.name }))} />
-              <DatePicker showTime value={cTime} onChange={setCTime} placeholder="新面交时间" style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} />
-            </>
-          )}
-          {changeType === 'RETURN_SCHEDULE' && (
-            <>
-              <DatePicker value={cReturnDate} onChange={setCReturnDate} placeholder="归还日期" style={{ width: '100%' }} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} />
-              <Select placeholder="归还面交点" value={cReturnPlace} onChange={setCReturnPlace} style={{ width: '100%' }} options={(placesQ.data ?? []).map((p) => ({ value: p.id, label: p.name }))} />
-              <DatePicker showTime value={cReturnTime} onChange={setCReturnTime} placeholder="归还时间" style={{ width: '100%' }} />
-              <Input.TextArea value={cNote} onChange={(e) => setCNote(e.target.value)} placeholder="备注（可选）" rows={2} maxLength={255} />
-            </>
-          )}
-          {changeType === 'AMOUNT_ADJUST' && (
-            <>
-              <Select value={cFundType} onChange={setCFundType} style={{ width: '100%' }} options={[{ value: 'ADJUSTMENT', label: '调整' }, { value: 'DEPOSIT_RETURN', label: '退还押金' }]} />
-              <InputNumber value={cAmount} onChange={setCAmount} min={0.01} precision={2} addonBefore="¥" placeholder="金额（元）" style={{ width: '100%' }} />
-              {!iAmOwner && (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  付款方：{order.buyer.nickname}（我） → 收款方：{order.owner.nickname}
-                </Typography.Text>
-              )}
-              {iAmOwner && (
-                <Select
-                  value={cPayer}
-                  onChange={setCPayer}
-                  style={{ width: '100%' }}
-                  options={[
-                    { value: order.owner.id, label: `${order.owner.nickname}（我，物主）付款` },
-                    { value: order.buyer.id, label: `${order.buyer.nickname}（对方）付款` },
-                  ]}
-                />
-              )}
-              <Select value={cSettlement} onChange={setCSettlement} style={{ width: '100%' }} options={Object.entries(SETTLEMENT_META).map(([k, v]) => ({ value: k, label: v.label }))} />
-              {cSettlement === 'DEPOSIT_OFFSET' && (
-                <Select
-                  value={cAgainst}
-                  onChange={setCAgainst}
-                  style={{ width: '100%' }}
-                  placeholder="选择抵扣的押金款项"
-                  options={depositRow ? [{ value: depositRow.id, label: `押金 ${formatCentsYuan(depositRow.amountCents)}` }] : []}
-                />
-              )}
-              <Input.TextArea value={cNote} onChange={(e) => setCNote(e.target.value)} placeholder="备注（可选）" rows={2} maxLength={255} />
+              <Input.TextArea value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="取消原因（必填）" rows={3} maxLength={255} />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                取消需对方同意；已确认的交接/归还不受影响，商品占用将在取消后释放。
+              </Typography.Text>
             </>
           )}
         </Space>

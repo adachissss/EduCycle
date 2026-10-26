@@ -622,61 +622,6 @@ export interface UserBrief {
   nickname: string;
 }
 
-// —— 订单试算 / 创建 ——
-export interface QuoteFee {
-  type: string;
-  amountCents: number;
-  note: string | null;
-  dueContext: string;
-}
-
-export interface OrderQuoteRequest {
-  itemId: string;
-  orderType: 'SALE' | 'RENTAL';
-  /** 租赁必填，YYYY-MM-DD（≥ 今天）。 */
-  startDate?: string;
-  /** 租赁必填，1–30。 */
-  rentDays?: number;
-  meetingPlaceId: string;
-  /** ISO 时间（≥ 当前）。 */
-  meetingTime?: string;
-}
-
-export interface OrderQuoteResponse {
-  unitPriceCents: number;
-  rentDays: number | null;
-  baseRentCents: number | null;
-  depositCents: number;
-  fees: QuoteFee[];
-  dueAtHandoverCents: number;
-  dueAtReturnCents: number;
-  returnDueDate: string | null;
-  item: { id: string; title: string; images: string[]; conditionGrade: string; flaws: string | null };
-  owner: UserBrief;
-  notice: { title: string; content: string; publishedAt: string } | null;
-}
-
-export interface OrderCreateRequest {
-  itemId: string;
-  orderType: 'SALE' | 'RENTAL';
-  startDate?: string;
-  rentDays?: number;
-  meetingPlaceId: string;
-  meetingTime?: string;
-  expectedTotals: { dueAtHandoverCents: number; dueAtReturnCents: number; depositCents: number };
-  idempotencyKey: string;
-  sourceDemandId?: string;
-}
-
-export interface OrderCreateResponse {
-  id: string;
-  orderNo: string;
-  stage: OrderStage;
-  responseDeadlineAt: string | null;
-  /** 幂等命中已存在订单时为 false。 */
-  created: boolean;
-}
-
 // —— 订单详情 ——
 export interface OrderDetailItem {
   id: string;
@@ -686,12 +631,12 @@ export interface OrderDetailItem {
 }
 
 export interface OrderAmounts {
-  unitPriceCents: number;
+  unitPriceCents: number | null;
   rentDays: number | null;
   baseRentCents: number | null;
-  depositCents: number;
-  fees: QuoteFee[];
-  totalCents: number;
+  depositCents: number | null;
+  /** 面交处理金额（SALE=最终价；RENTAL=总租金+押金），线下处理。 */
+  totalCents: number | null;
 }
 
 export interface OrderSchedule {
@@ -701,20 +646,6 @@ export interface OrderSchedule {
   meetingTime: string | null;
   returnMeetingPlace: string | null;
   returnMeetingTime: string | null;
-}
-
-/** 详情内嵌款项摘要（完整款项行用 GET /orders/{id}/funds）。 */
-export interface OrderFundInline {
-  id: string;
-  type: string;
-  amountCents: number;
-  settlement: string;
-  dueContext: string;
-  againstFundId: string | null;
-  note: string | null;
-  disputed: boolean;
-  payerDeclared: boolean;
-  payeeConfirmed: boolean;
 }
 
 export interface OrderChangeInline {
@@ -739,6 +670,8 @@ export interface OrderHandoverInline {
   /** 提交人昵称。 */
   submittedBy: string;
   itemState: string | null;
+  /** 线下款项处理声明（RETURN 含押金退还/扣减）。 */
+  settlementSummary: Record<string, unknown> | null;
   createdAt: string;
 }
 
@@ -755,96 +688,183 @@ export interface OrderDetail {
   stage: OrderStage;
   disputeFlag: boolean;
   sourceDemandId: string | null;
-  /** 来源商品会话（租赁约定）。 */
+  /** 来源商品会话：协商、约定、交接、归还、评价入口均在该会话。 */
   sourceConversationId: string | null;
-  /** 订单会话（确认后创建）。 */
+  /** 历史订单会话（新流程不再创建；旧数据兼容）。 */
   orderConversationId: string | null;
-  /** 待响应截止时间（其余阶段为 null）。 */
+  /** 待确认截止时间（PENDING_RESPONSE 有效）。 */
   responseDeadlineAt: string | null;
   item: OrderDetailItem;
   buyer: UserBrief;
   owner: UserBrief;
   amounts: OrderAmounts;
   schedule: OrderSchedule;
-  funds: OrderFundInline[];
+  /** 约定成交依据（修订/双方确认/锁定/线下处理金额）。 */
+  agreement: OrderAgreement;
   handovers: OrderHandoverInline[];
   changes: OrderChangeInline[];
   timeline: OrderEvent[];
-  /** 后端按阶段与身份给出：accept/reject/withdraw/proposeCancel/proposeReschedule/proposeReturnSchedule/proposeAmountAdjust/submitHandover/declareFund/confirmFund/disputeFund/resolveFund。 */
+  /** 后端按阶段与身份给出：confirm/edit/reject/withdraw/submitHandover/proposeCancel。 */
   allowedActions: string[];
 }
 
-// —— 租赁约定（05 §3.5，商品会话内发起；金额单位分，由租客填写、服务端校验） ——
-
-export interface RentalAgreementQuoteRequest {
-  /** YYYY-MM-DD，≥ 今天（上海时区）。 */
-  startDate: string;
-  /** 1–30，满足商品租期范围。 */
-  rentDays: number;
-  /** 约定总租金（正数）。 */
-  baseRentCents: number;
-  /** 押金（可为 0）。 */
-  depositCents: number;
-  meetingPlaceId: string;
-  /** ISO 时间（≥ 当前）。 */
-  meetingTime: string;
-  /** 补充约定说明。 */
-  agreementNote?: string;
-  /** 关联租客本人的有效求租需求。 */
-  sourceDemandId?: string;
+/** 订单详情内嵌约定摘要（来自下单快照）。 */
+export interface OrderAgreement {
+  revision: number;
+  ownerConfirmed: boolean;
+  buyerConfirmed: boolean;
+  locked: boolean;
+  listPriceCents: number | string | null;
+  finalPriceCents: number | string | null;
+  baseRentCents: number | string | null;
+  depositCents: number | string | null;
+  dueAtHandoverCents: number | string | null;
+  dueAtReturnCents: number | string | null;
+  agreementNote: string | null;
 }
 
-export interface RentalAgreementSubmitRequest extends RentalAgreementQuoteRequest {
-  /** 提交前确认的金额（与试算一致，不一致返回 QUOTE_CHANGED）。 */
-  expectedTotals: { dueAtHandoverCents: number; dueAtReturnCents: number; depositCents: number };
+// —— 交易约定（05 §3.5，商品会话内由卖家发起；金额单位分，双方可修改） ——
+
+/** 发送交易约定：仅卖家（物主）可发起。 */
+export interface TradeAgreementSendRequest {
+  /** SALE | RENTAL；仅售/仅租商品固定，租售商品由卖家选择。 */
+  orderType: 'SALE' | 'RENTAL';
+  /** 出售最终价（分，> 0），缺省取商品标价。 */
+  finalPriceCents?: number | string;
+  /** 租赁总租金（分，> 0），缺省取参考日租×租期。 */
+  baseRentCents?: number | string;
+  /** 租赁押金（分，≥ 0），缺省取商品押金。 */
+  depositCents?: number | string;
+  /** 租期（天，1–30），租赁必填。 */
+  rentDays?: number;
+  /** 起租日期 YYYY-MM-DD，租赁必填。 */
+  startDate?: string;
+  meetingPlaceId: string;
+  meetingTime: string;
+  /** 归还地点，租赁可空（默认取面交地点）。 */
+  returnMeetingPlaceId?: string;
+  /** 归还时间，租赁可空。 */
+  returnMeetingTime?: string;
+  agreementNote?: string;
+  /** 来源求租需求（由需求匹配进入时携带）。 */
+  sourceDemandId?: string;
   /** 幂等键（newId()），网络重试复用。 */
   idempotencyKey: string;
 }
 
-/** 约定记录摘要（订单视图 + 允许动作）。 */
-export interface RentalAgreementSummary {
-  id: string;
-  orderNo: string;
-  stage: string;
-  rentDays: number;
-  startDate: string;
-  returnDueDate: string;
-  baseRentCents: number;
-  depositCents: number;
-  dueAtHandoverCents: number;
-  agreementNote: string | null;
+/** 修改约定：参与者均可；revision 为当前修订号（乐观校验）。 */
+export interface TradeAgreementEditRequest {
+  revision: number;
+  finalPriceCents?: number | string;
+  baseRentCents?: number | string;
+  depositCents?: number | string;
+  rentDays?: number;
+  startDate?: string;
+  meetingPlaceId: string;
+  meetingTime: string;
+  returnMeetingPlaceId?: string;
+  returnMeetingTime?: string;
+  agreementNote?: string;
+}
+
+/** 约定条件（当前最新）。 */
+export interface TradeAgreementTerms {
+  listPriceCents: number | string | null;
+  finalPriceCents: number | string | null;
+  baseRentCents: number | string | null;
+  depositCents: number | string | null;
+  rentDays: number | null;
+  startDate: string | null;
+  returnDueDate: string | null;
+  meetingPlaceId: string | null;
   meetingPlace: string | null;
   meetingTime: string | null;
+  returnMeetingPlaceId: string | null;
+  returnMeetingPlace: string | null;
+  returnMeetingTime: string | null;
+  agreementNote: string | null;
+  /** 面交处理金额（出售=最终价；租赁=总租金+押金），线下处理。 */
+  dueAtHandoverCents: number | string | null;
+  dueAtReturnCents: number | string | null;
+  /** 待确认截止时间（PENDING_RESPONSE 有效）。 */
   responseDeadlineAt: string | null;
+}
+
+/** 约定记录（卡片与列表）。 */
+export interface TradeAgreementSummary {
+  id: string;
+  orderNo: string;
+  orderType: 'SALE' | 'RENTAL';
+  stage: OrderStage;
+  terms: TradeAgreementTerms;
+  agreementRevision: number;
+  ownerConfirmed: boolean;
+  buyerConfirmed: boolean;
+  /** 双方已确认同一修订（stage 非 PENDING_RESPONSE）。 */
+  locked: boolean;
   createdAt: string;
   allowedActions: string[];
 }
 
-/** 约定列表：标准分页记录 + 当前待确认约定（无则 null）。 */
-export interface RentalAgreementListResponse {
-  records: Page<RentalAgreementSummary>;
-  currentPending: RentalAgreementSummary | null;
+/** 商品会话的约定记录（标准分页）+ 当前待双方确认的约定。 */
+export interface TradeAgreementListResponse {
+  records: Page<TradeAgreementSummary>;
+  currentPending: TradeAgreementSummary | null;
 }
 
-// —— 订单变更 ——
+// —— 聊天交易卡片（TRADE 消息的 trade 字段，订单当前最新状态） ——
+
+export interface TradeCardAgreement {
+  listPriceCents: number | string | null;
+  finalPriceCents: number | string | null;
+  baseRentCents: number | string | null;
+  depositCents: number | string | null;
+  rentDays: number | null;
+  startDate: string | null;
+  returnDueDate: string | null;
+  meetingPlace: string | null;
+  meetingTime: string | null;
+  returnMeetingPlace: string | null;
+  returnMeetingTime: string | null;
+  agreementNote: string | null;
+  dueAtHandoverCents: number | string | null;
+  dueAtReturnCents: number | string | null;
+  responseDeadlineAt: string | null;
+  revision: number;
+  ownerConfirmedAt: string | null;
+  buyerConfirmedAt: string | null;
+  locked: boolean;
+}
+
+export interface TradeCardHandover {
+  id: string;
+  kind: string;
+  revision: number;
+  status: string;
+  submittedBy: string;
+  itemState: string | null;
+  settlementSummary: Record<string, unknown> | null;
+}
+
+export interface TradeCardView {
+  eventType: string;
+  orderId: string;
+  /** 关联的交接单/变更单 ID（HANDOVER/CHANGE 类事件）。 */
+  targetId: string | null;
+  /** 卡片摘要（与消息文本一致）。 */
+  summary: string;
+  orderType: string;
+  stage: string;
+  itemTitle: string;
+  agreement: TradeCardAgreement | null;
+  handover: TradeCardHandover | null;
+  allowedActions: string[];
+}
+
+// —— 订单变更（已锁定约定仅支持取消申请） ——
 export interface OrderChangeProposal {
-  /** CANCEL。 */
+  /** CANCEL：取消原因。 */
   reason?: string;
-  /** RESCHEDULE。 */
-  meetingPlaceId?: string;
-  meetingTime?: string;
-  /** RETURN_SCHEDULE。 */
-  returnDate?: string;
-  returnMeetingPlaceId?: string;
-  returnMeetingTime?: string;
-  /** AMOUNT_ADJUST。 */
-  fundType?: string;
-  amountCents?: number;
-  payerId?: string;
-  payeeId?: string;
-  settlement?: string;
-  againstFundId?: string;
-  note?: string;
 }
 
 // —— 交接单 ——
@@ -869,6 +889,8 @@ export interface HandoverListItem {
   status: string;
   submittedBy: string;
   itemState: string | null;
+  /** 线下款项处理声明（RETURN 含押金退还/扣减）。 */
+  settlementSummary: Record<string, unknown> | null;
   confirmedBy: string[];
   createdAt: string;
 }
@@ -885,10 +907,22 @@ export interface HandoverDetail {
   accessories: string[];
   note: string | null;
   itemState: string | null;
+  /** 线下款项处理声明（RETURN 含押金退还/扣减）。 */
+  settlementSummary: Record<string, unknown> | null;
   confirmedBy: string[];
   photoFileIds: string[];
   videoFileIds: string[];
   createdAt: string;
+}
+
+/** 线下款项处理声明：offlineSettled 必填；RETURN 且押金>0 时退还+扣减=押金。 */
+export interface SettlementSummary {
+  offlineSettled: boolean;
+  /** RETURN 且押金>0：退还押金（分）。 */
+  depositRefundCents?: number | string;
+  /** RETURN 且押金>0：扣减押金（分），>0 时须填 deductionReason。 */
+  depositDeductionCents?: number | string;
+  deductionReason?: string;
 }
 
 export interface HandoverSubmitRequest {
@@ -900,33 +934,7 @@ export interface HandoverSubmitRequest {
   note?: string;
   /** 仅 RETURN 且物主提交。 */
   itemState?: 'AVAILABLE' | 'OFF_SHELF';
-}
-
-// —— 款项 ——
-export interface FundItem {
-  id: string;
-  fundType: string;
-  amountCents: number;
-  payerId: string;
-  payeeId: string;
-  settlement: string;
-  dueContext: string;
-  againstFundId: string | null;
-  note: string | null;
-  disputed: boolean;
-  payerDeclared: boolean;
-  payeeConfirmed: boolean;
-  createdAt: string;
-}
-
-export interface FundAddRequest {
-  fundType: 'DEPOSIT_RETURN' | 'ADJUSTMENT' | 'SERVICE_FEE';
-  amountCents: number;
-  payerId: string;
-  payeeId: string;
-  settlement: string;
-  note?: string;
-  againstFundId?: string;
+  settlementSummary: SettlementSummary;
 }
 
 // —— 面交点 ——
@@ -1303,15 +1311,17 @@ export interface ConversationListParams {
   size: number;
 }
 
-/** 聊天消息（学生端：HIDDEN 时 text/fileId 缺省；后台视图含原文）。 */
+/** 聊天消息（学生端：HIDDEN 时 text/fileId/trade 缺省；后台视图含原文）。 */
 export interface Message {
   id: string;
   senderId: string;
-  type: 'TEXT' | 'IMAGE';
+  type: 'TEXT' | 'IMAGE' | 'TRADE';
   text?: string | null;
   fileId?: string | null;
   hidden: boolean;
   createdAt: string;
+  /** TRADE 卡片：订单当前最新状态；事件或订单缺失时缺省（回退文本展示）。 */
+  trade?: TradeCardView | null;
 }
 
 /** 消息查询响应：messages 按 ID 正序；hasMoreOlder 表示还有更早消息。 */

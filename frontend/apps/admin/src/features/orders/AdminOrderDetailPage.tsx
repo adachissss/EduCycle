@@ -22,7 +22,6 @@ import type { AbnormalCloseRequest, AdminCaseListItem, HandoverListItem, OrderDe
 import {
   CHANGE_STATUS_META,
   CHANGE_TYPE_META,
-  DUE_CONTEXT_META,
   FileImage,
   HANDOVER_KIND_META,
   HANDOVER_STATUS_META,
@@ -31,8 +30,6 @@ import {
   ORDER_EVENT_META,
   ORDER_STAGE_META,
   ORDER_TYPE_META,
-  SETTLEMENT_META,
-  FUND_TYPE_META,
   PageHeader,
   StatusTag,
   formatCentsYuan,
@@ -46,7 +43,7 @@ const KINDS = ['SALE', 'RENT_OUT', 'RETURN'] as const;
 
 /**
  * 管理端订单详情（06 §3.5）：只读展示阶段/商品/金额/安排/双方 + 变更历史 +
- * 各 kind 全部修订（含附件与确认明细）+ 款项确认明细 + 事件流 + 关联案件 + 异常关单。
+ * 各 kind 全部修订（含附件与确认明细）+ 事件流 + 关联案件 + 异常关单。
  */
 export function AdminOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -161,12 +158,13 @@ export function AdminOrderDetailPage() {
               v={formatCentsYuan(order.orderType === 'RENTAL' ? order.amounts.baseRentCents : order.amounts.unitPriceCents)}
             />
             {order.orderType === 'RENTAL' && (
-              <RowLine k="押金" v={order.amounts.depositCents > 0 ? formatCentsYuan(order.amounts.depositCents) : '无押金'} />
+              <RowLine k="押金" v={order.amounts.depositCents != null && order.amounts.depositCents > 0 ? formatCentsYuan(order.amounts.depositCents) : '无押金'} />
             )}
-            {order.amounts.fees.map((f, i) => (
-              <RowLine key={i} k={`${FUND_TYPE_META[f.type]?.label ?? f.type}${f.note ? `（${f.note}）` : ''}`} v={formatCentsYuan(f.amountCents)} />
-            ))}
-            <RowLine k="订单总额" v={formatCentsYuan(order.amounts.totalCents)} strong />
+            <RowLine
+              k={order.orderType === 'RENTAL' ? '面交处理金额（租金+押金）' : '面交处理金额（最终价）'}
+              v={formatCentsYuan(order.amounts.totalCents ?? 0)}
+              strong
+            />
           </div>
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
             {order.orderType === 'RENTAL' && <RowLine k="开始日期" v={order.schedule.startDate ?? '—'} />}
@@ -258,47 +256,6 @@ export function AdminOrderDetailPage() {
                   })),
               )}
             />
-          )}
-        </Card>
-
-        {/* 款项确认明细 */}
-        <Card size="small" title={<Typography.Text strong>款项确认明细</Typography.Text>}>
-          {order.funds.length === 0 ? (
-            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-              无款项
-            </Typography.Text>
-          ) : (
-            <Space direction="vertical" size={8} style={{ width: '100%' }}>
-              {order.funds.map((f) => (
-                <div key={f.id} style={{ background: '#fafafa', borderRadius: 8, padding: 8 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <Space size={8}>
-                      <Typography.Text strong style={{ fontSize: 13 }}>
-                        {FUND_TYPE_META[f.type]?.label ?? f.type} {formatCentsYuan(f.amountCents)}
-                      </Typography.Text>
-                      {f.disputed && <Tag color="red">存在异议</Tag>}
-                      {f.payerDeclared && f.payeeConfirmed && !f.disputed && <Tag color="success">双方已确认</Tag>}
-                    </Space>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {SETTLEMENT_META[f.settlement]?.label ?? f.settlement} · {DUE_CONTEXT_META[f.dueContext] ?? f.dueContext}
-                    </Typography.Text>
-                  </div>
-                  <div style={{ marginTop: 4 }}>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      付款方声明：{f.payerDeclared ? '已声明支付' : '未声明'} · 收款方确认：
-                      {f.payeeConfirmed ? '已确认收到' : '未确认'}
-                    </Typography.Text>
-                  </div>
-                  {f.note && (
-                    <div style={{ marginTop: 2 }}>
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        备注：{f.note}
-                      </Typography.Text>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </Space>
           )}
         </Card>
 

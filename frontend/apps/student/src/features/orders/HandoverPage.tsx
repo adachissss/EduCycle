@@ -6,11 +6,13 @@ import {
   Checkbox,
   Divider,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Radio,
   Segmented,
   Space,
+  Tag,
   Typography,
   message,
 } from 'antd';
@@ -37,6 +39,7 @@ import {
   ErrorState,
   PageHeader,
   StatusTag,
+  formatCentsYuan,
   formatDateTime,
   useFileUrl,
 } from '@educycle/shared';
@@ -115,7 +118,16 @@ export function HandoverPage() {
   const [videos, setVideos] = useState<string[]>([]);
   const [hintsDismissed, setHintsDismissed] = useState(false);
   const [aiRunning, setAiRunning] = useState(false);
+  // 线下结算声明（RETURN 且押金>0 时填押金退还/扣减）
+  const [offlineSettled, setOfflineSettled] = useState(false);
+  const [refundYuan, setRefundYuan] = useState<number | null>(null);
+  const [deductYuan, setDeductYuan] = useState<number | null>(0);
+  const [deductReason, setDeductReason] = useState('');
   const aiTimerRef = useRef<number | null>(null);
+
+  /** RETURN 且押金>0：需填写押金处理明细。 */
+  const depositCents = k === 'RETURN' && iAmOwner ? (order?.amounts.depositCents ?? 0) : 0;
+  const needsDeposit = depositCents > 0;
 
   const template = templateQ.data;
 
@@ -149,6 +161,18 @@ export function HandoverPage() {
     setItemState((detail.itemState as 'AVAILABLE' | 'OFF_SHELF') ?? null);
     setPhotos(detail.photoFileIds ?? []);
     setVideos(detail.videoFileIds ?? []);
+    const s = detail.settlementSummary as
+      | {
+          offlineSettled?: boolean;
+          depositRefundCents?: number | string;
+          depositDeductionCents?: number | string;
+          deductionReason?: string;
+        }
+      | null;
+    setOfflineSettled(!!s?.offlineSettled);
+    setRefundYuan(s?.depositRefundCents != null ? Number(s.depositRefundCents) / 100 : null);
+    setDeductYuan(s?.depositDeductionCents != null ? Number(s.depositDeductionCents) / 100 : 0);
+    setDeductReason(s?.deductionReason ?? '');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, detail?.id]);
 
@@ -205,6 +229,29 @@ export function HandoverPage() {
   }, []);
 
   // —— 提交 / 修订 ——
+  const buildSettlement = (): {
+    offlineSettled: boolean;
+    depositRefundCents?: number;
+    depositDeductionCents?: number;
+    deductionReason?: string;
+  } => {
+    const base = { offlineSettled };
+    if (!needsDeposit) return base;
+    return {
+      ...base,
+      depositRefundCents: Math.round((refundYuan ?? 0) * 100),
+      depositDeductionCents: Math.round((deductYuan ?? 0) * 100),
+      ...(deductYuan && deductYuan > 0 ? { deductionReason: deductReason.trim() } : {}),
+    };
+  };
+  const settlementValid =
+    !needsDeposit ||
+    (offlineSettled &&
+      refundYuan != null &&
+      deductYuan != null &&
+      Math.abs((refundYuan + deductYuan) * 100 - depositCents) < 1 &&
+      (!deductYuan || deductYuan === 0 || deductReason.trim().length > 0));
+
   const submitMut = useMutation({
     mutationFn: () =>
       submitHandover(id!, {
@@ -215,6 +262,7 @@ export function HandoverPage() {
         fileIds: [...photos, ...videos],
         note: note || undefined,
         itemState: k === 'RETURN' && iAmOwner ? itemState ?? undefined : undefined,
+        settlementSummary: buildSettlement(),
       }),
     onSuccess: () => {
       message.success('交接单已提交，已自动确认');
@@ -291,6 +339,10 @@ export function HandoverPage() {
     }
     if (k === 'RETURN' && iAmOwner && !itemState) {
       message.warning('请选择归还后物品状态');
+      return;
+    }
+    if (!settlementValid) {
+      message.warning('请完成线下结算声明（押金退还+扣减需与押金金额一致）');
       return;
     }
     submitMut.mutate();
@@ -509,7 +561,7 @@ export function HandoverPage() {
                 </Typography.Text>
                 <div style={{ marginTop: 6 }}>
                   <Radio.Group
-                    value={itemState ?? undefined}
+                    value={(readOnly ? detail?.itemState : itemState) as 'AVAILABLE' | 'OFF_SHELF' | undefined}
                     onChange={(e) => setItemState(e.target.value)}
                     disabled={readOnly}
                   >
@@ -517,6 +569,60 @@ export function HandoverPage() {
                     <Radio value="OFF_SHELF">待清洁或维修</Radio>
                   </Radio.Group>
                 </div>
+              </div>
+            )}
+            {needsDeposit && (
+              <div>
+                <Typography.Text strong style={{ fontSize: 13 }}>
+                  线下结算
+                </Typography.Text>
+                {!readOnly ? (
+                  <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <Checkbox checked={offlineSettled} onChange={(e) => setOfflineSettled(e.target.checked)}>
+                      确认款项已线下处理
+                    </Checkbox>
+                    {offlineSettled && (
+                      <>
+                        <Space size={8} wrap>
+                          <span style={{ fontSize: 13, color: '#6b7280' }}>退还押金（元）</span>
+                          <InputNumber
+                            min={0}
+                            max={depositCents / 100}
+                            step={1}
+                            precision={2}
+                            value={refundYuan}
+                            onChange={setRefundYuan}
+                            style={{ width: 130 }}
+                          />
+                          <span style={{ fontSize: 13, color: '#6b7280' }}>扣减押金（元）</span>
+                          <InputNumber
+                            min={0}
+                            max={Math.max(0, depositCents / 100 - (refundYuan ?? 0))}
+                            step={1}
+                            precision={2}
+                            value={deductYuan}
+                            onChange={setDeductYuan}
+                            style={{ width: 130 }}
+                          />
+                        </Space>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          押金合计 {formatCentsYuan(depositCents)}，退还+扣减需与之一致。
+                        </Typography.Text>
+                        {(deductYuan ?? 0) > 0 && (
+                          <Input
+                            value={deductReason}
+                            onChange={(e) => setDeductReason(e.target.value)}
+                            placeholder="扣减原因（必填，≤200 字）"
+                            maxLength={200}
+                            size="small"
+                          />
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : detail?.settlementSummary ? (
+                  <div style={{ marginTop: 6 }}>{settlementReadout(detail.settlementSummary)}</div>
+                ) : null}
               </div>
             )}
             <div>
@@ -711,4 +817,24 @@ function HandoverVideo({ fileId }: { fileId: string }) {
     );
   if (!url) return <Typography.Text type="secondary" style={{ fontSize: 12 }}>加载中…</Typography.Text>;
   return <video key={retry} src={url} controls style={{ width: '100%', maxHeight: 260, borderRadius: 8 }} />;
+}
+
+/** 只读态线下结算展示（押金退还/扣减明细）。 */
+function settlementReadout(s: Record<string, unknown>) {
+  const refund = Number(s.depositRefundCents ?? 0);
+  const deduct = Number(s.depositDeductionCents ?? 0);
+  return (
+    <Space size={8} wrap>
+      <Tag color="success">款项已线下处理</Tag>
+      {refund > 0 && (
+        <Typography.Text style={{ fontSize: 13 }}>退还押金 {formatCentsYuan(refund)}</Typography.Text>
+      )}
+      {deduct > 0 && (
+        <Typography.Text style={{ fontSize: 13 }}>
+          扣减押金 {formatCentsYuan(deduct)}
+          {s.deductionReason ? `（${String(s.deductionReason)}）` : ''}
+        </Typography.Text>
+      )}
+    </Space>
+  );
 }

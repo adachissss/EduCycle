@@ -95,29 +95,24 @@ import type {
   AiTaskDetail,
   CaseCreateRequest,
   CaseCreateResponse,
-  FundAddRequest,
-  FundItem,
   HandoverDetail,
   HandoverListItem,
   HandoverSubmitRequest,
   HandoverTemplate,
   MeetingPlace,
   OrderChangeProposal,
-  OrderCreateRequest,
-  OrderCreateResponse,
   OrderDetail,
   OrderListParams,
-  OrderQuoteRequest,
-  OrderQuoteResponse,
   OrderReviewItem,
   OrderReviewPage,
   OrderSummary,
   Page,
   RegisterRequest,
   RegisterResponse,
-  RentalAgreementListResponse,
-  RentalAgreementQuoteRequest,
-  RentalAgreementSubmitRequest,
+  TradeAgreementEditRequest,
+  TradeAgreementListResponse,
+  TradeAgreementSendRequest,
+  TradeAgreementSummary,
   SanctionsMeResponse,
   TokenPair,
   UnreadCountResponse,
@@ -323,35 +318,31 @@ export const closeAdminDemand = (id: string, reason: string) =>
 export const listOrders = (params: OrderListParams) =>
   api.get<Page<OrderSummary>>('/orders', { params });
 
-// —— 订单：试算 / 创建 / 详情 / 动作（06） ——
-export const quoteOrder = (req: OrderQuoteRequest) =>
-  api.post<OrderQuoteResponse>('/orders/quote', req);
-
-export const createOrder = (req: OrderCreateRequest) =>
-  api.post<OrderCreateResponse>('/orders', req);
-
+// —— 订单：详情 / 动作（05） ——
 export const getOrder = (id: string) => api.get<OrderDetail>(`/orders/${id}`);
 
-export const acceptOrder = (id: string) => api.post<void>(`/orders/${id}/accept`);
+/** 确认约定：对当前修订号的确认；双方确认同一修订后锁定。 */
+export const acceptOrder = (id: string, revision: number) =>
+  api.post<void>(`/orders/${id}/accept`, { revision });
 
-export const rejectOrder = (id: string, reason?: string) =>
+export const rejectOrder = (id: string, reason: string) =>
   api.post<void>(`/orders/${id}/reject`, { reason });
 
 export const withdrawOrder = (id: string) => api.post<void>(`/orders/${id}/withdraw`);
 
-// —— 租赁约定（05 §3.5，商品会话内发起；仅出售走 /orders 试算下单） ——
+// —— 交易约定（05 §3.5，商品会话内由卖家发起；双方可修改） ——
 
-/** 会话内试算：按租客填写的约定条件计算金额，不写库。 */
-export const quoteRentalAgreement = (conversationId: string, req: RentalAgreementQuoteRequest) =>
-  api.post<OrderQuoteResponse>(`/conversations/${conversationId}/rental-agreements/quote`, req);
+/** 发送约定：仅卖家（物主）可发起。 */
+export const sendTradeAgreement = (conversationId: string, req: TradeAgreementSendRequest) =>
+  api.post<TradeAgreementSummary>(`/conversations/${conversationId}/agreements`, req);
 
-/** 提交约定：PENDING_RESPONSE 租赁订单（不占用商品、不生成款项）。 */
-export const submitRentalAgreement = (conversationId: string, req: RentalAgreementSubmitRequest) =>
-  api.post<OrderCreateResponse>(`/conversations/${conversationId}/rental-agreements`, req);
+/** 修改约定：参与者均可；revision 乐观校验，修改清空双方确认。 */
+export const editTradeAgreement = (conversationId: string, agreementId: string, req: TradeAgreementEditRequest) =>
+  api.patch<TradeAgreementSummary>(`/conversations/${conversationId}/agreements/${agreementId}`, req);
 
 /** 约定记录 + 当前待确认约定（标准分页）。 */
-export const listRentalAgreements = (conversationId: string, page = 0, size = 10) =>
-  api.get<RentalAgreementListResponse>(`/conversations/${conversationId}/rental-agreements`, {
+export const listTradeAgreements = (conversationId: string, page = 0, size = 10) =>
+  api.get<TradeAgreementListResponse>(`/conversations/${conversationId}/agreements`, {
     params: { page, size },
   });
 
@@ -378,22 +369,6 @@ export const submitHandover = (orderId: string, req: HandoverSubmitRequest) =>
 export const getHandover = (id: string) => api.get<HandoverDetail>(`/handovers/${id}`);
 
 export const confirmHandover = (id: string) => api.post<void>(`/handovers/${id}/confirm`);
-
-// —— 款项（07） ——
-export const listOrderFunds = (orderId: string) => api.get<FundItem[]>(`/orders/${orderId}/funds`);
-
-export const addOrderFund = (orderId: string, req: FundAddRequest) =>
-  api.post<void>(`/orders/${orderId}/funds`, req);
-
-export const declareFund = (id: string, note?: string) => api.post<void>(`/funds/${id}/declare`, { note });
-
-export const confirmFund = (id: string, note?: string) => api.post<void>(`/funds/${id}/confirm`, { note });
-
-export const disputeFund = (id: string, note: string) => api.post<void>(`/funds/${id}/dispute`, { note });
-
-export const resolveFund = (id: string, note: string) => api.post<void>(`/funds/${id}/resolve`, { note });
-
-export const withdrawFund = (id: string) => api.post<void>(`/funds/${id}/withdraw`);
 
 // —— 订单评价（10 数据，06 详情内提交） ——
 export const listOrderReviews = (orderId: string, page = 0, size = 10) =>
@@ -543,9 +518,9 @@ export const listAdminConversationMessages = (
     params: { beforeId: query.beforeId, limit: query.limit ?? 20 },
   });
 
-/** 商品会话的租赁约定记录（含当前待确认约定）。 */
+/** 商品会话的交易约定记录（含当前待确认约定）。 */
 export const listAdminConversationAgreements = (conversationId: string, page = 0, size = 10) =>
-  api.get<RentalAgreementListResponse>(`/admin/conversations/${conversationId}/rental-agreements`, {
+  api.get<TradeAgreementListResponse>(`/admin/conversations/${conversationId}/agreements`, {
     params: { page, size },
   });
 

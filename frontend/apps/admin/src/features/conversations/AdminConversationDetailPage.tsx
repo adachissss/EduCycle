@@ -11,7 +11,7 @@ import {
   listAdminConversationMessages,
   showAdminMessage,
 } from '@educycle/api';
-import type { Message, RentalAgreementSummary } from '@educycle/api';
+import type { Message, TradeAgreementSummary } from '@educycle/api';
 import {
   AiContentReviewBlock,
   CONVERSATION_KIND_META,
@@ -57,7 +57,7 @@ export function AdminConversationDetailPage() {
     enabled: !!id,
   });
 
-  // 商品会话的租赁约定（只读排查：待确认/历史记录）
+  // 商品会话的交易约定（只读排查：待确认/历史记录）
   const agreementsQ = useQuery({
     queryKey: ['admin', 'agreements', id],
     queryFn: () => listAdminConversationAgreements(id!),
@@ -264,18 +264,20 @@ export function AdminConversationDetailPage() {
         </Space>
       </Card>
 
-      {/* 租赁约定（商品会话；只读排查） */}
+      {/* 交易约定（商品会话；只读排查） */}
       {conv.kind === 'ITEM' &&
         (agreementsQ.data?.currentPending != null || (agreementsQ.data?.records.items.length ?? 0) > 0) && (
           <Card size="small" style={{ marginBottom: 12 }}>
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
-              <Typography.Text strong>租赁约定</Typography.Text>
+              <Typography.Text strong>交易约定</Typography.Text>
               {agreementsQ.data!.currentPending && (
                 <AdminAgreementRow a={agreementsQ.data!.currentPending} />
               )}
-              {agreementsQ.data!.records.items.map((a) => (
-                <AdminAgreementRow key={a.id} a={a} />
-              ))}
+              {agreementsQ.data!.records.items
+                .filter((a) => a.id !== agreementsQ.data!.currentPending?.id)
+                .map((a) => (
+                  <AdminAgreementRow key={a.id} a={a} />
+                ))}
             </Space>
           </Card>
         )}
@@ -368,10 +370,12 @@ function AdminImagePreview({ fileId }: { fileId: string | null }) {
   );
 }
 
-/** 租赁约定行（只读）：状态 + 约定摘要 + 订单入口。 */
-function AdminAgreementRow({ a }: { a: RentalAgreementSummary }) {
+/** 交易约定行（只读）：状态 + 约定摘要 + 订单入口。 */
+function AdminAgreementRow({ a }: { a: TradeAgreementSummary }) {
   const navigate = useNavigate();
   const pending = a.stage === 'PENDING_RESPONSE';
+  const sale = a.orderType === 'SALE';
+  const t = a.terms;
   return (
     <div style={{ background: '#fafafa', borderRadius: 10, padding: 10 }}>
       <Space size={8} wrap>
@@ -379,31 +383,44 @@ function AdminAgreementRow({ a }: { a: RentalAgreementSummary }) {
           value={a.stage}
           meta={{
             ...ORDER_STAGE_META,
-            [a.stage]: { label: orderStageLabel(a.stage, 'RENTAL'), color: orderStageColor(a.stage) },
+            [a.stage]: {
+              label: orderStageLabel(a.stage, sale ? 'SALE' : 'RENTAL'),
+              color: orderStageColor(a.stage),
+            },
           }}
         />
         <Typography.Text strong style={{ fontSize: 13 }}>
-          {a.orderNo}
+          {sale ? '出售' : '租赁'}约定 {a.orderNo}（第 {a.agreementRevision} 版{a.locked ? ' · 已锁定' : ''}）
         </Typography.Text>
+        {sale ? (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            最终价 {formatCentsYuan(Number(t.finalPriceCents ?? 0))}
+          </Typography.Text>
+        ) : (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {t.startDate ?? '—'} 起 {t.rentDays ?? '—'} 天，{t.returnDueDate ?? '—'} 应还
+          </Typography.Text>
+        )}
+        {!sale && (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            总租金 {formatCentsYuan(Number(t.baseRentCents ?? 0))} · 押金 {
+              Number(t.depositCents ?? 0) > 0 ? formatCentsYuan(Number(t.depositCents)) : '无'
+            }
+          </Typography.Text>
+        )}
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {a.startDate} 起 {a.rentDays} 天，{a.returnDueDate} 应还
+          面交时应付 {formatCentsYuan(Number(t.dueAtHandoverCents ?? 0))}
         </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          约定租金 {formatCentsYuan(a.baseRentCents)} · 押金 {a.depositCents > 0 ? formatCentsYuan(a.depositCents) : '无'}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          面交时应付 {formatCentsYuan(a.dueAtHandoverCents)}
-        </Typography.Text>
-        {pending && a.responseDeadlineAt && (
+        {pending && t.responseDeadlineAt && (
           <Typography.Text type="warning" style={{ fontSize: 12 }}>
-            待确认，{formatDateTime(a.responseDeadlineAt)} 前处理
+            待双方确认，{formatDateTime(t.responseDeadlineAt)} 前处理
           </Typography.Text>
         )}
       </Space>
-      {a.agreementNote && (
+      {t.agreementNote && (
         <div style={{ marginTop: 4 }}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            说明：{a.agreementNote}
+            说明：{t.agreementNote}
           </Typography.Text>
         </div>
       )}
