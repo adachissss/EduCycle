@@ -68,6 +68,8 @@ export default function App() {
           </RequireAuth>
         }
       >
+        {/* 根路径显式重定向：静态路由优先于布局内 /* 兜底，否则 / 渲染占位页 */}
+        <Route path="/" element={<Navigate to="/home" replace />} />
         <Route path="/home" element={<HomePage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/verification" element={<VerificationPage />} />

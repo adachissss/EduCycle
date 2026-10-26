@@ -67,6 +67,8 @@ export default function App() {
           </RequireAuth>
         }
       >
+        {/* 根路径显式重定向：静态路由优先于布局内 /* 兜底，否则 / 渲染占位页 */}
+        <Route path="/" element={<Navigate to="/admin" replace />} />
         <Route path="/admin" element={<OverviewPage />} />
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/users/:id" element={<UserDetailPage />} />
