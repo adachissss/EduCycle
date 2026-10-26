@@ -2,7 +2,7 @@
 
 阶段 A。覆盖范围：`/home` 聚合页——搜索、用户信息条、状态横幅、公告条、分类快捷导航、发布快捷操作、最新闲置、求租墙预览、我的订单待办。
 
-边界：首页只做聚合与入口，不承载业务动作（发布、下单、回复均在目标页完成）；不创建专用聚合接口，前端并行多个既有查询；任一数据源失败只影响对应区块（空状态/错误态），不阻塞其余区块。
+边界：首页只做聚合与入口，不承载业务动作（发布、发送约定、回复均在目标页完成）；不创建专用聚合接口，前端并行多个既有查询；任一数据源失败只影响对应区块（空状态/错误态），不阻塞其余区块。
 
 ## 1. 路由
 
@@ -41,7 +41,7 @@
 |---|---|---|
 | `accountStatus = SUSPENDED` | 账号暂停中：新业务受限，履约与申诉仍可用 | `/sanctions` |
 | `accountStatus = DISABLED` | 账号已停用（与 01 受限页联动，此横幅不再单独展示） | — |
-| `authStatus = UNVERIFIED` | 完成校园认证后可发布商品与下单 | `/verification` |
+| `authStatus = UNVERIFIED` | 完成校园认证后可发布商品与发送交易约定 | `/verification` |
 | `authStatus = REJECTED` | 认证被驳回，请查看原因后重新提交 | `/verification` |
 | `activeSanctions` 或 `sanctions/me.active` 非空 | 生效处罚：{类型文案}，{剩余天数}（`expiresAt` 为空显示“至人工解除”） | `/sanctions` |
 
@@ -82,7 +82,7 @@
 ### 3.8 我的订单待办
 
 - 数据：`GET /orders?page=0&size=20`（全 tab），客户端筛选计数：
-  - 待我响应：`stage = PENDING_RESPONSE` 且当前用户为物主 → “你有 X 单待响应（租赁单需你确认约定），超时将自动取消” → `/orders?tab=sold`（含租赁约定单）。
+  - 待我响应：`stage = PENDING_RESPONSE` 且当前用户为物主（`sold`/`rented_out`）→ “你有 X 单待响应（租赁单需你确认约定），超时将自动取消” → `/orders?tab=sold`。
   - 待交接/归还：`stage ∈ {AWAITING_HANDOVER, AWAITING_RETURN}` 的订单 → “X 单待交接/归还” → `/orders`。
 - 无待办：整块隐藏。
 - 列表数据用于展示计数与提示，订单操作不在首页进行。

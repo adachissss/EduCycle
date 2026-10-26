@@ -71,7 +71,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 - access 过期：`POST /api/v1/auth/refresh` 换新令牌对（refresh TTL 30d，每次刷新轮换，旧 refresh 立即吊销）。
 - 公开接口（无需令牌）：`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/captcha`、`/api/v1/auth/refresh`、`/api/v1/auth/recovery/apply`、`/actuator/health`。
 - 其余 `/api/v1/**` 均需登录；`/api/v1/admin/**` 需 `ADMIN` 或 `REVIEWER` 角色（学生请求返回 403）。
-- 未登录/令牌无效 → `401 UNAUTHENTICATED`；未通过校园认证发布/下单 → `403 VERIFICATION_REQUIRED`；处罚限制操作 → `403 SANCTION_BLOCKED`。
+- 未登录/令牌无效 → `401 UNAUTHENTICATED`；未通过校园认证发布/发送约定 → `403 VERIFICATION_REQUIRED`；处罚限制操作 → `403 SANCTION_BLOCKED`。
 
 ### 2.2 序列化
 
@@ -82,7 +82,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 ### 2.3 错误响应
 
 ```json
-{ "code": "QUOTE_CHANGED", "message": "金额已变化，请重新确认试算结果", "traceId": "9f2c1a" }
+{ "code": "QUOTE_CHANGED", "message": "约定已更新，请按最新内容确认", "traceId": "9f2c1a" }
 ```
 
 `details` 为可选结构化字段（缺省不输出），如登录第 3 次失败返回 `{ "details": { "captchaRequired": true } }`。`429 RATE_LIMITED` 附带 `Retry-After` 响应头。HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误码：
@@ -101,14 +101,11 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | 409 | CONFLICT / DUPLICATE_CLIENT_KEY | 状态冲突 / 幂等键已用于不同内容 |
 | 409 | USERNAME_TAKEN | 用户名已占用 |
 | 409 | ITEM_OCCUPIED / ITEM_NOT_AVAILABLE | 商品被占用 / 不可交易 |
-| 409 | ORDER_STATE_CONFLICT / ORDER_RESPONSE_EXPIRED | 订单状态不符 / 响应超时 |
-| 409 | PENDING_ORDER_LIMIT | 待响应订单数超限（3） |
-| 409 | QUOTE_CHANGED | 试算金额已变化，需重新确认 |
-| 409 | RENTAL_NEGOTIATION_REQUIRED | 租赁订单须经会话租赁约定，直接下单/试算被拒 |
-| 409 | AGREEMENT_EXISTS | 该会话已有待确认租赁约定 |
+| 409 | ORDER_STATE_CONFLICT / ORDER_RESPONSE_EXPIRED | 订单状态不符 / 约定响应已超时（已自动取消） |
+| 409 | QUOTE_CHANGED | 确认/修改的约定修订号已过期（约定已被更新，需按最新内容重新确认） |
+| 409 | AGREEMENT_EXISTS | 该会话已有待确认交易约定 |
 | 409 | CAPTCHA_REQUIRED / CAPTCHA_INVALID / CAPTCHA_EXPIRED | 需验证码 / 验证码错误（含场景不符） / 验证码过期或已消费 |
 | 409 | HANDOVER_STAGE_MISMATCH / HANDOVER_REVISION_CHANGED | 交接阶段不符 / 交接单已被修订 |
-| 409 | FUND_STATE_CONFLICT / FUND_SETTLEMENT_IMBALANCED | 款项状态不符 / 结算不平 |
 | 409 | APPEAL_WINDOW_CLOSED | 申诉窗口已过 |
 | 409 | DEMAND_NOT_ACTIVE | 需求非生效中 |
 | 422 | AI_INVALID_OUTPUT | 模型输出无效（任务 FAILED，可重试） |
@@ -129,7 +126,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 ### 2.5 幂等
 
-下单 `idempotencyKey`、发消息 `clientMsgId`：相同键重复提交返回原资源（200）而非新建；同键不同内容 → `DUPLICATE_CLIENT_KEY`。
+发送约定 `idempotencyKey`、发消息 `clientMsgId`：相同键重复提交返回原资源（200）而非新建；同键不同内容 → `DUPLICATE_CLIENT_KEY`。
 
 ## 3. 接口清单
 
@@ -206,49 +203,40 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | POST | /api/v1/admin/demands/{id}/reject | 后台 | 驳回 `{reason}` |
 | POST | /api/v1/admin/demands/{id}/close | 后台 | 后台关闭 `{reason}` |
 
-### 3.5 交易：订单/交接/款项（05）
+### 3.5 交易：约定/订单/交接（05）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/orders/quote | 登录 | 试算 `{itemId, orderType: SALE\|RENTAL, startDate?, rentDays?, meetingPlaceId, meetingTime?}` → `{unitPriceCents, baseRentCents, depositCents, fees[], dueAtHandoverCents, dueAtReturnCents, returnDueDate?, item, owner, notice}`。仅出售订单；租赁传 `RENTAL` → `RENTAL_NEGOTIATION_REQUIRED`（走 §3.6 租赁约定）。**下单前必须先试算**并回传金额 |
-| POST | /api/v1/orders | 登录 | 出售下单：试算参数 + `idempotencyKey` + `expectedTotals:{dueAtHandoverCents, dueAtReturnCents, depositCents}` + `sourceDemandId?`。金额与当前试算不符 → `QUOTE_CHANGED`；租赁订单（`orderType=RENTAL`）→ `RENTAL_NEGOTIATION_REQUIRED`。`{id, orderNo, stage, responseDeadlineAt, created}` |
 | GET | /api/v1/orders | 登录 | 我的订单：`tab?`（买方/物主分组）、`stage?` |
-| GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/款项/阶段） |
-| POST | /api/v1/orders/{id}/accept | 登录 | 物主接单（响应窗口 30m，超时自动关单） |
-| POST | /api/v1/orders/{id}/reject | 登录 | 物主拒单 `{reason?}` |
-| POST | /api/v1/orders/{id}/withdraw | 登录 | 买方撤单（接单前） |
-| POST | /api/v1/orders/changes | 登录 | 发起变更协商（`DATE_CHANGE` 改期 / `AMOUNT_ADJUST` 调款，字段见 05） |
-| POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受 |
+| GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/约定/交接/阶段；款项线下处理无逐笔款项接口） |
+| POST | /api/v1/orders/{id}/accept | 登录 | 确认约定 `{revision}`：买卖双方均可；修订号过期 → `QUOTE_CHANGED`；双方确认同一修订后锁定并占用商品（超时 `ORDER_RESPONSE_EXPIRED`） |
+| POST | /api/v1/orders/{id}/reject | 登录 | 买方拒单 `{reason}`（仅 PENDING_RESPONSE） |
+| POST | /api/v1/orders/{id}/withdraw | 登录 | 物主撤回约定（仅 PENDING_RESPONSE，双方确认前） |
+| POST | /api/v1/orders/changes | 登录 | 发起取消协商 `{orderId, changeType: "CANCEL", proposal:{reason}}`（仅 CANCEL） |
+| POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受取消 |
 | POST | /api/v1/orders/changes/{id}/reject | 登录 | 对方拒绝 `{reason?}` |
 | POST | /api/v1/orders/changes/{id}/withdraw | 登录 | 发起方撤回 |
 | GET | /api/v1/orders/{id}/handovers | 登录 | 交接单列表 |
 | GET | /api/v1/handovers/template?orderId=&kind= | 登录 | 交接模板 `{baseChecklist[], defects[], accessories[], aiExtraItems[], shootHints[]}`（AI 建议见 §3.11） |
-| POST | /api/v1/orders/{id}/handovers | 登录 | 提交/修订交接单 `{kind: SALE\|RENT_OUT\|RETURN, itemState?: AVAILABLE\|OFF_SHELF, checklist[], photoFileIds[], videoFileIds[]}`（提交人自动确认；已确认后修订生成新版本，旧版 SUPERSEDED） |
-| GET | /api/v1/handovers/{id} | 登录 | 交接单详情（含双方确认与附件） |
+| POST | /api/v1/orders/{id}/handovers | 登录 | 提交/修订交接单 `{kind: SALE\|RENT_OUT\|RETURN, checklist[], flaws?, accessories[], fileIds[], note?, itemState?: AVAILABLE\|OFF_SHELF（物主提交 RETURN 必填）, settlementSummary:{offlineSettled, depositRefundCents?, depositDeductionCents?, deductionReason?}}`（提交人自动确认；押金>0 的 RETURN 退还+扣减须等于约定押金；已确认后修订生成新版本，旧版 SUPERSEDED） |
+| GET | /api/v1/handovers/{id} | 登录 | 交接单详情（含双方确认、结算声明与附件） |
 | POST | /api/v1/handovers/{id}/confirm | 登录 | 对方确认（双方齐全 → 阶段推进/完成判定） |
-| GET | /api/v1/orders/{id}/funds | 登录 | 订单款项列表 |
-| POST | /api/v1/orders/{id}/funds | 登录 | 协商新增款项 `{fundType: ADJUSTMENT\|SERVICE_FEE\|DEPOSIT_RETURN, amountCents, payerId, payeeId, settlement, note?, againstFundId?}`（创建路径限制见 05） |
-| POST | /api/v1/funds/{id}/declare | 登录 | 付款方声明已付 |
-| POST | /api/v1/funds/{id}/confirm | 登录 | 收款方确认到账 |
-| POST | /api/v1/funds/{id}/dispute | 登录 | 对方提出异议 |
-| POST | /api/v1/funds/{id}/resolve | 登录 | 协商解决（撤销争议） |
-| POST | /api/v1/funds/{id}/withdraw | 登录 | 撤回自认（确认前） |
 | GET | /api/v1/admin/orders | 后台 | 订单监控（阶段/状态/关键词筛选） |
-| GET | /api/v1/admin/orders/{id} | 后台 | 订单详情（全量，租赁订单含约定快照与 `responseDeadlineAt`） |
-| POST | /api/v1/admin/orders/{id}/abnormal-close | 后台 | 异常关单 `{reason}`（释放占用与退款） |
+| GET | /api/v1/admin/orders/{id} | 后台 | 订单详情（全量，含约定快照与 `responseDeadlineAt`） |
+| POST | /api/v1/admin/orders/{id}/abnormal-close | 后台 | 异常关单 `{reason}`（释放占用） |
 
-订单阶段：`PENDING_RESPONSE → AWAITING_HANDOVER → AWAITING_SETTLEMENT → COMPLETED`（另有 REJECTED/CLOSED 与争议态，见 05）。租赁订单 PENDING_RESPONSE 期间商品保持 AVAILABLE（不锁定、不生成款项），物主确认后占用并生成约定款项（见 05 §3.5）。
+订单阶段：出售 `PENDING_RESPONSE → AWAITING_HANDOVER → COMPLETED`；租赁 `PENDING_RESPONSE → AWAITING_HANDOVER → RENTING → AWAITING_RETURN → COMPLETED`；另有 `CANCELLED`（拒绝/撤回/超时/取消协商）与 `ABNORMAL_CLOSED`（后台异常关单），见 05。待确认期间商品保持 AVAILABLE（不占用），双方确认同一修订后占用。
 
-### 3.5.1 租赁约定（05 §3.5，商品会话内发起）
+### 3.5.1 交易约定（05 §3.1，商品会话内由物主发起）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/conversations/{id}/rental-agreements/quote | 登录 | 约定试算 `{startDate, rentDays, baseRentCents, depositCents, meetingPlaceId, meetingTime?, agreementNote≤200?, sourceDemandId?}`（金额由租客填写，服务端按商品配置校验）→ 与出售试算同构的应付金额 |
-| POST | /api/v1/conversations/{id}/rental-agreements | 登录 | 提交约定：试算参数 + `expectedTotals` + `idempotencyKey` → 创建租赁订单（PENDING_RESPONSE，`responseDeadlineAt`）；已有待确认约定 → `AGREEMENT_EXISTS`；商品被占用 → `ITEM_OCCUPIED` |
-| GET | /api/v1/conversations/{id}/rental-agreements | 登录 | 约定记录（标准分页）+ `currentPending`（当前待确认约定，含 `allowedActions`：物主 accept/reject，租客 withdraw） |
-| GET | /api/v1/admin/conversations/{id}/rental-agreements | 后台 | 会话租赁约定记录查询（全量状态） |
+| POST | /api/v1/conversations/{id}/agreements | 登录 | 物主发送约定 `{orderType: SALE\|RENTAL, finalPriceCents?（出售缺省取标价）, baseRentCents?（租赁缺省取参考日租×租期）, depositCents?（缺省取商品押金）, rentDays?（1–30，租赁必填）, startDate?（租赁必填）, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}` → 约定记录（含 `terms`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
+| PATCH | /api/v1/conversations/{id}/agreements/{agreementId} | 登录 | 参与者修改协商字段：`{revision, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?}`；修订号过期 → `QUOTE_CHANGED`；成功后 revision+1 并清空双方确认 |
+| GET | /api/v1/conversations/{id}/agreements | 登录 | 约定记录（标准分页）`records` + `currentPending`（当前待双方确认的约定，含 `allowedActions`：双方 accept，买方 reject，物主 withdraw） |
+| GET | /api/v1/admin/conversations/{id}/agreements | 后台 | 会话交易约定记录查询（全量状态） |
 
-约定后的订单动作复用 §3.5：物主 `accept`（30m 窗口，超时 `ORDER_RESPONSE_EXPIRED`）/ `reject {reason?}`，租客 `withdraw`。
+约定即订单（发送时创建 `PENDING_RESPONSE` 订单，`responseDeadlineAt` = min(当前+响应超时配置, 面交时间)）。约定后的订单动作复用 §3.5：双方 `accept {revision}`（同一修订双方确认 → 锁定并占用商品）/ 买方 `reject {reason}` / 物主 `withdraw`。
 
 ### 3.6 会话与通知（04）
 
@@ -278,7 +266,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | POST | /api/v1/cases | 登录 | 举报/纠纷 `{kind: REPORT\|DISPUTE, targetType: ITEM\|ORDER\|MESSAGE\|USER, targetId, reasonType, description?, evidenceFileIds[]}` → 201 |
 | GET | /api/v1/cases/mine | 登录 | 我的案件：`tab?`（发起/被举报） |
 | GET | /api/v1/cases/{id} | 登录 | 案件详情（参与方） |
-| GET | /api/v1/sanctions/me | 登录 | 我的处罚 `{active[], recent[]}`（发布/下单前查禁言禁发） |
+| GET | /api/v1/sanctions/me | 登录 | 我的处罚 `{active[], recent[]}`（发布/发送约定前查禁言禁发） |
 | POST | /api/v1/sanctions/{id}/appeals | 登录 | 申诉 `{reason}`（72h 窗口，超窗 `APPEAL_WINDOW_CLOSED`）→ 201 |
 | GET | /api/v1/admin/cases | 后台 | 案件列表（状态/类型筛选） |
 | GET | /api/v1/admin/cases/{id} | 后台 | 案件详情（含证据与时间线） |
@@ -318,7 +306,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | /api/v1/meeting-places | 登录 | 有效面交点列表（下单选择） |
+| GET | /api/v1/meeting-places | 登录 | 有效面交点列表（发送/修改约定选择） |
 | GET | /api/v1/notices/current | 登录 | 当前生效公告（首页横幅） |
 | GET | /api/v1/admin/meeting-places | 后台 | 面交点列表（含停用，响应含 `createdAt`） |
 | POST | /api/v1/admin/meeting-places | 后台 | 新增 `{name 1~64, area?≤128, note?≤255}` |

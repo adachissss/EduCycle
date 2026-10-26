@@ -97,10 +97,10 @@ create index idx_item_owner on item (owner_id, availability, created_at desc);
 - 一条 `item` 代表一件实物，库存恒为 1；“仅出售 / 仅出租 / 租售皆可”由 `for_sale` / `for_rent` 表达，至少启用一种（数据库约束）。
 - `condition_grade`：LIKE_NEW 全新/几乎全新、VERY_GOOD 九成新、GOOD 七成新、FAIR 五成新及以下（展示文案由前端负责）。
 - `accessories`：配件清单（字符串数组），发布时填写，交接时逐项核对。
-- `service_fee_cents` / `service_fee_note`：租赁归还后的清洁等服务费，发布时明示（如“3 元/次，归还时由承租方支付平台”）；为 0 表示不提供。
+- `service_fee_cents` / `service_fee_note`：租赁归还后的清洁等服务费，发布时明示（如“3 元/次”），作为约定参考项写入订单快照；款项线下处理，平台不经手；为 0 表示不提供。
 - `review_status`（审核）与 `availability`（可交易）分离存储：
   - DRAFT 草稿、PENDING 待审、APPROVED 通过、REJECTED 驳回；
-  - AVAILABLE 可用、OCCUPIED 已占用（出售订单创建即占用、租赁订单物主确认后占用；租赁约定待确认期间不占用）、RENTING_OUT 租出中、SOLD 已售出、OFF_SHELF 已下架（物主主动、待清洁/维修、违规下架）。
+  - AVAILABLE 可用、OCCUPIED 已占用（交易约定双方确认同一修订后占用；待确认期间不占用）、RENTING_OUT 租出中、SOLD 已售出、OFF_SHELF 已下架（物主主动、待清洁/维修、违规下架）。
 - 商品图片存 `file_attachment`（`business_type='item_image'`，按 `sort` 排序，最多 9 张）；卡片首图取 `sort=0`。
 - 列表查询使用 `search_text` 的 `ILIKE`；数据量增长后再评估 pg_trgm 索引。
 - 已有关联订单的商品不物理删除；被订单快照引用的图片文件永久保留（编辑替换图片时旧文件 `retention_until` 置空）。

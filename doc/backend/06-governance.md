@@ -2,7 +2,7 @@
 
 模块包 `com.educycle.governance`。职责：内容举报、履约纠纷、L1–L4 违规处置、72 小时申诉与复核、订单争议标记联动。
 
-边界：可限制新交易、登记争议；**不替双方确认收款、不裁定赔偿金额**。出现争议不抹掉订单原状态，也不自动清空物品占用；资金与物损争议只记录双方协商结果（款项侧走 05 的 dispute/resolve）。
+边界：可限制新交易、登记争议；**不替双方确认收款、不裁定赔偿金额**。出现争议不抹掉订单原状态，也不自动清空物品占用；资金与物损争议只记录双方协商结果（线下处理，平台不裁定）。
 
 ## 1. 数据表（db/schema.sql）
 
@@ -73,7 +73,7 @@ create table appeal (
 
 字段说明：
 
-- 案件两类：`CONTENT_REPORT`（内容举报，对象为商品/消息/用户/求租）与 `DISPUTE`（履约争议，必须关联订单）。订单争议开启时同事务置 `trade_order.dispute_flag = true`（暂停自动完成），案件 RESOLVED/DISMISSED 时重算该标记（无未决案件且无款项异议 → false）。
+- 案件两类：`CONTENT_REPORT`（内容举报，对象为商品/消息/用户/求租）与 `DISPUTE`（履约争议，必须关联订单）。订单争议开启时同事务置 `trade_order.dispute_flag = true`（暂停自动完成），案件 RESOLVED/DISMISSED 时重算该标记（无未决案件 → false）。
 - `reason_type`：PROHIBITED 违禁品、LOW_PRICE_BAIT 低价引流、OFFLINE_INDUCE 诱导站外、SPAM 刷屏、MISMATCH 与描述不符、NO_SHOW 爽约、DAMAGE 物品损坏、FRAUD 涉诈、PRIVACY 隐私泄露、OTHER 其他。
 - 处罚按“一条 sanction = 一个限制类型”存储；一次处置可产生多条（L2 = ITEM_TAKEDOWN + PUBLISH_BAN）。`expires_at` 为空表示至人工撤销（L4 常见）。
 - 申诉每笔处罚一次（唯一约束）；`review_due_at = submitted_at + 48h`（复核目标，仅展示与提醒，到时不自动裁定）。
@@ -148,7 +148,7 @@ governance 提供 `UserCapabilityService`；catalog / trade / demand / messaging
 | 发布/上架商品、发布求租 | `VERIFIED` ∧ 非 SUSPENDED ∧ 无生效 PUBLISH_BAN |
 | 创建订单 | `VERIFIED` ∧ 非 SUSPENDED ∧ 无生效 NEW_ORDER_BAN |
 | 提交评价 | `VERIFIED` ∧ 非 SUSPENDED |
-| 履行已有订单（接单/取消/变更/交接/款项/归还/提纠纷） | `account_status ≠ DISABLED`（SUSPENDED 不阻断履约） |
+| 履行已有订单（确认约定/取消/变更/交接/归还/提纠纷） | `account_status ≠ DISABLED`（SUSPENDED 不阻断履约） |
 | 发起申诉与案件 | `account_status ≠ DISABLED` |
 
 - SUSPENDED 语义：禁止一切“新业务”入口，保留履约与申诉——有进行中的租赁仍能完成归还与纠纷处理。

@@ -4,7 +4,7 @@
 
 前端由两个独立应用组成：面向学生的手机端 H5，以及面向运营人员的管理端 Web。两个应用共享同一套 REST API、认证协议、错误码和基础类型，但页面结构、导航、权限和交互密度分别设计。
 
-本方案以 `doc/api.md` 的现有接口为实现边界，覆盖账号、校园认证、商品、求租、订单、交接、款项、会话、通知、治理、台账、评价、统计、平台配置和 AI 任务。页面先保证接口能力完整可达，视觉主题、品牌动效和复杂运营组件放在基础功能稳定后处理。
+本方案以 `doc/api.md` 的现有接口为实现边界，覆盖账号、校园认证、商品、求租、交易约定、订单、交接、会话、通知、治理、台账、评价、统计、平台配置和 AI 任务。页面先保证接口能力完整可达，视觉主题、品牌动效和复杂运营组件放在基础功能稳定后处理。
 
 页面级详细设计按模块拆分为实现基线，见同目录 [00-overview](00-overview.md) 起的模块文档（每份结构：页面与路由 → 接口使用 → 页面设计 → 验收点，按文档单位实现与验收）。
 
@@ -14,7 +14,7 @@
 - 页面按钮由资源状态、当前身份和 `allowedActions` 共同决定，后端仍是最终权限判断。
 - 认证材料、聊天图片、交接照片和视频均通过带登录态的文件接口读取，不拼接公开文件地址。
 - 金额以分传输、以元展示；Long ID 作为字符串保存和传递；UTC 时间转换为用户本地时间显示。
-- 订单、交接、款项、审核和处罚操作完成后重新拉取资源详情，避免前端自行推断业务状态。
+- 订单、交接、审核和处罚操作完成后重新拉取资源详情，避免前端自行推断业务状态。
 - AI 结果始终展示为可编辑建议，不能直接替用户发布、改价、审核、处罚或确认收款。
 
 ## 2. 应用边界与用户角色
@@ -24,7 +24,7 @@
 - 部署路径：`/`。
 - 运行设备：手机浏览器、微信内置浏览器和小屏平板；桌面浏览器提供同一页面的自适应布局。
 - 使用者：`STUDENT`，包括未认证、待审核、已认证和被限制的账号。
-- 主要目标：浏览商品、发布商品、发布求租、咨询、下单、面交交接、确认款项、处理订单、举报和申诉。
+- 主要目标：浏览商品、发布商品、发布求租、咨询、会话内协商并确认交易约定、面交交接、线下结算、处理订单、举报和申诉。
 - 登录后的全局信息：`GET /api/v1/me`、`GET /api/v1/notices/current`、`GET /api/v1/notifications/unread-count`；需要时读取 `GET /api/v1/sanctions/me`。
 
 ### 2.2 管理端 Web
@@ -46,7 +46,7 @@
 | `/recovery` | 凭证改密 | 否 | 使用后台签发的一次性恢复凭证改密 |
 | `/home` | 首页 | 是 | 公告、商品入口、求租入口、待办提醒 |
 | `/items` | 商品列表 | 是 | 搜索、按品类和租售方式筛选 |
-| `/items/:id` | 商品详情 | 是 | 查看商品、物主评价、发起咨询、试算订单 |
+| `/items/:id` | 商品详情 | 是 | 查看商品、物主评价、联系卖家（建立商品会话） |
 | `/items/new` | 发布商品 | 是 | 动态属性表单、图片上传、AI 发布助手、双轨定价 |
 | `/items/:id/edit` | 编辑商品 | 是 | 修改草稿、驳回商品或可编辑商品 |
 | `/my/items` | 我的商品 | 是 | 草稿、审核、上架、占用、租出和售出管理 |
@@ -55,10 +55,10 @@
 | `/demands/:id` | 求租详情 | 是 | 查看需求状态、编辑、关闭和匹配入口 |
 | `/demands/:id/matches` | 匹配结果 | 是 | 查看规则候选和 AI 排序建议 |
 | `/orders` | 我的订单 | 是 | 买方、物主、承租方、出租方分组查看 |
-| `/orders/:id` | 订单详情 | 是 | 订单阶段、交接、款项、变更、评价和纠纷 |
-| `/orders/:id/handover/:kind` | 交接单 | 是 | 出售交接、租出交接、归还验收 |
+| `/orders/:id` | 订单详情 | 是 | 订单阶段、确认约定、取消协商、交接、评价和纠纷 |
+| `/orders/:id/handover/:kind` | 交接单 | 是 | 出售交接、租出交接、归还验收（含线下结算声明） |
 | `/conversations` | 会话列表 | 是 | 商品咨询和订单会话 |
-| `/conversations/:id` | 会话详情 | 是 | 文本、图片消息、已读和订单上下文 |
+| `/conversations/:id` | 会话详情 | 是 | 文本、图片消息、交易约定卡片与抽屉、已读和订单上下文 |
 | `/notifications` | 通知中心 | 是 | 审核、订单、案件和系统通知 |
 | `/profile` | 我的资料 | 是 | 昵称、头像、账号状态和公开评价入口 |
 | `/verification` | 校园认证 | 是 | 提交认证材料并查看状态、驳回原因 |
@@ -84,7 +84,7 @@
 | `/admin/categories` | 品类配置 | categories 列表、`PUT /admin/categories/{id}` |
 | `/admin/demands` | 求租审核 | admin demands 列表、approve、reject、close |
 | `/admin/orders` | 订单监控 | admin orders 列表、阶段和异常筛选 |
-| `/admin/orders/:id` | 订单监控详情 | 全量订单、交接、款项和 abnormal-close |
+| `/admin/orders/:id` | 订单监控详情 | 全量订单、约定、交接和 abnormal-close |
 | `/admin/conversations` | 会话监管 | admin conversations 列表 |
 | `/admin/conversations/:id` | 消息监管 | 全量消息、hide、show |
 | `/admin/cases` | 案件处理 | cases 列表、状态和类型筛选 |
@@ -153,14 +153,14 @@
 - 查询栏：关键字、品类、出售/出租模式、价格区间。
 - 卡片字段：首图、标题、成色、出售价格、日租金、商品可用状态、物主昵称和评价概览。
 - 接口：`GET /api/v1/items`、`GET /api/v1/categories`。
-- `AVAILABLE`、`OCCUPIED`、`RENTING_OUT` 使用不同的状态文案；占用或租出中的商品仍可浏览，但禁用立即下单按钮。
+- `AVAILABLE`、`OCCUPIED`、`RENTING_OUT` 使用不同的状态文案；占用或租出中的商品仍可浏览，详情页“联系卖家”按钮在 `SOLD` 时禁用。
 - 分页使用后端 `page/size/total`，手机端采用“加载更多”表现，内部仍保留页码。
 
 **商品详情 `/items/:id`**
 
 - 内容：最多 9 张图的查看器、标题、描述、瑕疵、配件、动态属性、租售价格、押金、租期、服务费说明、物主名片、物主公开评价和当前可交易状态。
 - 接口：`GET /api/v1/items/{id}`、`GET /api/v1/users/{id}/reviews`。
-- 操作：发起/进入商品会话、出售试算、租赁试算、举报目标商品。
+- 操作：联系卖家（发起/进入商品会话，出售/租赁通用，`SOLD` 禁用）、举报目标商品。
 - 会话：`POST /api/v1/conversations`，请求 `kind=ITEM` 和商品 ID；接口幂等，成功后进入会话详情。
 - 详情中的文件通过 `GET /api/v1/files/{id}/content` 获取 blob/object URL，并在页面离开时释放 URL。
 
@@ -206,24 +206,18 @@
 
 - 先调用 `GET /api/v1/demands/{id}/matches` 显示规则候选，硬条件不满足的项目不会进入候选。
 - 可选调用 `POST /api/v1/ai/tasks`，`flowType=DEMAND_MATCHING`、`input.demandId`，轮询后按 AI 分数重排，并保留规则候选中的未满足项。
-- AI 失败、限额或未配置时继续展示规则匹配，不阻断咨询和下单。
-- 候选卡片进入商品详情；由需求发起订单时在订单创建参数中带 `sourceDemandId`。
+- AI 失败、限额或未配置时继续展示规则匹配，不阻断咨询和约定。
+- 候选卡片进入商品详情；由需求进入会话发起约定时，约定发送参数带 `sourceDemandId`。
 
-### 4.6 试算、下单与订单
+### 4.6 交易约定与订单
 
-**下单试算页或底部抽屉**
+**会话内交易约定（商品会话，物主发起）**
 
-- 入口：商品详情的出售/出租按钮，或匹配候选卡片。
-- 输入：订单类型、租赁起止日期/租期、面交点、面交时间。
-- 接口：`GET /api/v1/meeting-places`、`POST /api/v1/orders/quote`。
-- 显示：商品快照、物主、单价、租金、押金、服务费、面交应付、归还应付、归还日期和公告。
-- 用户确认时记录本次 `expectedTotals`；返回 `QUOTE_CHANGED` 时丢弃旧确认，重新试算。
-
-**创建订单**
-
-- 接口：`POST /api/v1/orders`，携带试算参数、`expectedTotals`、随机 `idempotencyKey` 和可选 `sourceDemandId`。
-- 防重复：按钮提交后锁定，网络超时可使用相同幂等键重试；`DUPLICATE_CLIENT_KEY` 显示为需要重新开始下单。
-- 成功进入 `/orders/:id`；失败时按 `VERIFICATION_REQUIRED`、`SANCTION_BLOCKED`、`ITEM_OCCUPIED`、`PENDING_ORDER_LIMIT` 等错误码给出可操作提示。
+- 入口：商品会话工具栏“发送交易约定”（仅物主、无待确认约定时显示）；约定卡“修改约定”（参与者均可）。
+- 输入：交易方式（租售商品可选）、最终价/总租金、押金、租期、面交点、面交时间、归还安排（租赁）、约定说明。
+- 接口：`POST /api/v1/conversations/{id}/agreements`（携带随机 `idempotencyKey`）、`PATCH /api/v1/conversations/{id}/agreements/{agreementId}`（携带当前 `revision`）、`GET /api/v1/conversations/{id}/agreements`（`records` + `currentPending`）。
+- 防重复：抽屉存活期间复用同一幂等键，超时重试不换键；`DUPLICATE_CLIENT_KEY` 提示重新发起；`AGREEMENT_EXISTS` 提示“该会话已存在待确认约定”。
+- 发送/修改成功后会话内出现交易卡片消息，订单进入 `/orders` 待响应列表；待确认期间商品不占用。
 
 **订单列表 `/orders`**
 
@@ -234,17 +228,16 @@
 
 **订单详情 `/orders/:id`**
 
-页面使用状态步骤条和分段区域：订单概览、商品快照、交接、款项、变更协商、评价、举报/纠纷。
+页面使用状态步骤条和分段区域：订单概览与金额、确认约定、取消协商、交接、线下结算说明、评价、举报/纠纷。
 
-- 数据：`GET /api/v1/orders/{id}`、`GET /api/v1/orders/{id}/handovers`、`GET /api/v1/orders/{id}/funds`、`GET /api/v1/orders/{id}/reviews`。
-- 物主待响应：`POST /accept`、`POST /reject`；买方待响应：`POST /withdraw`。
-- 变更协商：`POST /api/v1/orders/changes`，双方使用 changes 的 accept/reject/withdraw 接口；根据变更类型渲染改期、归还安排或款项调整表单。
+- 数据：`GET /api/v1/orders/{id}`、`GET /api/v1/orders/{id}/handovers`、`GET /api/v1/orders/{id}/reviews`。
+- 待确认约定：买卖双方 `POST /accept {revision}`（双方确认同一修订后锁定并占用商品）；买方 `POST /reject {reason}`；物主 `POST /withdraw`；`QUOTE_CHANGED` 时提示刷新后按最新内容操作。
+- 变更协商：`POST /api/v1/orders/changes`（仅 CANCEL，原因必填），双方使用 changes 的 accept/reject/withdraw 接口。
 - 交接入口：按阶段打开 `SALE`、`RENT_OUT` 或 `RETURN` 交接页；模板从 `GET /api/v1/handovers/template` 获取。
-- 款项入口：展示付款方、收款方、金额、结算方式、到期节点和确认状态；付款方 declare，收款方 confirm，对异议使用 dispute/resolve，确认前可 withdraw。
-- 租赁订单按 `AWAITING_RETURN` 或逾期状态提供归还预约，不改变后端 stage；归还日期通过变更协商接口更新。
+- 款项线下处理，无逐笔款项接口；结算随交接单声明（见交接页）。
 - 完成订单显示互评入口；未完成订单禁用评价。
 - 评价提交：`POST /api/v1/orders/{id}/reviews`，提交分数和可选文字；提交成功后刷新订单评价和物主评价摘要，每位参与者每单只提交一次。
-- 任何动作完成后重新请求订单、交接和款项，处理 `ORDER_STATE_CONFLICT`、`HANDOVER_REVISION_CHANGED`、`FUND_STATE_CONFLICT`。
+- 任何动作完成后重新请求订单和交接，处理 `ORDER_STATE_CONFLICT`、`HANDOVER_REVISION_CHANGED`、`ORDER_RESPONSE_EXPIRED`。
 
 **交接页 `/orders/:id/handover/:kind`**
 
@@ -359,7 +352,7 @@
 **订单监控**
 
 - 列表：`GET /api/v1/admin/orders`，支持阶段、订单类型、争议标记、买方/物主、商品关键字和时间区间。
-- 详情：`GET /api/v1/admin/orders/{id}`，展示全量双方、商品快照、事件、交接、款项、变更和争议。
+- 详情：`GET /api/v1/admin/orders/{id}`，展示全量双方、商品快照、约定、事件、交接、变更和争议。
 - 异常关闭：`POST /api/v1/admin/orders/{id}/abnormal-close`，原因和处置说明必填，操作前展示释放占用、退款说明和不代替确认到账的提示。
 
 **会话监管**
@@ -411,7 +404,7 @@
 **运营统计 `/admin/reports`**
 
 - 概览：`GET /api/v1/admin/overview`。
-- 漏斗：`GET /api/v1/admin/reports/funnel?from=&to=`，展示发布、审核、咨询、下单、接单、交接和完成。
+- 漏斗：`GET /api/v1/admin/reports/funnel?from=&to=`，展示发布、审核、咨询、约定创建、约定确认、交接和完成。
 - 汇总：`GET /api/v1/admin/reports/summary?from=&to=&includeDemo=`，展示订单、金额、周转周期、平台服务收支、纠纷、评价和 AI 指标。
 - 单件周转：`GET /api/v1/admin/reports/item-lifecycle?itemId=`，展示每次租赁、最终出售和生命周期收益。
 - 所有统计卡片标注统计区间和是否包含演示账号；金额、比例和空数据有明确单位。
@@ -441,7 +434,7 @@
 - 401 只允许单次刷新队列，刷新成功后重放原请求；刷新失败统一退出登录。
 - 403 根据 `VERIFICATION_REQUIRED`、`SANCTION_BLOCKED` 和 `FORBIDDEN` 跳转认证、处罚说明或权限页；不在组件中重复写判断。
 - 404 按资源不存在处理，不推断“对方隐藏了资源”。
-- 409 由页面显示状态冲突并刷新资源；`QUOTE_CHANGED`、`HANDOVER_REVISION_CHANGED`、`FUND_STATE_CONFLICT` 提供具体恢复动作。
+- 409 由页面显示状态冲突并刷新资源；`QUOTE_CHANGED`、`HANDOVER_REVISION_CHANGED`、`ORDER_RESPONSE_EXPIRED` 提供具体恢复动作。
 - 429 显示等待时间或限额提示；AI 任务不自动高频重试。
 
 ### 6.2 数据与格式
@@ -459,8 +452,8 @@
 - 账号：`UNVERIFIED/PENDING/VERIFIED/REJECTED`、`ACTIVE/SUSPENDED/DISABLED`。
 - 商品审核：`DRAFT/PENDING/APPROVED/REJECTED`；可交易状态：`AVAILABLE/OCCUPIED/RENTING_OUT/SOLD/OFF_SHELF`。
 - 求租：`DRAFT/PENDING/ACTIVE/RESOLVED/CLOSED/EXPIRED`。
-- 订单：`PENDING_RESPONSE/AWAITING_HANDOVER/RENTING/AWAITING_RETURN/AWAITING_SETTLEMENT/COMPLETED/CANCELLED/ABNORMAL_CLOSED`。
-- 交接：`SUBMITTED/CONFIRMED/SUPERSEDED`；款项确认以付款声明和收款确认同时存在为结清。
+- 订单：`PENDING_RESPONSE/AWAITING_HANDOVER/RENTING/AWAITING_RETURN/COMPLETED/CANCELLED/ABNORMAL_CLOSED`（SALE 无 RENTING/AWAITING_RETURN）。
+- 交接：`SUBMITTED/CONFIRMED/SUPERSEDED`；款项线下处理，结算声明随交接单留痕。
 - 案件、处罚、申诉和 AI 任务按 API 枚举显示，不在前端新增状态。
 
 详情响应中的 `allowedActions` 是页面按钮的优先数据源；缺失时按当前用户身份和状态做保守隐藏，后端返回冲突后重新加载。
@@ -482,7 +475,7 @@
 | 请求 | Axios | Bearer、刷新令牌、错误码拦截 |
 | 服务端状态 | TanStack Query | 列表缓存、详情刷新、轮询和失效管理 |
 | 本地状态 | Zustand | 认证会话、用户信息、页面级 UI 状态 |
-| 表单 | React Hook Form + Zod | 发布、下单、审核、处罚等表单校验 |
+| 表单 | React Hook Form + Zod | 发布、审核、处罚等表单校验 |
 | 日期 | date-fns | 日期格式化和时区显示，不负责业务计费计算 |
 | 组件库 | Ant Design 5（两端统一） | 左侧 bar + 右侧 main 的 Layout 侧栏、表格、表单、抽屉、步骤、上传和列表 |
 
@@ -529,14 +522,14 @@ Nginx 托管两个构建产物并反代 API：`/` 回退学生端入口，`/admi
 
 ### 阶段 C：出售交易闭环
 
-- 完成商品试算、创建订单、物主响应、订单列表和详情。
-- 完成出售交接、款项声明/确认、完成条件和评价入口。
+- 完成会话内交易约定（物主发送、双方确认、修改与撤回）、订单列表和详情。
+- 完成出售交接（含线下结算声明）、完成条件和评价入口。
 - 完成管理端订单监控和异常关单。
 
 ### 阶段 D：租赁交易闭环
 
-- 完成租期、押金、服务费、租出交接、归还预约、归还验收和押金结算展示。
-- 完成订单变更协商和交接修订版本处理。
+- 完成租赁约定（租期、押金协商）、租出交接、归还验收和押金结算声明。
+- 完成取消协商和交接修订版本处理。
 
 ### 阶段 E：治理与财务
 
@@ -554,12 +547,12 @@ Nginx 托管两个构建产物并反代 API：`/` 回退学生端入口，`/admi
 
 - 接入五类 AI 任务的通用轮询组件和失败降级。
 - 在发布、定价、匹配和交接页面接入建议结果。
-- 完成后台 AI 任务监控，走通“认证 → 发布/求租 → 咨询 → 下单 → 交接 → 款项 → 完成 → 评价/治理”主流程。
+- 完成后台 AI 任务监控，走通“认证 → 发布/求租 → 咨询 → 约定确认 → 交接 → 完成 → 评价/治理”主流程。
 
 ## 9. 页面验收清单
 
 - 学生端和管理端可以独立登录、刷新令牌和退出；无 token 不能访问私有页面。
-- 手机宽度下，发布、试算、下单、交接、付款确认和申诉表单可以完成提交，文件预览和错误提示不溢出屏幕。
+- 手机宽度下，发布、交易约定、交接、线下结算和申诉表单可以完成提交，文件预览和错误提示不溢出屏幕。
 - 管理端可以从工作台进入全部待办，并在详情页完成审核、订单异常关闭、案件处理、处罚、申诉、台账录入和配置维护。
 - 所有接口错误按 `code` 显示，关键冲突会刷新资源并提供恢复动作。
 - 金额、ID、UTC 时间、分页、游标消息、文件鉴权和下载导出符合 `doc/api.md` 的公共约定。

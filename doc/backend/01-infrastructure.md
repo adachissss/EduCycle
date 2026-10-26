@@ -92,7 +92,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 - `file_attachment.business_type` 取值：`item_image`、`verification_proof`、`handover_photo`、`handover_video`、`evidence`、`chat_image`、`avatar`；一个文件可绑定多个业务（同一张照片用作商品图与交接凭证）。
 - 文件绑定由业务模块在创建业务对象时内部完成（同一事务），不开放独立绑定接口。
 - `retention_until` 到期且未被任何 `file_attachment` 引用（也非被订单证据引用）的文件由清理任务删除。
-- `notice` 同时只有一个 `is_current`（部分唯一索引 `uk_notice_current` 保证）；订单创建时把当前版本全文写入订单快照（见 [05](05-trade.md)），后台发布新版本不影响已下单内容。
+- `notice` 同时只有一个 `is_current`（部分唯一索引 `uk_notice_current` 保证）；订单创建时把当前版本全文写入订单快照（见 [05](05-trade.md)），后台发布新版本不影响已发送约定的内容。
 - 种子数据：2 个示例面交点、1 版交易须知（内容为主方案附录核心条款摘要）；示例数据在运营前由后台替换。
 
 ## 2. 接口
@@ -138,7 +138,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 
 | 接口 | 说明 |
 |---|---|
-| `GET /meeting-places` | 有效面交点列表，供下单选择 |
+| `GET /meeting-places` | 有效面交点列表，供发送/修改约定选择 |
 
 ## 3. 公共组件
 
@@ -181,4 +181,4 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 - 超限、错误类型、可执行文件上传被拒绝；文件只能经鉴权接口读取，存储路径本身不对外。
 - 未绑定且过期的文件被清理；已被业务引用的证据文件不被清理。
 - 敏感材料查看留下审计记录，可查查看者与用途。
-- 面交点、交易须知可在后台维护；须知当前版本唯一确定，订单能取到下单时版本。
+- 面交点、交易须知可在后台维护；须知当前版本唯一确定，订单能取到约定时版本。

@@ -104,8 +104,8 @@ create index idx_review_target on review (target_id, status);
 ```
 
 - 口径（与主方案 §9 一致）：
-  - saleAmountCents：已完成出售订单成交货款合计，不含押金与平台服务费。
-  - rentAmountCents：已完成租赁订单的约定租金及双方确认调整额合计，不含押金与服务费。
+  - saleAmountCents：已完成出售订单的约定最终价（`unit_price_cents`，聊天约定协商结果）合计，不含押金与平台服务费。
+  - rentAmountCents：已完成租赁订单的约定租金（`base_rent_cents`）合计，不含押金与服务费（款项线下处理，平台不登记逐笔调整）。
   - avgDailyRentCents：确认租金 ÷ 对应计费天数合计，不直接平均挂牌日租价。
   - avgCycleHours：商品通过审核并上架至首次完成交易的时长；sale 与 firstRental 分别展示。
   - platform：service_ledger 的 INCOME / EXPENSE 合计；不把交易额记成平台收入；未录入成本时 net 不展示为净利润。

@@ -2,7 +2,7 @@
 
 阶段 A。覆盖范围：学生端登录/注册/凭证改密、我的资料、校园认证页；管理端登录；应用启动与会话流程（恢复令牌、刷新、退出、账号状态处理）。
 
-边界：本模块只负责身份与认证状态。业务级能力限制（发布、下单、发消息）由各业务页面按后端返回的 `VERIFICATION_REQUIRED` / `SANCTION_BLOCKED` 展示提示，不在此重复判断；处罚详情入口在 [08](08-governance.md)。
+边界：本模块只负责身份与认证状态。业务级能力限制（发布、发送约定、发消息）由各业务页面按后端返回的 `VERIFICATION_REQUIRED` / `SANCTION_BLOCKED` 展示提示，不在此重复判断；处罚详情入口在 [08](08-governance.md)。
 
 ## 1. 页面与路由
 
@@ -83,7 +83,7 @@
 - 公开路由（login/register/recovery、admin/login）不调用 `/me`。
 - 刷新失败（`REFRESH_TOKEN_INVALID` 或刷新 401）：清 token 与 Query 缓存 → 登录页（带原路径回跳）；同一时刻多个 401 只触发一次刷新（00 §6 刷新队列）。
 - `accountStatus` 全局处理（登录后常驻）：
-  - `SUSPENDED`：TopBar 下方常驻横幅“账号暂停中：新发布与下单受限，履约与申诉仍可用”+ 入口 `/sanctions`。
+  - `SUSPENDED`：TopBar 下方常驻横幅“账号暂停中：新业务受限，履约与申诉仍可用”+ 入口 `/sanctions`。
   - `DISABLED`：受限页（AppShell 内替换 Main 默认内容）：展示账号已停用说明，保留只读入口（我的订单、我的案件、消息），其余菜单禁用并 tooltip“账号已停用”。
 - `authStatus` 提示在首页横幅完成（03），本模块不重复。
 - 退出：调 `logout`（携带 refreshToken；请求失败也继续）→ 清 token、Query 缓存、session store → 本端登录页。

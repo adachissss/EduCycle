@@ -270,7 +270,7 @@
 - `doc/api.md`：租赁、未读和验证码接口、金额字段、状态与必要错误。
 - `doc/backend/03-catalog.md`、`04-messaging.md`、`05-trade.md`：商品筛选、未读状态、协商成交与占用。
 - `doc/backend/01-infrastructure.md`、`02-account.md`、`10-ai.md`：限流配置、验证码、认证材料和 AI 次数含义。
-- `doc/frontend/01-account.md`、`02-admin-base.md`、`03-home.md`、`04-catalog.md`、`05-messaging.md`、`06-order.md`、`07-handover-fund.md`、`09-demand.md`：对应页面与交互。
+- `doc/frontend/01-account.md`、`02-admin-base.md`、`03-home.md`、`04-catalog.md`、`05-messaging.md`、`06-order.md`、`07-handover.md`、`09-demand.md`：对应页面与交互。
 - `doc/requirements-architecture.md`、`doc/project.md`：业务流程及模块边界。
 
 验收以第 10 节的 12 项功能检查结果为准。

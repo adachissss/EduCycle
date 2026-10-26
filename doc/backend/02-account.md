@@ -188,7 +188,7 @@ create unique index uk_campus_verification_approved
 ## 4. 验收点
 
 - 注册不接收 role；后台账号不能自助注册。
-- 未认证（authStatus ≠ VERIFIED）可以登录、查看公开内容，但发布/下单/求租/咨询被 trade 层拒绝（`VERIFICATION_REQUIRED`）。
+- 未认证（authStatus ≠ VERIFIED）可以登录、查看公开内容，但发布/发送约定/求租/咨询被 trade 层拒绝（`VERIFICATION_REQUIRED`）。
 - 同一学校+学号并发提交审核：仅一人可通过，另一人收到 CONFLICT。
 - 重置密码、账号停用后，旧 refresh 令牌全部失效；DISABLED 账号的下次请求被拒绝。
 - 他人认证材料（含直接猜文件 ID）读取返回 404/403；后台查看记审计。

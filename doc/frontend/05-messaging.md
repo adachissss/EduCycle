@@ -38,7 +38,7 @@
 |---|---|
 | `GET /api/v1/admin/conversations?kind&participantId&page&size` | 监管列表 |
 | `GET /api/v1/admin/conversations/{id}` | 监管详情头部（双方/关联对象/最近一条） |
-| `GET /api/v1/admin/conversations/{id}/rental-agreements` | 商品会话的租赁约定记录（只读排查） |
+| `GET /api/v1/admin/conversations/{id}/agreements` | 商品会话的交易约定记录（只读排查） |
 | `GET /api/v1/admin/conversations/{id}/messages?beforeId&limit` | 全量消息（含 HIDDEN 原文） |
 | `POST /api/v1/admin/messages/{id}/hide` | 隐藏（原因必填） |
 | `POST /api/v1/admin/messages/{id}/show` | 恢复 |
@@ -132,7 +132,7 @@
 ### 3.5 管理端消息详情 `/admin/conversations/:id`
 
 - 头部：`GET /admin/conversations/{id}`（双方 + 关联对象入口：商品 → `/admin/items/:id`；订单 → `/admin/orders/:id`）。
-- 租赁约定区块（仅商品会话、有约定时显示，只读排查）：`GET /admin/conversations/{id}/rental-agreements`；`currentPending` 置顶（阶段标签 + 订单号 + 租期/应还 + 约定租金·押金·面交时应付 + 待确认截止时间），其后历史记录列表；行内“查看订单” → `/admin/orders/:id`。
+- 交易约定区块（仅商品会话、有约定时显示，只读排查）：`GET /admin/conversations/{id}/agreements`；`currentPending` 置顶（阶段标签 + 订单号 + 修订版 + 租期/应还或最终价 + 总租金·押金·面交时应付 + 待确认截止时间），其后历史记录列表（与 `currentPending` 同 ID 去重）；行内“查看订单” → `/admin/orders/:id`。
 - 数据：`GET /admin/conversations/{id}/messages`（游标翻页，含 HIDDEN 原文，上翻累积加载）。
 - 消息行：发送人、时间、类型、内容（TEXT 原文 / IMAGE 预览）、状态（VISIBLE / HIDDEN 标签）。
 - 行操作：

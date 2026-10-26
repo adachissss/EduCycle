@@ -34,14 +34,19 @@ create table chat_message (
     content_type    varchar(8) not null default 'TEXT',
     text            text,
     file_id         bigint references file_object(id),
+    trade_event_id  bigint,
     client_msg_id   varchar(64) not null,
     status          varchar(8) not null default 'VISIBLE',
     created_at      timestamptz not null default now(),
-    constraint ck_msg_type check (content_type in ('TEXT','IMAGE')),
-    constraint ck_msg_content check ((content_type = 'TEXT' and text is not null) or (content_type = 'IMAGE' and file_id is not null)),
+    constraint ck_msg_type check (content_type in ('TEXT','IMAGE','TRADE')),
+    constraint ck_msg_content check (
+        (content_type = 'TEXT' and text is not null)
+        or (content_type = 'IMAGE' and file_id is not null)
+        or (content_type = 'TRADE' and text is not null and trade_event_id is not null)),
     constraint uk_msg_client unique (conversation_id, client_msg_id)
 );
 create index idx_msg_conv on chat_message (conversation_id, id desc);
+create unique index uk_msg_trade_event on chat_message (trade_event_id) where trade_event_id is not null;
 
 create table conversation_read (
     conversation_id    bigint not null references conversation(id),
@@ -73,9 +78,10 @@ create index idx_notification_user on notification (user_id, created_at desc);
 - 会话参与者固定两人，`participant1_id < participant2_id` 保证唯一表示；ITEM 会话按“商品 + 两人”去重（同一咨询者对同一商品只有一个会话），ORDER 会话按订单唯一（订单创建时由 05 同事务建立）。
 - `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
+- `content_type = TRADE` 为交易卡片消息：05 模块在约定/交接/取消等事件的事务内写入（`trade_event_id` = `order_event` 行 ID，`client_msg_id = "trade-" + trade_event_id`，`uk_msg_trade_event` 部分唯一索引保证同一事件只写一条）；`text` 为卡片摘要（“【交易约定】…”）。消息列表接口对 TRADE 消息按 `trade_event_id` 富化 `trade` 对象（订单当前状态视图），卡片内容随订单最新态刷新。
 - 未读口径：对方发送 + `status = VISIBLE`（隐藏消息不计）+ `id > coalesce(conversation_read.last_read_message_id, 0)`；自己发的消息不计未读。
 - 已读游标只进不退：`update ... set last_read_message_id = greatest(last_read_message_id, :messageId)` 原子推进，重复/乱序上报不回退。
-- 通知按“用户 + 事件实例”（`event_key`）唯一：同一事件实例的重复扫描不重复通知；同一事件类型在不同发生时刻（同一商品再次审核通过、同一订单多次变更、款项异议后再次确认）可多次通知。
+- 通知按“用户 + 事件实例”（`event_key`）唯一：同一事件实例的重复扫描不重复通知；同一事件类型在不同发生时刻（同一商品再次审核通过、同一订单多次修订、争议解决后再次开启）可多次通知。
 - `event_key` 由写入方生成为“事件类型 + 动作实例标识”：订单相关事件取该动作写入的 `order_event` 行 ID（每次动作一行，天然唯一）；审核类事件（商品/求租/认证）取“对象 ID + 审核时间戳”。
 
 ## 2. 接口
@@ -94,8 +100,9 @@ create index idx_notification_user on notification (user_id, created_at desc);
 
 #### GET /api/v1/conversations/{id}/messages — 消息查询
 - 查询参数：`beforeId`（取该 ID 更早的消息，按 ID 倒序翻页历史）、`afterId`（取该 ID 更新的消息，按 ID 正序拉新）、`limit`（≤ 50，默认 20）；两者互斥，均不传 = 最新 limit 条。
-- 响应：`{messages:[{id, senderId, type: TEXT|IMAGE, text|null, fileId|null, hidden, createdAt}], hasMoreOlder}`（`hasMoreOlder` 表示还有更早消息）。
-- 权限：参与者。
+- 响应：`{messages:[{id, senderId, type: TEXT|IMAGE|TRADE, text|null, fileId|null, hidden, trade?, createdAt}], hasMoreOlder}`（`hasMoreOlder` 表示还有更早消息）。
+- `trade`（仅 TRADE 消息）：按 `trade_event_id` 富化的订单当前状态视图 `{eventType, orderId, targetId, summary, orderType, stage, itemTitle, agreement{revision, ownerConfirmedAt, buyerConfirmedAt, locked, finalPriceCents, baseRentCents, depositCents, rentDays, startDate, returnDueDate, meetingPlace, meetingTime, returnMeetingPlace, returnMeetingTime, responseDeadlineAt, agreementNote}, handover{kind, revision, status, submittedBy, itemState, settlementSummary}|null, allowedActions[string]}`；订单已删除/异常时缺省，前端回退展示 `text`。
+- 权限：参与者（`allowedActions` 按查看者视角计算）。
 
 #### POST /api/v1/conversations/{id}/messages — 发送消息
 - 请求：`{text? | fileId?, clientMsgId}`（text 与 fileId 二选一；fileId 须为本人上传的 chat_image）
@@ -123,7 +130,9 @@ create index idx_notification_user on notification (user_id, created_at desc);
 | 接口 | 说明 |
 |---|---|
 | `GET /admin/conversations?kind&participantId&page` | 会话排查列表 |
-| `GET /admin/conversations/{id}/messages?beforeId&limit` | 消息原文（含 HIDDEN） |
+| `GET /admin/conversations/{id}` | 会话详情（双方 + 关联商品/订单） |
+| `GET /admin/conversations/{id}/messages?beforeId&limit` | 消息原文（含 HIDDEN；TRADE 消息同样富化 `trade` 视图，`allowedActions` 为空） |
+| `GET /admin/conversations/{id}/agreements` | 商品会话的交易约定记录（当前待确认 + 历史，结构同学生端） |
 | `POST /admin/messages/{id}/hide` | `{reason}` 隐藏消息；记审计 |
 | `POST /admin/messages/{id}/show` | 恢复显示；记审计 |
 
@@ -131,12 +140,13 @@ create index idx_notification_user on notification (user_id, created_at desc);
 
 - 补读机制：前端聊天页可见时每 3–5 秒以 `afterId = 本地最后消息 ID` 拉取新消息（正序，与本地已有消息按 ID 去重）；翻页历史用 `beforeId = 当前页最早消息 ID` 取更早消息；非聊天页低频拉取通知；页面隐藏时暂停。后端只做短轮询支撑，不做长连接与推送承诺。
 - 通知事件类型（供各模块写入，格式 `对象_动作`）：
-  - 订单：ORDER_CREATED、ORDER_ACCEPTED、ORDER_REJECTED、ORDER_WITHDRAWN、ORDER_CANCELLED、ORDER_COMPLETED
-  - 交接与款项：HANDOVER_SUBMITTED、HANDOVER_CONFIRMED、FUND_DECLARED、FUND_CONFIRMED、FUND_DISPUTED
-  - 变更：CHANGE_PROPOSED、CHANGE_ACCEPTED、CHANGE_REJECTED
+  - 交易约定：AGREEMENT_SENT、AGREEMENT_UPDATED、AGREEMENT_CONFIRMED、AGREEMENT_LOCKED、AGREEMENT_REJECTED、AGREEMENT_WITHDRAWN、RESPONSE_TIMEOUT
+  - 交接：HANDOVER_SUBMITTED、HANDOVER_CONFIRMED
+  - 取消变更：CHANGE_PROPOSED、CHANGE_ACCEPTED、CHANGE_REJECTED
+  - 订单：ORDER_RENTING、ORDER_COMPLETED
   - 治理：DISPUTE_OPENED、DISPUTE_RESOLVED、SANCTION_ISSUED、APPEAL_REVIEWED
   - 其他：VERIFICATION_APPROVED、VERIFICATION_REJECTED、ITEM_APPROVED、ITEM_REJECTED、DEMAND_APPROVED、DEMAND_EXPIRED、APPEAL_DEADLINE_REMINDER
-- 通知 `ref_type`/`ref_id` 指向事件对象供前端跳转（如 FUND_CONFIRMED 的 ref 为款项 ID）；去重由 `event_key` 承担（见 §1 说明）。
+- 通知 `ref_type`/`ref_id` 指向事件对象供前端跳转（如 HANDOVER_CONFIRMED 的 ref 为交接单 ID）；去重由 `event_key` 承担（见 §1 说明）。
 - 订单创建、认证审核、商品审核等业务事件在对应模块的事务内写入通知。
 
 ## 4. 验收点
