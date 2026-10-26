@@ -191,8 +191,22 @@ export const ORDER_TYPE_META: Record<string, EnumMeta> = {
   RENTAL: { label: '租赁', color: 'geekblue' },
 };
 
+/** 订单阶段展示文案：租赁约定待确认显示“待物主确认约定”（商品未锁定）。 */
+export function orderStageLabel(stage: string, orderType?: string): string {
+  if (orderType === 'RENTAL' && stage === 'PENDING_RESPONSE') {
+    return '待物主确认约定';
+  }
+  return ORDER_STAGE_META[stage]?.label ?? stage;
+}
+
+/** 订单阶段颜色（与 ORDER_STAGE_META 一致）。 */
+export function orderStageColor(stage: string): string {
+  return ORDER_STAGE_META[stage]?.color ?? 'default';
+}
+
 /** 订单时间线事件 → 文案（06 §3.3 ⑨）。 */
 export const ORDER_EVENT_META: Record<string, string> = {
+  AGREEMENT_SUBMITTED: '租赁约定已提交',
   ORDER_CREATED: '订单已创建',
   ORDER_ACCEPTED: '物主已接单',
   ORDER_REJECTED: '物主已拒单',

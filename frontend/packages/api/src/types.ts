@@ -290,6 +290,8 @@ export interface ItemSummary {
 export interface MyItem extends ItemSummary {
   reviewStatus: ItemReviewStatus;
   reviewReason: string | null;
+  /** 占用本商品的订单（OCCUPIED/RENTING_OUT 时非空；待确认租赁约定不占用）。 */
+  occupyingOrderId: string | null;
 }
 
 /** 商品详情（GET /items/{id}）。 */
@@ -317,6 +319,8 @@ export interface ItemListParams {
   /** 分，仅 mode 明确时有效。 */
   priceMin?: number;
   priceMax?: number;
+  /** available（缺省）| occupied | renting_out | all（可交易+已预约+租出中）。 */
+  availability?: 'available' | 'occupied' | 'renting_out' | 'all';
   page: number;
   size: number;
 }
@@ -734,6 +738,12 @@ export interface OrderDetail {
   stage: OrderStage;
   disputeFlag: boolean;
   sourceDemandId: string | null;
+  /** 来源商品会话（租赁约定）。 */
+  sourceConversationId: string | null;
+  /** 订单会话（确认后创建）。 */
+  orderConversationId: string | null;
+  /** 待响应截止时间（其余阶段为 null）。 */
+  responseDeadlineAt: string | null;
   item: OrderDetailItem;
   buyer: UserBrief;
   owner: UserBrief;
@@ -745,6 +755,58 @@ export interface OrderDetail {
   timeline: OrderEvent[];
   /** 后端按阶段与身份给出：accept/reject/withdraw/proposeCancel/proposeReschedule/proposeReturnSchedule/proposeAmountAdjust/submitHandover/declareFund/confirmFund/disputeFund/resolveFund。 */
   allowedActions: string[];
+}
+
+// —— 租赁约定（05 §3.5，商品会话内发起；金额单位分，由租客填写、服务端校验） ——
+
+export interface RentalAgreementQuoteRequest {
+  /** YYYY-MM-DD，≥ 今天（上海时区）。 */
+  startDate: string;
+  /** 1–30，满足商品租期范围。 */
+  rentDays: number;
+  /** 约定总租金（正数）。 */
+  baseRentCents: number;
+  /** 押金（可为 0）。 */
+  depositCents: number;
+  meetingPlaceId: string;
+  /** ISO 时间（≥ 当前）。 */
+  meetingTime: string;
+  /** 补充约定说明。 */
+  agreementNote?: string;
+  /** 关联租客本人的有效求租需求。 */
+  sourceDemandId?: string;
+}
+
+export interface RentalAgreementSubmitRequest extends RentalAgreementQuoteRequest {
+  /** 提交前确认的金额（与试算一致，不一致返回 QUOTE_CHANGED）。 */
+  expectedTotals: { dueAtHandoverCents: number; dueAtReturnCents: number; depositCents: number };
+  /** 幂等键（newId()），网络重试复用。 */
+  idempotencyKey: string;
+}
+
+/** 约定记录摘要（订单视图 + 允许动作）。 */
+export interface RentalAgreementSummary {
+  id: string;
+  orderNo: string;
+  stage: string;
+  rentDays: number;
+  startDate: string;
+  returnDueDate: string;
+  baseRentCents: number;
+  depositCents: number;
+  dueAtHandoverCents: number;
+  agreementNote: string | null;
+  meetingPlace: string | null;
+  meetingTime: string | null;
+  responseDeadlineAt: string | null;
+  createdAt: string;
+  allowedActions: string[];
+}
+
+/** 约定列表：标准分页记录 + 当前待确认约定（无则 null）。 */
+export interface RentalAgreementListResponse {
+  records: Page<RentalAgreementSummary>;
+  currentPending: RentalAgreementSummary | null;
 }
 
 // —— 订单变更 ——

@@ -112,6 +112,9 @@ import type {
   Page,
   RegisterRequest,
   RegisterResponse,
+  RentalAgreementListResponse,
+  RentalAgreementQuoteRequest,
+  RentalAgreementSubmitRequest,
   SanctionsMeResponse,
   TokenPair,
   UnreadCountResponse,
@@ -319,6 +322,22 @@ export const rejectOrder = (id: string, reason?: string) =>
 
 export const withdrawOrder = (id: string) => api.post<void>(`/orders/${id}/withdraw`);
 
+// —— 租赁约定（05 §3.5，商品会话内发起；仅出售走 /orders 试算下单） ——
+
+/** 会话内试算：按租客填写的约定条件计算金额，不写库。 */
+export const quoteRentalAgreement = (conversationId: string, req: RentalAgreementQuoteRequest) =>
+  api.post<OrderQuoteResponse>(`/conversations/${conversationId}/rental-agreements/quote`, req);
+
+/** 提交约定：PENDING_RESPONSE 租赁订单（不占用商品、不生成款项）。 */
+export const submitRentalAgreement = (conversationId: string, req: RentalAgreementSubmitRequest) =>
+  api.post<OrderCreateResponse>(`/conversations/${conversationId}/rental-agreements`, req);
+
+/** 约定记录 + 当前待确认约定（标准分页）。 */
+export const listRentalAgreements = (conversationId: string, page = 0, size = 10) =>
+  api.get<RentalAgreementListResponse>(`/conversations/${conversationId}/rental-agreements`, {
+    params: { page, size },
+  });
+
 export const proposeChange = (req: { orderId: string; changeType: string; proposal: OrderChangeProposal }) =>
   api.post<void>('/orders/changes', req);
 
@@ -501,6 +520,12 @@ export const listAdminConversationMessages = (
 ) =>
   api.get<MessagePage>(`/admin/conversations/${conversationId}/messages`, {
     params: { beforeId: query.beforeId, limit: query.limit ?? 20 },
+  });
+
+/** 商品会话的租赁约定记录（含当前待确认约定）。 */
+export const listAdminConversationAgreements = (conversationId: string, page = 0, size = 10) =>
+  api.get<RentalAgreementListResponse>(`/admin/conversations/${conversationId}/rental-agreements`, {
+    params: { page, size },
   });
 
 /** 隐藏消息（原因必填）→ 204。 */
