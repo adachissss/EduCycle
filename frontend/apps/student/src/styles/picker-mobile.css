@@ -1,0 +1,28 @@
+/**
+ * antd DatePicker（showTime）手机端适配。
+ * 日期+时间并排面板宽约 450px，超出手机视口；窄屏改为上下堆叠：
+ * 日期面板保持默认宽度，时间面板居中置于下方。
+ */
+@media (max-width: 576px) {
+  .ant-picker-dropdown {
+    max-width: calc(100vw - 8px);
+  }
+
+  .ant-picker-dropdown .ant-picker-datetime-panel {
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .ant-picker-dropdown .ant-picker-time-panel {
+    width: auto;
+    border-inline-start: none;
+    border-top: 1px solid var(--ant-color-split, #f0f0f0);
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+
+  /* 堆叠后面板变高，压缩时间列高度，保证“确定”按钮在常见屏高内可达 */
+  .ant-picker-dropdown .ant-picker-time-panel .ant-picker-content {
+    height: 160px;
+  }
+}

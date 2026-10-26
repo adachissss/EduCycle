@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { App as AntdApp, ConfigProvider } from 'antd';
 import 'antd/dist/reset.css';
+import './styles/picker-mobile.css';
 import zhCN from 'antd/locale/zh_CN';
 import App from './App';
 import { queryClient } from './query';
