@@ -60,7 +60,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BizException.class)
     public ResponseEntity<ApiError> biz(BizException ex) {
-        return build(ex.errorCode(), ex.getMessage());
+        ApiError body = new ApiError(ex.errorCode().name(), ex.getMessage(), MDC.get(TraceIdFilter.MDC_KEY), ex.details());
+        var builder = ResponseEntity.status(ex.errorCode().httpStatus());
+        if (ex.errorCode() == ErrorCode.RATE_LIMITED) {
+            builder = builder.header("Retry-After", "60");
+        }
+        return builder.body(body);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
@@ -86,7 +91,7 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiError> build(ErrorCode code, String message) {
-        ApiError body = new ApiError(code.name(), message, MDC.get(TraceIdFilter.MDC_KEY));
+        ApiError body = new ApiError(code.name(), message, MDC.get(TraceIdFilter.MDC_KEY), null);
         return ResponseEntity.status(code.httpStatus()).body(body);
     }
 }

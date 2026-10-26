@@ -12,5 +12,6 @@ export * from './components/FileUpload';
 export * from './components/ReasonModal';
 export * from './components/PageHeader';
 export * from './components/AiTask';
+export * from './components/CaptchaField';
 export * from './hooks/useErrorHandler';
 export * from './hooks/useRhfInput';

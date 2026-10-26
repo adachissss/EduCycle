@@ -4,8 +4,8 @@ import com.educycle.infrastructure.config.EduCycleProperties;
 
 /** 限流场景（00-overview §5.3）。 */
 public enum RateLimitScenario {
-    LOGIN("ip", "5 次/分钟"),
-    REGISTER("ip", "3 次/小时"),
+    LOGIN("user+client", "默认 0 不限；正值按账号+客户端隔离"),
+    REGISTER("user+client", "默认 0 不限；正值按账号+客户端隔离"),
     VERIFICATION_SUBMIT("user", "3 次/天"),
     MESSAGE_SEND("user", "30 条/分钟"),
     ORDER_CREATE("user", "10 次/小时"),

@@ -20,8 +20,11 @@ public class RateLimiter {
         this.props = props;
     }
 
-    /** 校验限流；超限抛 RATE_LIMITED。key 为场景键（IP 或 userId 等）。容量 ≤ 0 视为不限流。 */
+    /** 校验限流；超限抛 RATE_LIMITED。key 为场景键（账号/账号+客户端等）。总开关关闭或容量 ≤ 0 视为不限流。 */
     public void check(RateLimitScenario scenario, String key) {
+        if (!props.getRateLimit().isEnabled()) {
+            return;
+        }
         int capacity = scenario.capacity(props);
         if (capacity <= 0) {
             return;

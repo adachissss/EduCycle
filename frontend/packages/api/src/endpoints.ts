@@ -9,6 +9,8 @@ import type {
   AdminNoticeItem,
   AdminReviewListItem,
   AdminReviewListParams,
+  CaptchaResponse,
+  CaptchaScene,
   FundLedgerItem,
   FundLedgerParams,
   ItemLifecycle,
@@ -126,11 +128,25 @@ import type {
 
 // —— 认证（公开） ——
 
-export const login = (username: string, password: string) =>
-  api.post<LoginResponse>('/auth/login', { username, password });
+/** 登录验证码（连续失败达阈值后必填；08 §8.2）。 */
+export interface LoginCaptcha {
+  captchaId: string;
+  captchaAnswer: string;
+}
+
+export const login = (username: string, password: string, captcha?: LoginCaptcha) =>
+  api.post<LoginResponse>('/auth/login', {
+    username,
+    password,
+    ...(captcha ? { captchaId: captcha.captchaId, captchaAnswer: captcha.captchaAnswer } : {}),
+  });
 
 export const register = (req: RegisterRequest) =>
   api.post<RegisterResponse>('/auth/register', req);
+
+/** 获取图形验证码（匿名）：登录场景须带 username（08 §8.2）。 */
+export const getCaptcha = (scene: CaptchaScene, username?: string) =>
+  api.post<CaptchaResponse>('/auth/captcha', { scene, ...(username ? { username } : {}) });
 
 /** 刷新令牌对（内部由刷新队列调用；页面不直接使用）。 */
 export const refresh = (refreshToken: string) =>

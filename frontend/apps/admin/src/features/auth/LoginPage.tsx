@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { errorCode, getMe, isApiError, login } from '@educycle/api';
-import { useRhfInput } from '@educycle/shared';
+import { CaptchaField, useRhfInput } from '@educycle/shared';
 import { APP_TITLE, STUDENT_URL } from '../../config';
 import { useSession } from '../../store/session';
 
@@ -32,19 +32,27 @@ export function AdminLoginPage() {
   const from = (location.state as { from?: string } | null)?.from;
   const reason = (location.state as { reason?: string } | null)?.reason;
   const [topError, setTopError] = useState<string | null>(null);
+  // 验证码（08 §8）：连续失败达阈值后由服务端 details.captchaRequired 触发
+  const [captchaRequired, setCaptchaRequired] = useState(false);
+  const [captchaValue, setCaptchaValue] = useState('');
+  const [captchaId, setCaptchaId] = useState<string | null>(null);
+  const [captchaSignal, setCaptchaSignal] = useState(0);
 
   const {
     control,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
   const username = useRhfInput(control, 'username');
   const password = useRhfInput(control, 'password');
+  const usernameValue = watch('username');
 
   const onSubmit = async (values: FormValues) => {
     setTopError(null);
     try {
-      const res = await login(values.username, values.password);
+      const res = await login(values.username, values.password,
+        captchaRequired && captchaId ? { captchaId, captchaAnswer: captchaValue } : undefined);
       useSession.getState().setTokens({
         accessToken: res.accessToken,
         refreshToken: res.refreshToken,
@@ -61,11 +69,21 @@ export function AdminLoginPage() {
     } catch (err) {
       const code = errorCode(err);
       if (code === 'UNAUTHENTICATED') {
+        if (isApiError(err) && err.details?.captchaRequired === true) {
+          setCaptchaRequired(true);
+        }
         setTopError('用户名或密码错误');
       } else if (code === 'FORBIDDEN') {
         setTopError('账号已停用，请联系运营人员');
       } else if (code === 'RATE_LIMITED') {
         message.warning(isApiError(err) ? err.message : '登录过于频繁，请稍后再试');
+      } else if (code === 'CAPTCHA_REQUIRED' || code === 'CAPTCHA_INVALID' || code === 'CAPTCHA_EXPIRED') {
+        if (code === 'CAPTCHA_REQUIRED') {
+          setCaptchaRequired(true);
+        }
+        // 换图重填，保留其他表单输入（08 §8.3）
+        setCaptchaSignal((s) => s + 1);
+        setTopError(isApiError(err) ? err.message : '请输入验证码');
       } else {
         message.error(isApiError(err) ? err.message : '登录失败，请重试');
       }
@@ -101,6 +119,18 @@ export function AdminLoginPage() {
           <Form.Item label="密码" validateStatus={errors.password ? 'error' : undefined} help={errors.password?.message}>
             <Input.Password placeholder="密码" size="large" prefix={<LockOutlined />} {...password} autoComplete="current-password" />
           </Form.Item>
+          {captchaRequired && (
+            <Form.Item label="验证码">
+              <CaptchaField
+                scene="LOGIN"
+                username={usernameValue || undefined}
+                value={captchaValue}
+                onChange={setCaptchaValue}
+                onCaptchaIdChange={setCaptchaId}
+                refreshSignal={captchaSignal}
+              />
+            </Form.Item>
+          )}
           <Button type="primary" htmlType="submit" size="large" block loading={isSubmitting}>
             登录
           </Button>

@@ -1,18 +1,22 @@
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import type { TokenPair } from './types';
 
-/** 业务错误：保留后端 {code, message, traceId}，不丢 code。 */
+/** 业务错误：保留后端 {code, message, traceId, details?}，不丢 code。 */
 export class ApiError extends Error {
   readonly code: string;
   readonly traceId: string | null;
   readonly status: number;
+  /** 可选结构化字段（如 {captchaRequired: true}）。 */
+  readonly details: Record<string, unknown> | null;
 
-  constructor(status: number, code: string, message: string, traceId: string | null) {
+  constructor(status: number, code: string, message: string, traceId: string | null,
+            details: Record<string, unknown> | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
     this.traceId = traceId;
+    this.details = details;
   }
 }
 
@@ -40,14 +44,16 @@ export interface SessionBridge {
   isLive?(): boolean;
 }
 
-/** 这些接口 401 不触发刷新队列（刷新本身、登录、注册、改密）。 */
-const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/recovery/apply'];
+/** 这些接口 401 不触发刷新队列（刷新本身、登录、注册、验证码、改密）。 */
+const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/captcha', '/auth/recovery/apply'];
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 
 async function toApiError(err: unknown): Promise<ApiError> {
   if (isApiError(err)) return err;
-  const axiosErr = err as AxiosError<{ code?: string; message?: string; traceId?: string }>;
+  const axiosErr = err as AxiosError<{
+    code?: string; message?: string; traceId?: string; details?: Record<string, unknown>;
+  }>;
   const status = axiosErr?.response?.status ?? 0;
   if (status === 0) {
     return new ApiError(0, 'NETWORK_ERROR', '网络异常，请重试', null);
@@ -61,7 +67,8 @@ async function toApiError(err: unknown): Promise<ApiError> {
       /* 非 JSON 错误体，走兜底文案 */
     }
   }
-  return new ApiError(status, body?.code ?? 'UNKNOWN', body?.message ?? `请求失败（${status}）`, body?.traceId ?? null);
+  return new ApiError(status, body?.code ?? 'UNKNOWN', body?.message ?? `请求失败（${status}）`,
+    body?.traceId ?? null, body?.details ?? null);
 }
 
 /** 跨标签页刷新单飞消息（00 §6）：同一浏览器内同一时刻只允许一个刷新请求。 */

@@ -3,6 +3,7 @@ package com.educycle.account.service;
 import com.educycle.account.domain.AccountRecovery;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.domain.RefreshToken;
+import com.educycle.account.dto.CaptchaResponse;
 import com.educycle.account.dto.LoginResponse;
 import com.educycle.account.dto.RegisterResponse;
 import com.educycle.account.dto.TokenPairResponse;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /** 注册/登录/刷新/登出/重置凭据（02 §2.1）。 */
@@ -35,12 +37,19 @@ public class AuthService {
     private final AccountRecoveryRepository recoveryRepository;
     private final JwtService jwtService;
     private final RateLimiter rateLimiter;
+    private final CaptchaService captchaService;
+
+    /** 登录连续失败状态（按账号，08 §8.1）：达到阈值要求验证码，成功登录或窗口过期清除。 */
+    private record LoginFailures(int count, Instant lastFailure) {
+    }
+    private final java.util.Map<String, LoginFailures> loginFailures = new java.util.concurrent.ConcurrentHashMap<>();
 
     public AuthService(PasswordEncoder passwordEncoder, EduCycleProperties props,
                        AppUserRepository userRepository,
                        RefreshTokenRepository refreshTokenRepository,
                        AccountRecoveryRepository recoveryRepository,
-                       JwtService jwtService, RateLimiter rateLimiter) {
+                       JwtService jwtService, RateLimiter rateLimiter,
+                       CaptchaService captchaService) {
         this.passwordEncoder = passwordEncoder;
         this.props = props;
         this.userRepository = userRepository;
@@ -48,12 +57,63 @@ public class AuthService {
         this.recoveryRepository = recoveryRepository;
         this.jwtService = jwtService;
         this.rateLimiter = rateLimiter;
+        this.captchaService = captchaService;
     }
 
-    /** 注册：不接收 role；重名 USERNAME_TAKEN；限流 3 次/小时/IP。 */
+    private boolean captchaEnabled() {
+        return props.getCaptcha().isEnabled();
+    }
+
+    /** 该账号当前是否要求登录验证码（阈值内连续失败达阈值）。 */
+    private boolean loginCaptchaRequired(String username) {
+        if (!captchaEnabled() || props.getCaptcha().getLoginFailureThreshold() <= 0) {
+            return false;
+        }
+        LoginFailures f = loginFailures.get(username);
+        if (f == null) {
+            return false;
+        }
+        if (Instant.now().isAfter(f.lastFailure().plus(props.getCaptcha().getLoginFailureWindow()))) {
+            loginFailures.remove(username);
+            return false;
+        }
+        return f.count() >= props.getCaptcha().getLoginFailureThreshold();
+    }
+
+    private void recordLoginFailure(String username) {
+        if (!captchaEnabled()) {
+            return;
+        }
+        Instant now = Instant.now();
+        LoginFailures prev = loginFailures.get(username);
+        int count = (prev != null && now.isBefore(prev.lastFailure().plus(props.getCaptcha().getLoginFailureWindow())))
+                ? prev.count() + 1
+                : 1;
+        loginFailures.put(username, new LoginFailures(count, now));
+    }
+
+    private void clearLoginFailures(String username) {
+        loginFailures.remove(username);
+    }
+
+    /** 获取图形验证码（登录场景绑定用户名）。 */
+    public CaptchaResponse fetchCaptcha(CaptchaService.Scene scene, String username) {
+        if (scene == CaptchaService.Scene.LOGIN && (username == null || username.isBlank())) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "登录验证码须指定用户名");
+        }
+        CaptchaService.Generated g = captchaService.generate(scene,
+                scene == CaptchaService.Scene.LOGIN ? username : null);
+        return new CaptchaResponse(g.captchaId(), g.imageDataUrl(), g.expiresAt());
+    }
+
+    /** 注册：不接收 role；重名 USERNAME_TAKEN；限流按“账号+客户端”隔离；验证码开启时必填（08 §8.2）。 */
     @Transactional
-    public RegisterResponse register(String username, String password, String nickname, String clientIp) {
-        rateLimiter.check(RateLimitScenario.REGISTER, clientIp);
+    public RegisterResponse register(String username, String password, String nickname, String clientIp,
+                                     String captchaId, String captchaAnswer) {
+        rateLimiter.check(RateLimitScenario.REGISTER, username + ":" + clientIp);
+        if (captchaEnabled()) {
+            captchaService.consume(captchaId, captchaAnswer, CaptchaService.Scene.REGISTER, null);
+        }
         if (userRepository.existsByUsername(username)) {
             throw new BizException(ErrorCode.USERNAME_TAKEN, "用户名已被占用");
         }
@@ -66,17 +126,29 @@ public class AuthService {
         return new RegisterResponse(userRepository.save(user).getId(), username, nickname, AuthStatus.UNVERIFIED);
     }
 
-    /** 登录：失败统一 UNAUTHENTICATED；DISABLED 提示已停用。 */
+    /**
+     * 登录：失败统一 UNAUTHENTICATED；DISABLED 提示已停用；限流按“账号+客户端”隔离。
+     * 连续失败达阈值后须带验证码（08 §8）；第 3 次失败响应带 details.captchaRequired=true。
+     */
     @Transactional
-    public LoginResponse login(String username, String password, String clientIp) {
-        rateLimiter.check(RateLimitScenario.LOGIN, clientIp);
+    public LoginResponse login(String username, String password, String clientIp,
+                               String captchaId, String captchaAnswer) {
+        rateLimiter.check(RateLimitScenario.LOGIN, username + ":" + clientIp);
+        if (captchaEnabled() && loginCaptchaRequired(username)) {
+            captchaService.consume(captchaId, captchaAnswer, CaptchaService.Scene.LOGIN, username);
+        }
         AppUser user = userRepository.findByUsername(username).orElse(null);
         if (user == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
-            throw new BizException(ErrorCode.UNAUTHENTICATED, "用户名或密码错误");
+            recordLoginFailure(username);
+            Map<String, Object> details = loginCaptchaRequired(username)
+                    ? Map.of("captchaRequired", true)
+                    : null;
+            throw new BizException(ErrorCode.UNAUTHENTICATED, "用户名或密码错误", details);
         }
         if (user.getAccountStatus() == AccountStatus.DISABLED) {
             throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
         }
+        clearLoginFailures(username);
         user.setLastLoginAt(Instant.now());
         userRepository.save(user);
         return buildLoginResponse(user);

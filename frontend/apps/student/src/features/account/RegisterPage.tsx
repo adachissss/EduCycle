@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate } from 'react-router-dom';
 import { errorCode, isApiError, register } from '@educycle/api';
-import { useRhfInput } from '@educycle/shared';
+import { CaptchaField, useRhfInput } from '@educycle/shared';
 import { AuthLayout } from './AuthLayout';
 
 const schema = z
@@ -32,6 +32,10 @@ export function RegisterPage() {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const [success, setSuccess] = useState(false);
+  // 注册验证码（08 §8.2）：开启时必填
+  const [captchaValue, setCaptchaValue] = useState('');
+  const [captchaId, setCaptchaId] = useState<string | null>(null);
+  const [captchaSignal, setCaptchaSignal] = useState(0);
 
   const {
     control,
@@ -46,16 +50,27 @@ export function RegisterPage() {
 
   const onSubmit = async (values: FormValues) => {
     try {
-      await register({ username: values.username, password: values.password, nickname: values.nickname });
+      await register({
+        username: values.username,
+        password: values.password,
+        nickname: values.nickname,
+        captchaId: captchaId ?? undefined,
+        captchaAnswer: captchaValue || undefined,
+      });
       setSuccess(true);
     } catch (err) {
       const code = errorCode(err);
       if (code === 'USERNAME_TAKEN') {
         setError('username', { message: '用户名已被占用' });
+        // 验证码已消费：换图重填（08 §8.3）
+        setCaptchaSignal((s) => s + 1);
       } else if (code === 'RATE_LIMITED') {
         message.warning(isApiError(err) ? err.message : '注册过于频繁，请稍后再试');
       } else if (code === 'VALIDATION_ERROR') {
         setError('nickname', { message: isApiError(err) ? err.message : '输入有误，请检查' });
+      } else if (code === 'CAPTCHA_REQUIRED' || code === 'CAPTCHA_INVALID' || code === 'CAPTCHA_EXPIRED') {
+        message.error(isApiError(err) ? err.message : '请输入验证码');
+        setCaptchaSignal((s) => s + 1);
       } else {
         message.error(isApiError(err) ? err.message : '注册失败，请重试');
       }
@@ -96,6 +111,15 @@ export function RegisterPage() {
         </Form.Item>
         <Form.Item label="确认密码" validateStatus={errors.password2 ? 'error' : undefined} help={errors.password2?.message}>
           <Input.Password placeholder="再次输入密码" size="large" prefix={<LockOutlined />} {...password2} autoComplete="new-password" />
+        </Form.Item>
+        <Form.Item label="验证码">
+          <CaptchaField
+            scene="REGISTER"
+            value={captchaValue}
+            onChange={setCaptchaValue}
+            onCaptchaIdChange={setCaptchaId}
+            refreshSignal={captchaSignal}
+          />
         </Form.Item>
         <Button type="primary" htmlType="submit" size="large" block loading={isSubmitting}>
           注册

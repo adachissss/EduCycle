@@ -183,11 +183,15 @@ public class AiTaskService {
         return task;
     }
 
-    /** 限额：20 次/天/用户/流程（10 §3），按 Asia/Shanghai 日界统计已创建任务数。 */
+    /** 限额：ai-per-day 次/天/用户/流程（0 = 不限；总开关关闭时跳过），按 Asia/Shanghai 日界统计。 */
     private void checkDailyLimit(long userId, AiFlowType flowType) {
+        int limit = props.getRateLimit().getAiPerDay();
+        if (!props.getRateLimit().isEnabled() || limit <= 0) {
+            return;
+        }
         Instant dayStart = Instant.from(LocalDate.now(ZONE).atStartOfDay(ZONE));
         long used = taskRepository.countByInitiatorIdAndFlowTypeAndCreatedAtAfter(userId, flowType, dayStart);
-        if (used >= props.getRateLimit().getAiPerDay()) {
+        if (used >= limit) {
             throw new BizException(ErrorCode.AI_TASK_LIMIT, "今日 AI 次数已用完，请明天再试");
         }
     }

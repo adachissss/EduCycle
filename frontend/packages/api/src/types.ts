@@ -72,6 +72,9 @@ export interface RegisterRequest {
   username: string;
   password: string;
   nickname: string;
+  /** 验证码开启时必填（08 §8.2）。 */
+  captchaId?: string;
+  captchaAnswer?: string;
 }
 
 export interface RegisterResponse {
@@ -79,6 +82,14 @@ export interface RegisterResponse {
   username: string;
   nickname: string;
   authStatus: AuthStatus;
+}
+
+export type CaptchaScene = 'REGISTER' | 'LOGIN';
+
+export interface CaptchaResponse {
+  captchaId: string;
+  imageDataUrl: string;
+  expiresAt: string;
 }
 
 export interface VerificationMeResponse {

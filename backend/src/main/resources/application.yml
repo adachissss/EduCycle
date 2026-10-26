@@ -54,10 +54,24 @@ educycle:
     max-concurrent: 4
     queue: 16
   rate-limit:
-    # 演示期注册不限流（0 = 不限；代码默认 3 次/小时/IP，生产建议改回 3）
+    # 总开关：false 跳过应用频率限制与 AI 用户日次数限制（验证码独立开关，不受影响）
+    enabled: true
+    # 演示期宽松限流：0 = 不限次数（代码默认与之一致）；登录/注册按“账号+客户端”隔离，
+    # 生产可启用正值（如 login-per-minute: 5）由异常尝试触发验证码兜底
+    login-per-minute: 0
     register-per-hour: 0
-    # 演示期下单不限流（0 = 不限；代码默认 10 次/小时/用户，生产建议改回 10）
+    verification-per-day: 0
+    message-per-minute: 300
     order-per-hour: 0
+    case-per-day: 0
+    demand-per-day: 0
+    ai-per-day: 0
+  captcha:
+    # 数字图片验证码（独立开关，与限流分开）：注册必填；登录连续 3 次失败后要求
+    enabled: true
+    ttl: 120s
+    login-failure-threshold: 3
+    login-failure-window: 15m
   platform:
     service-uid: null
 

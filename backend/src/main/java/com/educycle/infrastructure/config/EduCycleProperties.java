@@ -22,6 +22,7 @@ public class EduCycleProperties {
     private File file = new File();
     private Ai ai = new Ai();
     private RateLimit rateLimit = new RateLimit();
+    private Captcha captcha = new Captcha();
     private Platform platform = new Platform();
 
     @Getter
@@ -65,14 +66,29 @@ public class EduCycleProperties {
     @Getter
     @Setter
     public static class RateLimit {
-        private int loginPerMinute = 5;
-        private int registerPerHour = 3;
-        private int verificationPerDay = 3;
-        private int messagePerMinute = 30;
-        private int orderPerHour = 10;
-        private int casePerDay = 5;
-        private int demandPerDay = 5;
-        private int aiPerDay = 20;
+        /** 各场景规则总开关：false 跳过应用频率限制与 AI 用户日次数限制（验证码独立开关，不受影响）。 */
+        private boolean enabled = true;
+        /** 0 = 不限次数；登录按“账号+客户端”隔离。 */
+        private int loginPerMinute = 0;
+        private int registerPerHour = 0;
+        private int verificationPerDay = 0;
+        /** 每用户独立令牌桶；0 可关闭。 */
+        private int messagePerMinute = 300;
+        private int orderPerHour = 0;
+        private int casePerDay = 0;
+        private int demandPerDay = 0;
+        /** 0 = 不限（跳过次数比较）。 */
+        private int aiPerDay = 0;
+    }
+
+    /** 数字图片验证码（08 §8.1）：独立开关，关闭限流不关闭验证码。 */
+    @Getter
+    @Setter
+    public static class Captcha {
+        private boolean enabled = true;
+        private Duration ttl = Duration.ofSeconds(120);
+        private int loginFailureThreshold = 3;
+        private Duration loginFailureWindow = Duration.ofMinutes(15);
     }
 
     @Getter
