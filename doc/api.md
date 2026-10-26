@@ -69,7 +69,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 - 登录成功后，私有接口一律携带 `Authorization: Bearer <accessToken>`（access TTL 2h）。
 - access 过期：`POST /api/v1/auth/refresh` 换新令牌对（refresh TTL 30d，每次刷新轮换，旧 refresh 立即吊销）。
-- 公开接口（无需令牌）：`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/refresh`、`/api/v1/auth/recovery/apply`、`/actuator/health`。
+- 公开接口（无需令牌）：`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/captcha`、`/api/v1/auth/refresh`、`/api/v1/auth/recovery/apply`、`/actuator/health`。
 - 其余 `/api/v1/**` 均需登录；`/api/v1/admin/**` 需 `ADMIN` 或 `REVIEWER` 角色（学生请求返回 403）。
 - 未登录/令牌无效 → `401 UNAUTHENTICATED`；未通过校园认证发布/下单 → `403 VERIFICATION_REQUIRED`；处罚限制操作 → `403 SANCTION_BLOCKED`。
 
@@ -85,7 +85,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 { "code": "QUOTE_CHANGED", "message": "金额已变化，请重新确认试算结果", "traceId": "9f2c1a" }
 ```
 
-HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误码：
+`details` 为可选结构化字段（缺省不输出），如登录第 3 次失败返回 `{ "details": { "captchaRequired": true } }`。`429 RATE_LIMITED` 附带 `Retry-After` 响应头。HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误码：
 
 | HTTP | code | 含义 |
 |---|---|---|
@@ -104,13 +104,16 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | 409 | ORDER_STATE_CONFLICT / ORDER_RESPONSE_EXPIRED | 订单状态不符 / 响应超时 |
 | 409 | PENDING_ORDER_LIMIT | 待响应订单数超限（3） |
 | 409 | QUOTE_CHANGED | 试算金额已变化，需重新确认 |
+| 409 | RENTAL_NEGOTIATION_REQUIRED | 租赁订单须经会话租赁约定，直接下单/试算被拒 |
+| 409 | AGREEMENT_EXISTS | 该会话已有待确认租赁约定 |
+| 409 | CAPTCHA_REQUIRED / CAPTCHA_INVALID / CAPTCHA_EXPIRED | 需验证码 / 验证码错误（含场景不符） / 验证码过期或已消费 |
 | 409 | HANDOVER_STAGE_MISMATCH / HANDOVER_REVISION_CHANGED | 交接阶段不符 / 交接单已被修订 |
 | 409 | FUND_STATE_CONFLICT / FUND_SETTLEMENT_IMBALANCED | 款项状态不符 / 结算不平 |
 | 409 | APPEAL_WINDOW_CLOSED | 申诉窗口已过 |
 | 409 | DEMAND_NOT_ACTIVE | 需求非生效中 |
 | 422 | AI_INVALID_OUTPUT | 模型输出无效（任务 FAILED，可重试） |
-| 429 | RATE_LIMITED | 触发限流（如登录 5 次/分钟/IP） |
-| 429 | AI_TASK_LIMIT | 当日 AI 次数用完（20 次/用户/流程） |
+| 429 | RATE_LIMITED | 触发限流（默认配置 0=不限；启用正值时按场景隔离，见 00 §5.3） |
+| 429 | AI_TASK_LIMIT | 当日 AI 次数用完（`ai-per-day` 默认 0=不限） |
 | 429 | AI_PROVIDER_RATE_LIMITED | 模型供应商限流（重试后仍失败） |
 | 500 | INTERNAL_ERROR | 服务端异常（凭 traceId 排查） |
 | 503 | AI_NOT_CONFIGURED / AI_PROVIDER_UNAVAILABLE / AI_BUSY | 未配置 AI key / 服务不可用 / 队列已满 |
@@ -136,8 +139,9 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/auth/register | — | `{username, password, nickname}` → 201 `{id, username, nickname, authStatus}` |
-| POST | /api/v1/auth/login | — | `{username, password}` → `{user, accessToken, refreshToken, accessExpiresAt}`；限流 5 次/分钟/IP |
+| POST | /api/v1/auth/captcha | — | 获取数字图片验证码 `{scene: REGISTER\|LOGIN, username?}`（登录场景须带 username）→ `{captchaId, imageDataUrl, expiresAt}`（默认 120s，答案仅存服务端） |
+| POST | /api/v1/auth/register | — | `{username, password, nickname, captchaId, captchaAnswer}` → 201 `{id, username, nickname, authStatus}`；验证码开启时必填 |
+| POST | /api/v1/auth/login | — | `{username, password, captchaId?, captchaAnswer?}` → `{user, accessToken, refreshToken, accessExpiresAt}`；账号连续 3 次密码失败后要求验证码（15 分钟无失败/成功登录清除；第 3 次失败响应 `details.captchaRequired=true`，此后缺验证码 `CAPTCHA_REQUIRED`） |
 | POST | /api/v1/auth/refresh | — | `{refreshToken}` → 新令牌对（旧 refresh 吊销；重用已吊销令牌会吊销该用户全部 refresh） |
 | POST | /api/v1/auth/logout | 登录 | 吊销当前 refresh 令牌 |
 | POST | /api/v1/auth/recovery/apply | — | `{credential, newPassword}`：凭后台签发的恢复凭证自助改密 |
@@ -206,8 +210,8 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/orders/quote | 登录 | 试算 `{itemId, orderType: SALE\|RENTAL, startDate?, rentDays?, meetingPlaceId, meetingTime?}` → `{unitPriceCents, baseRentCents, depositCents, fees[], dueAtHandoverCents, dueAtReturnCents, returnDueDate?, item, owner, notice}`。**下单前必须先试算**并回传金额 |
-| POST | /api/v1/orders | 登录 | 下单：试算参数 + `idempotencyKey` + `expectedTotals:{dueAtHandoverCents, dueAtReturnCents, depositCents}` + `sourceDemandId?`。金额与当前试算不符 → `QUOTE_CHANGED`。`{id, orderNo, stage, responseDeadlineAt, created}` |
+| POST | /api/v1/orders/quote | 登录 | 试算 `{itemId, orderType: SALE\|RENTAL, startDate?, rentDays?, meetingPlaceId, meetingTime?}` → `{unitPriceCents, baseRentCents, depositCents, fees[], dueAtHandoverCents, dueAtReturnCents, returnDueDate?, item, owner, notice}`。仅出售订单；租赁传 `RENTAL` → `RENTAL_NEGOTIATION_REQUIRED`（走 §3.6 租赁约定）。**下单前必须先试算**并回传金额 |
+| POST | /api/v1/orders | 登录 | 出售下单：试算参数 + `idempotencyKey` + `expectedTotals:{dueAtHandoverCents, dueAtReturnCents, depositCents}` + `sourceDemandId?`。金额与当前试算不符 → `QUOTE_CHANGED`；租赁订单（`orderType=RENTAL`）→ `RENTAL_NEGOTIATION_REQUIRED`。`{id, orderNo, stage, responseDeadlineAt, created}` |
 | GET | /api/v1/orders | 登录 | 我的订单：`tab?`（买方/物主分组）、`stage?` |
 | GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/款项/阶段） |
 | POST | /api/v1/orders/{id}/accept | 登录 | 物主接单（响应窗口 30m，超时自动关单） |
@@ -230,16 +234,28 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | POST | /api/v1/funds/{id}/resolve | 登录 | 协商解决（撤销争议） |
 | POST | /api/v1/funds/{id}/withdraw | 登录 | 撤回自认（确认前） |
 | GET | /api/v1/admin/orders | 后台 | 订单监控（阶段/状态/关键词筛选） |
-| GET | /api/v1/admin/orders/{id} | 后台 | 订单详情（全量） |
+| GET | /api/v1/admin/orders/{id} | 后台 | 订单详情（全量，租赁订单含约定快照与 `responseDeadlineAt`） |
 | POST | /api/v1/admin/orders/{id}/abnormal-close | 后台 | 异常关单 `{reason}`（释放占用与退款） |
 
-订单阶段：`PENDING_RESPONSE → AWAITING_HANDOVER → AWAITING_SETTLEMENT → COMPLETED`（另有 REJECTED/CLOSED 与争议态，见 05）。
+订单阶段：`PENDING_RESPONSE → AWAITING_HANDOVER → AWAITING_SETTLEMENT → COMPLETED`（另有 REJECTED/CLOSED 与争议态，见 05）。租赁订单 PENDING_RESPONSE 期间商品保持 AVAILABLE（不锁定、不生成款项），物主确认后占用并生成约定款项（见 05 §3.5）。
+
+### 3.5.1 租赁约定（05 §3.5，商品会话内发起）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | /api/v1/conversations/{id}/rental-agreements/quote | 登录 | 约定试算 `{startDate, rentDays, baseRentCents, depositCents, meetingPlaceId, meetingTime?, agreementNote≤200?, sourceDemandId?}`（金额由租客填写，服务端按商品配置校验）→ 与出售试算同构的应付金额 |
+| POST | /api/v1/conversations/{id}/rental-agreements | 登录 | 提交约定：试算参数 + `expectedTotals` + `idempotencyKey` → 创建租赁订单（PENDING_RESPONSE，`responseDeadlineAt`）；已有待确认约定 → `AGREEMENT_EXISTS`；商品被占用 → `ITEM_OCCUPIED` |
+| GET | /api/v1/conversations/{id}/rental-agreements | 登录 | 约定记录（标准分页）+ `currentPending`（当前待确认约定，含 `allowedActions`：物主 accept/reject，租客 withdraw） |
+| GET | /api/v1/admin/conversations/{id}/rental-agreements | 后台 | 会话租赁约定记录查询（全量状态） |
+
+约定后的订单动作复用 §3.5：物主 `accept`（30m 窗口，超时 `ORDER_RESPONSE_EXPIRED`）/ `reject {reason?}`，租客 `withdraw`。
 
 ### 3.6 会话与通知（04）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | /api/v1/conversations | 登录 | 我的会话列表（按最近消息排序，含未读数） |
+| GET | /api/v1/conversations/unread-count | 登录 | 全局未读 `{count, conversationCount}`（角标轮询，非各会话之和的重复统计；口径：对方发送 + VISIBLE + 超过已读游标） |
 | POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER, itemId?, orderId?}`（ITEM 按“商品+两人”去重，ORDER 按订单） |
 | GET | /api/v1/conversations/{id} | 登录 | 会话详情（对方/关联对象/最近一条/未读数）；非参与者 → 404 |
 | GET | /api/v1/conversations/{id}/messages | 登录 | 消息：`beforeId?` 翻历史 / `afterId?` 拉新 / `limit≤50`（缺省最新）；`{messages[], hasMoreOlder}`，HIDDEN 消息省略 text/fileId 并带 `hidden:true` |
@@ -332,7 +348,7 @@ HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误�
 | CONTENT_REVIEW | `{targetType: ITEM\|DEMAND\|MESSAGE, targetId}`（须为本人/本会话） | `{riskTypes[], hits:[{content, type}], suggestedAction: PASS\|REVIEW\|HIDE, confidence}` |
 | HANDOVER_CHECKLIST | `{itemId, handoverKind: SALE\|RENT_OUT\|RETURN}`（须为物主） | `{extraItems[], shootHints[]}`（叠加到 §3.5 交接模板固定项之上） |
 
-前端交互：创建后按 ~1s 间隔轮询详情直至终态（通常 2~6s）；`FAILED` 按 `error` 展示文案并允许重试（`AI_NOT_CONFIGURED` 表示后台未配置，无需重试）；同一流程当日最多 20 次（`AI_TASK_LIMIT`）。
+前端交互：创建后按 ~1s 间隔轮询详情直至终态（通常 2~6s）；`FAILED` 按 `error` 展示文案并允许重试（`AI_NOT_CONFIGURED` 表示后台未配置，无需重试）；同一流程当日次数受 `ai-per-day` 限制（默认 0=不限；启用正值时超限 `AI_TASK_LIMIT`）。
 
 ## 4. 模块设计文档索引
 

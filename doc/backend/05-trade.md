@@ -215,8 +215,8 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING_RESPONSE: 创建并占用
-    PENDING_RESPONSE --> AWAITING_HANDOVER: 物主接受
+    [*] --> PENDING_RESPONSE: 提交约定（不占用、无款项行）
+    PENDING_RESPONSE --> AWAITING_HANDOVER: 物主接受（占用商品、生成约定款项）
     PENDING_RESPONSE --> CANCELLED: 撤回 / 拒绝 / 超时
     AWAITING_HANDOVER --> RENTING: 租出交接确认且 AT_HANDOVER 款项结清
     AWAITING_HANDOVER --> CANCELLED: 双方取消且无未处理交付或资金问题
@@ -228,6 +228,8 @@ stateDiagram-v2
     AWAITING_RETURN --> ABNORMAL_CLOSED: 管理员异常关闭
 ```
 
+- 创建（PENDING_RESPONSE）：商品保持 AVAILABLE（可继续被下单/再约定），无款项行、无订单会话（会话沿用商品会话，见 §3.4）；`response_deadline_at` 后仍未响应 → 自动 CANCELLED。
+- 物主接受：占用商品 + 生成约定款项（见 §3.7），进入 AWAITING_HANDOVER。
 - 进入 RENTING：RENT_OUT 交接单双方确认 + `due_context = AT_HANDOVER` 的款项（租金、押金、服务费）全部结清；0 元押金显示“无需收取”，无款项行。
 - 归还预约：RETURN_SCHEDULE 变更双方确认后进入 AWAITING_RETURN，更新归还日期与归还面交信息。
 - 进入 AWAITING_SETTLEMENT：RETURN 交接单双方确认（物主提交时必须填写 `item_state`）。
@@ -252,7 +254,7 @@ stateDiagram-v2
 
 #### POST /api/v1/orders/quote — 金额试算（登录，需认证）
 - 请求（出售）：`{itemId, orderType: "SALE", meetingPlaceId, meetingTime}`
-- 请求（租赁）：`{itemId, orderType: "RENTAL", startDate, rentDays, meetingPlaceId, meetingTime}`
+- 请求（租赁）：`{itemId, orderType: "RENTAL", startDate, rentDays, meetingPlaceId, meetingTime}` → `RENTAL_NEGOTIATION_REQUIRED`（租赁走商品会话约定试算，见 §3.4）
 - 响应：
 
 ```json
@@ -271,7 +273,7 @@ stateDiagram-v2
 ```
 
 - 金额分两段展示，与款项 `due_context` 一致：`dueAtHandoverCents` = 租金 + 押金 + AT_HANDOVER 款项（上例 1200 + 1000 = 2200）；`dueAtReturnCents` = AT_RETURN 款项（上例归还清洁费 300）。两段合计才是订单全部应付，页面必须分开标注收取时点，不得合并成单一“应付总额”。
-- 规则：金额全部由服务端按商品当前价格计算，不信前端传入的总价；租赁校验 `startDate ≥ 今天（Asia/Shanghai）`、`1 ≤ rentDays ≤ 30`、不低于品类/商品的 `minRentDays`、不高于 `maxRentDays`（如有）；商品不可交易时返回 `ITEM_OCCUPIED` / `ITEM_NOT_AVAILABLE`；面交点必须为有效面交点。
+- 规则：金额全部由服务端按商品当前价格计算，不信前端传入的总价；校验 `startDate ≥ 今天（Asia/Shanghai）`、`1 ≤ rentDays ≤ 30`、不低于品类/商品的 `minRentDays`、不高于 `maxRentDays`（如有）；商品不可交易时返回 `ITEM_OCCUPIED` / `ITEM_NOT_AVAILABLE`；面交点必须为有效面交点。
 - 试算不落库；创建订单时服务端重算，与前端 `expectedTotals` 不一致返回 `QUOTE_CHANGED`（details 带最新试算值），要求用户重新确认。
 
 #### POST /api/v1/orders — 创建订单（登录，需认证）
@@ -280,16 +282,14 @@ stateDiagram-v2
 - 前置校验（按序）：
   1. 幂等：`(buyer_id, idempotency_key)` 已存在 → 内容一致返回原订单，不一致 `DUPLICATE_CLIENT_KEY`。
   2. 认证通过（`VERIFICATION_REQUIRED`）；禁新单处罚（`SANCTION_BLOCKED`）。
-  3. 物主不能对自己的商品下单（VALIDATION_ERROR）；限流 10 次/小时。
+  3. 仅出售（`orderType = RENTAL` → `RENTAL_NEGOTIATION_REQUIRED`，走 §3.4 约定）；物主不能对自己的商品下单（VALIDATION_ERROR）；限流 ORDER_CREATE（用户键，默认 0=不限）。
   4. 待响应订单数 < 3（`PENDING_ORDER_LIMIT`）。
 - 事务内（锁顺序：**先订单行、后商品行**，与 §4.1 全局规则一致）：
   1. 重算金额与 `expectedTotals` 比对（不一致 `QUOTE_CHANGED`）。
   2. 插入订单行（`response_deadline_at = now() + 30 分钟`配置值、写入快照）——插入即持有订单行锁，幂等键唯一约束在此生效。
   3. `SELECT ... FOR UPDATE` 锁商品行，重查审核状态、交易方式、`availability = AVAILABLE`。
   4. 插入 `item_occupancy`；商品 `availability → OCCUPIED`。
-  5. 按快照生成约定款项：
-     - SALE：`SALE_PAYMENT`（buyer→owner，货款，AT_HANDOVER）。
-     - RENTAL：`RENT`（buyer→owner，baseRent，AT_HANDOVER）；`DEPOSIT`（>0 时，AT_HANDOVER）；`SERVICE_FEE`（item.serviceFeeCents > 0 时，buyer→平台运营账号，AT_RETURN）。
+  5. 按快照生成款项：`SALE_PAYMENT`（buyer→owner，货款，AT_HANDOVER）。
   6. 创建订单会话（04）、事件 ORDER_CREATED、通知物主。
   7. 任一步失败全部回滚（订单行一并回滚）；`item_occupancy` 唯一约束冲突 → `ITEM_OCCUPIED`。
 
@@ -354,7 +354,32 @@ stateDiagram-v2
 - 接单后超过预约时间只提醒和标记待跟进，不自动视为完成、违约或无人持有物品。
 - 不提供可任意写订单状态的通用接口；每个动作有独立的业务入口与前置校验。
 
-### 3.4 预约变更（双方确认）
+### 3.4 租赁约定（商品会话内发起）
+
+租赁订单不直接下单：`/orders/quote` 与 `/orders` 传 `orderType=RENTAL` → `RENTAL_NEGOTIATION_REQUIRED`；租赁只能经商品会话的约定流程创建。
+
+#### POST /api/v1/conversations/{id}/rental-agreements/quote — 约定试算
+- 请求（租客填写）：`{startDate, rentDays, baseRentCents, depositCents, meetingPlaceId, meetingTime, agreementNote?≤200, sourceDemandId?}`
+- 响应：与 §3.1 试算同构（`unitPriceCents` 为商品参考价，仅展示；`dueAtHandoverCents = baseRent + deposit`，`dueAtReturnCents` = 商品服务费（AT_RETURN，如有））。
+- 校验：参与者且商品会话；物主不能对自己发布且可出租（`forRent`）的商品提交约定；商品 `APPROVED` 且 `AVAILABLE`（`SOLD` → `ITEM_NOT_AVAILABLE`，其他占用 → `ITEM_OCCUPIED`）；`baseRentCents > 0`（分，租客填写的约定总租金）、`depositCents ≥ 0`；租期校验同 §3.1（`startDate ≥ 今天`、`1 ≤ rentDays ≤ 30`、商品 `minRentDays/maxRentDays`）；面交点有效、交接时间不早于当前。试算不落库。
+
+#### POST /api/v1/conversations/{id}/rental-agreements — 提交约定
+- 请求：试算字段 + `expectedTotals {dueAtHandoverCents, dueAtReturnCents, depositCents}` + `idempotencyKey`（必填）。金额与服务端试算不符 → `QUOTE_CHANGED`。
+- 前置（按序）：幂等前置（同 key 同内容返回原约定不重复处理，不同内容 `DUPLICATE_CLIENT_KEY`）→ 限流（ORDER_CREATE，用户键，默认 0=不限）→ 认证通过/禁新单处罚 → 待响应订单数 < 上限（`PENDING_ORDER_LIMIT`）→ 同商品同租客已有待确认约定 → `AGREEMENT_EXISTS`（撤回后重新提交）。
+- 事务内创建订单：stage = PENDING_RESPONSE、`response_deadline_at` = now + 响应窗口、`source_conversation_id` = 商品会话。**商品不占用、不生成款项行、不建立订单会话**（双方继续在商品会话沟通；物主接受时才创建订单会话）。
+- 快照：约定条件（note、startDate、rentDays、returnDueDate、meetingPlaceId、meetingTime、baseRentCents、depositCents、serviceFeeCents、serviceFeeNote、serviceUid、两段应付）写入 `snapshot.agreement`；商品与价格快照同 §3.1。
+- 事件 `AGREEMENT_SUBMITTED` + 通知物主（含确认截止时间）。
+- 后续动作复用 §3.3：物主 `accept`（接受时：占用商品 + 按 `snapshot.agreement` 生成款项——RENT 租金（baseRent，AT_HANDOVER）+ DEPOSIT（deposit > 0，AT_HANDOVER）+ SERVICE_FEE（serviceFee > 0，buyer→平台运营，AT_RETURN）+ 通知租客；不按商品参考价重算）/ `reject {reason}`；租客 `withdraw`；超 `response_deadline_at` 未响应 → 自动 CANCELLED（`ORDER_RESPONSE_EXPIRED`）。
+
+#### GET /api/v1/conversations/{id}/rental-agreements — 约定记录
+- 标准分页（`page/size`）；参与者。
+- 响应 `{records: Page<Summary>, currentPending: Summary|null}`；`Summary`：`{id, orderNo, stage, rentDays, startDate, returnDueDate, baseRentCents, depositCents, dueAtHandoverCents, agreementNote, meetingPlace, meetingTime, responseDeadlineAt, createdAt, allowedActions}`（`allowedActions`：物主 accept/reject、租客 withdraw，终态为空）。
+- `currentPending` = 该会话当前待确认约定（至多 1 条）。
+
+#### GET /api/v1/admin/conversations/{id}/rental-agreements — 后台约定记录
+- REVIEWER/ADMIN；无参与者校验（排查会话的约定记录，全量状态）；响应结构同上。
+
+### 3.5 预约变更（双方确认）
 
 #### POST /api/v1/orders/changes — 提出变更
 - 请求：`{orderId, changeType, proposal}`（proposal 结构见 §1）
@@ -381,7 +406,7 @@ stateDiagram-v2
 #### POST /api/v1/orders/changes/{id}/withdraw — 提议人撤回
 - 仅 PENDING；status → WITHDRAWN + 事件。
 
-### 3.5 交接
+### 3.6 交接
 
 #### GET /api/v1/orders/{id}/handovers — 交接单列表
 - 响应：`{items:[{id, kind, revision, status, submittedBy, itemState, confirmedBy:string[], createdAt}]}`（全部修订倒序，ID 均为字符串）
@@ -401,7 +426,7 @@ stateDiagram-v2
 - 修订规则（确认事实永不删除）：
   - 确认行（`handover_confirmation`）绑定其所属修订，任何情况下不删除、不清空，作为历史凭证可查。
   - 允许提交新修订的唯一条件：该 kind **最新修订上不存在对方确认行**（提交前仅提交人自己的确认）。此时旧修订置 SUPERSEDED，其上的确认行保留但不参与完成判定；提交人在新修订上自动记一条自己的确认，对方须对新版本重新确认，原确认不沿用。
-  - 双方已确认（status = CONFIRMED）→ 该 kind 内容冻结，不允许再提交新修订（`ORDER_STATE_CONFLICT`“交接已确认冻结”）；发现问题通过补充记录表达：在案件/订单备注中登记，涉及金额走款项异议（§3.6）或 AMOUNT_ADJUST 变更。
+  - 双方已确认（status = CONFIRMED）→ 该 kind 内容冻结，不允许再提交新修订（`ORDER_STATE_CONFLICT`“交接已确认冻结”）；发现问题通过补充记录表达：在案件/订单备注中登记，涉及金额走款项异议（§3.7）或 AMOUNT_ADJUST 变更。
 - 文件绑定 `handover_photo` / `handover_video`，与交接单同事务。
 - 双方确认齐全时同事务执行阶段推进与完成判定（§4.2）。
 
@@ -413,7 +438,7 @@ stateDiagram-v2
 - 响应：`{baseChecklist: string[], defects: string[], accessories: string[], aiExtraItems: string[], shootHints: string[]}`
 - 来源：品类 `handover_template` + 商品瑕疵/配件描述；AI 建议（10 模块）追加 `aiExtraItems`/`shootHints`（取该商品同 kind 最新成功的交接清单任务输出），无 AI 结果时两者为空数组，只返回固定模板。
 
-### 3.6 款项
+### 3.7 款项
 
 #### GET /api/v1/orders/{id}/funds — 订单款项列表
 - 响应：`{items:[{id, type, amountCents, payer:{id,nickname}, payee:{id,nickname}, settlement, dueContext, againstFundId, note, disputed, payerDeclared, payeeConfirmed}]}`
@@ -422,7 +447,7 @@ stateDiagram-v2
 - 请求：`{fundType: ADJUSTMENT|SERVICE_FEE|DEPOSIT_RETURN, amountCents, payerId, payeeId, settlement, note, againstFundId?}`
 - 创建路径限制（保证对方有拒绝/作废途径，订单不会因单方新增义务而卡死）：
   - `DEPOSIT_RETURN`：仅物主（payer = owner）可发起，属物主自己的退款义务，承租方无需“同意”；
-  - `ADJUSTMENT`：仅**付款方**本人可单方创建（自己承诺支付）；收款方想主张某笔补偿，必须走 §3.4 的 AMOUNT_ADJUST 变更、由付款方接受后才生成款项；
+  - `ADJUSTMENT`：仅**付款方**本人可单方创建（自己承诺支付）；收款方想主张某笔补偿，必须走 §3.5 的 AMOUNT_ADJUST 变更、由付款方接受后才生成款项；
   - `SERVICE_FEE`：不允许双方手动创建；仅系统按订单快照生成（下单时已明示）或经 AMOUNT_ADJUST 变更（payee 为平台运营账号）生成。
 - 规则：参与人必须是该订单的 buyer/owner（SERVICE_FEE 的 payee 须为平台运营账号）；DEPOSIT_RETURN / DEPOSIT_OFFSET 调整校验押金余额（见下）。
 - 响应：201 款项对象。
@@ -452,7 +477,7 @@ stateDiagram-v2
 - 款项 `settlement` 取值：CASH 现金、QR_DIRECT 当面扫码直付、OFFLINE 其他线下方式、DEPOSIT_OFFSET 押金抵扣。
 - **押金余额规则（防止多笔未确认退款累计超额）**：已承诺押金 = 已确认 DEPOSIT_RETURN 合计 + 已确认 DEPOSIT_OFFSET 抵扣合计；创建新的 DEPOSIT_RETURN 或 DEPOSIT_OFFSET 调整时，要求 `已承诺押金 + 该押金下全部未确认（无 CONFIRMED 行且未撤回）的同类款项合计 + 本笔金额 ≤ deposit_cents`，否则 `FUND_SETTLEMENT_IMBALANCED`。完成判定时的最终等式（已确认部分之和 = 实收押金）在 §2.2。
 
-### 3.7 管理端
+### 3.8 管理端
 
 | 接口 | 说明 |
 |---|---|
@@ -482,7 +507,7 @@ stateDiagram-v2
 | RENTAL | AWAITING_SETTLEMENT | 全部款项结清 ∧ 押金等式 ∧ !dispute_flag | COMPLETED；商品 → itemState；释放占用 |
 
 - **阶段限定**：判定只在“允许来源阶段”内推进对应转换；条件成立但当前阶段不是允许来源（例如 AWAITING_RETURN 时 RENTING 条件仍成立）→ 不转换，防止阶段回退。阶段只沿转换表前进，终态（COMPLETED / CANCELLED / ABNORMAL_CLOSED）一律不再判定。
-- 变更接受（RETURN_SCHEDULE 等）应用效果前，同样先重查当前阶段是否属于该变更的允许阶段（§3.4），并发推进时只有一个生效。
+- 变更接受（RETURN_SCHEDULE 等）应用效果前，同样先重查当前阶段是否属于该变更的允许阶段（§3.5），并发推进时只有一个生效。
 - 判定不满足时不做任何阶段变更；判定输入全部来自数据库当前值，不使用内存缓存。
 - 存在未决争议（`dispute_flag`）时暂停自动完成与自动上架，仍允许补充证据、沟通与必要的归还操作。
 

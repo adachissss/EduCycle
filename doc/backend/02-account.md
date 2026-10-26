@@ -82,13 +82,18 @@ create unique index uk_campus_verification_approved
 
 ### 2.1 认证（免登录）
 
+#### POST /api/v1/auth/captcha — 获取图形验证码
+- 请求 `{scene: "REGISTER" | "LOGIN", username?}`（LOGIN 场景须带 username，否则 `VALIDATION_ERROR`）
+- 响应 `{captchaId, imageDataUrl, expiresAt}`：`imageDataUrl` 为 4 位数字 PNG（base64 data URL，120×44，干扰线/噪点/随机旋转）；默认 120s 有效
+- 规则：答案与 `captchaId` 用 SecureRandom 生成，仅存服务端短期内存（随生成清理过期），不出现在 JSON/页面/日志；校验通过后一次性消费，重复使用 `CAPTCHA_EXPIRED`
+
 #### POST /api/v1/auth/register — 注册
-- 请求 `{username, password, nickname}`
+- 请求 `{username, password, nickname, captchaId, captchaAnswer}`（验证码开启时必填）
 - 响应 201 `{id, username, nickname, authStatus: "UNVERIFIED"}`
-- 规则：username 3–32 位 `[a-zA-Z0-9_]`；password 8–64 位；nickname 1–32 位；重名 `USERNAME_TAKEN`；限流 3 次/小时/IP；不接收 role 字段。
+- 规则：username 3–32 位 `[a-zA-Z0-9_]`；password 8–64 位；nickname 1–32 位；重名 `USERNAME_TAKEN`；限流按“账号+客户端”隔离（默认 0=不限）；不接收 role 字段。
 
 #### POST /api/v1/auth/login — 登录
-- 请求 `{username, password}`
+- 请求 `{username, password, captchaId?, captchaAnswer?}`
 - 响应：
 
 ```json
@@ -100,7 +105,8 @@ create unique index uk_campus_verification_approved
 }
 ```
 
-- 规则：Argon2 校验；成功更新 `last_login_at`；失败统一 `UNAUTHENTICATED`（不区分用户名或密码错误）；账号 DISABLED 时提示“账号已停用”；限流 5 次/分钟/IP。
+- 规则：Argon2 校验；成功更新 `last_login_at` 并清除该账号登录失败状态；失败统一 `UNAUTHENTICATED`（不区分用户名或密码错误）；账号 DISABLED 时提示“账号已停用”；限流按“账号+客户端”隔离（默认 0=不限）。
+- 验证码触发（`educycle.captcha`，独立开关）：同账号连续 3 次（`login-failure-threshold`）密码失败后要求验证码——按账号记录失败计数（15 分钟 `login-failure-window` 无失败或成功登录清除，同网络其他账号不受影响）；第 3 次失败响应带 `details.captchaRequired=true`；此后缺验证码 → `CAPTCHA_REQUIRED`，错误/过期 → `CAPTCHA_INVALID` / `CAPTCHA_EXPIRED`；验证码通过后仍因密码错误失败时验证码已消费，需换图重填。
 
 #### POST /api/v1/auth/refresh — 刷新令牌
 - 请求 `{refreshToken}` → 响应 `{accessToken, refreshToken, accessExpiresAt}`
@@ -143,7 +149,7 @@ create unique index uk_campus_verification_approved
 #### POST /api/v1/verifications — 提交认证
 - 请求 `{fullName, studentNo, proofFileId}`
 - 响应 201 `{id, status: "PENDING", submittedAt}`
-- 规则：每用户一条记录（REJECTED/UNVERIFIED 可提交，更新原记录回 PENDING）；VERIFIED 再提交返回 CONFLICT；proofFileId 必须是本人上传的 verification_proof 文件（[01](01-infrastructure.md)）；school 取配置；限流 3 次/天。
+- 规则：每用户一条记录（REJECTED/UNVERIFIED 可提交，更新原记录回 PENDING）；VERIFIED 再提交返回 CONFLICT；proofFileId 必须是本人上传的 verification_proof 文件（[01](01-infrastructure.md)）；材料为学生证 / 校园卡 / 学信网学籍证明截图；school 取配置；限流默认 0=不限（认证状态校验仍执行）。
 
 #### GET /api/v1/verifications/me
 - 响应 `{status, fullName, studentNoMasked, reason, submittedAt, reviewedAt, proofFileId}`；未提交返回 `{status: "UNVERIFIED"}`。

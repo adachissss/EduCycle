@@ -54,7 +54,7 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 #### POST /api/v1/demands — 发布需求
 - 请求：`{title, purpose, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs, depositBudgetCents?, meetingPlaceId?, submit?}`
 - 响应：201 `{id, status}`
-- 规则：需认证通过且账号未被暂停（发布能力，见 [06 §3.1](06-governance.md)）；`return_date > start_date` 且 `start_date ≥ 今天`；`requiredAttrs` 的 key 必须属于品类属性定义；限流 5 次/天；`submit=true` 进入 PENDING，否则 DRAFT。
+- 规则：需认证通过且账号未被暂停（发布能力，见 [06 §3.1](06-governance.md)）；`return_date > start_date` 且 `start_date ≥ 今天`；`requiredAttrs` 的 key 必须属于品类属性定义；限流 DEMAND_CREATE（用户键，默认 0=不限）；`submit=true` 进入 PENDING，否则 DRAFT。
 
 #### GET /api/v1/demands/mine — 我的需求
 - 查询参数：`status`（all|draft|pending|active|resolved|closed|expired）

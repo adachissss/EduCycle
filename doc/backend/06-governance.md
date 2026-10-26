@@ -85,7 +85,7 @@ create table appeal (
 #### POST /api/v1/cases — 举报/发起纠纷
 - 请求：`{kind: CONTENT_REPORT|DISPUTE, targetType: ITEM|MESSAGE|USER|ORDER|DEMAND, targetId, reasonType, description, evidenceFileIds[]}`
 - 响应：201 `{id, status: "OPEN"}`
-- 规则：需认证通过；DISPUTE 必须 `targetType = ORDER` 且发起人是订单参与者；限流 5 次/天；证据文件须为本人上传的 evidence 类型。
+- 规则：需认证通过；DISPUTE 必须 `targetType = ORDER` 且发起人是订单参与者；限流 CASE_CREATE（用户键，默认 0=不限）；证据文件须为本人上传的 evidence 类型。
 - 效果：案件 OPEN；DISPUTE 关联订单置 `dispute_flag = true` + 事件 DISPUTE_OPENED；通知被举报方/订单对方。
 
 #### GET /api/v1/cases/mine — 我的案件

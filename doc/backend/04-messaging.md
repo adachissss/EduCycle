@@ -73,7 +73,8 @@ create index idx_notification_user on notification (user_id, created_at desc);
 - 会话参与者固定两人，`participant1_id < participant2_id` 保证唯一表示；ITEM 会话按“商品 + 两人”去重（同一咨询者对同一商品只有一个会话），ORDER 会话按订单唯一（订单创建时由 05 同事务建立）。
 - `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
-- 未读数 = 会话内 `id > last_read_message_id` 的消息条数。
+- 未读口径：对方发送 + `status = VISIBLE`（隐藏消息不计）+ `id > coalesce(conversation_read.last_read_message_id, 0)`；自己发的消息不计未读。
+- 已读游标只进不退：`update ... set last_read_message_id = greatest(last_read_message_id, :messageId)` 原子推进，重复/乱序上报不回退。
 - 通知按“用户 + 事件实例”（`event_key`）唯一：同一事件实例的重复扫描不重复通知；同一事件类型在不同发生时刻（同一商品再次审核通过、同一订单多次变更、款项异议后再次确认）可多次通知。
 - `event_key` 由写入方生成为“事件类型 + 动作实例标识”：订单相关事件取该动作写入的 `order_event` 行 ID（每次动作一行，天然唯一）；审核类事件（商品/求租/认证）取“对象 ID + 审核时间戳”。
 
@@ -99,10 +100,13 @@ create index idx_notification_user on notification (user_id, created_at desc);
 #### POST /api/v1/conversations/{id}/messages — 发送消息
 - 请求：`{text? | fileId?, clientMsgId}`（text 与 fileId 二选一；fileId 须为本人上传的 chat_image）
 - 响应：201 消息对象；同一 `clientMsgId` 重发返回原消息（200，不重复入库）。
-- 规则：参与者；限流 30 条/分钟/用户（`RATE_LIMITED`）；图片附件与消息同事务绑定。
+- 规则：参与者；限流默认 300 条/分钟/用户（`RATE_LIMITED`）；图片附件与消息同事务绑定。
+
+#### GET /api/v1/conversations/unread-count — 全局未读统计
+- 响应：`{count, conversationCount}`：`count` = 全部会话未读消息总数，`conversationCount` = 存在未读的会话数；口径同各会话未读（对方发送 + VISIBLE + 超过游标）。供角标轮询，非按会话聚合的重复统计。
 
 #### POST /api/v1/conversations/{id}/read — 已读
-- 请求：`{messageId}` → 204；更新 `conversation_read`。
+- 请求：`{messageId}` → 204；原子推进 `conversation_read.last_read_message_id`（只进不退）。
 
 #### GET /api/v1/notifications — 通知列表
 - 查询参数：`page`、`size`、`unreadOnly`
