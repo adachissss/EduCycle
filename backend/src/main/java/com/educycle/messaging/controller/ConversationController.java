@@ -46,6 +46,12 @@ public class ConversationController {
         return conversationService.getOrCreate(CurrentUser.require().id(), request);
     }
 
+    /** 全局聊天未读 {count, conversationCount}（导航角标用；不用分页求和）。 */
+    @GetMapping("/unread-count")
+    public ConversationDto.UnreadCountResponse unreadCount() {
+        return conversationService.unreadCount(CurrentUser.require().id());
+    }
+
     /** 单会话详情（对方、关联对象、未读数；刷新后自足）。 */
     @GetMapping("/{id}")
     public ConversationDto.ListItem detail(@PathVariable("id") long id) {

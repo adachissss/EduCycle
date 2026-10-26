@@ -22,7 +22,6 @@ import com.educycle.infrastructure.ratelimit.RateLimiter;
 import com.educycle.infrastructure.web.PageResponse;
 import com.educycle.messaging.domain.ChatMessage;
 import com.educycle.messaging.domain.Conversation;
-import com.educycle.messaging.domain.ConversationRead;
 import com.educycle.messaging.dto.ConversationDto;
 import com.educycle.messaging.dto.MessageDto;
 import com.educycle.messaging.repository.ChatMessageRepository;
@@ -102,6 +101,15 @@ public class ConversationService {
             items.add(toListItem(row, e, me));
         }
         return PageResponse.of(items, rows.getNumber(), rows.getSize(), rows.getTotalElements());
+    }
+
+    /** 全局聊天未读（与列表 unreadCount 同口径；全局数不用分页求和）。 */
+    @Transactional(readOnly = true)
+    public ConversationDto.UnreadCountResponse unreadCount(long me) {
+        ConversationRepository.UnreadCountSummary s = conversationRepository.unreadCountSummary(me);
+        return new ConversationDto.UnreadCountResponse(
+                s.getCount() == null ? 0L : s.getCount(),
+                s.getConversationCount() == null ? 0L : s.getConversationCount());
     }
 
     /** 单会话详情（05 §3.2 头部：对方 + 关联对象）：参与者视图。 */
@@ -322,16 +330,7 @@ public class ConversationService {
         chatMessageRepository.findById(messageId)
                 .filter(m -> m.getConversationId().equals(conversationId))
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "消息不存在"));
-        ConversationRead read = conversationReadRepository
-                .findForUser(conversationId, me).orElse(null);
-        if (read == null) {
-            read = new ConversationRead();
-            read.setId(new ConversationRead.Key(conversationId, me));
-            read.setLastReadMessageId(messageId);
-        } else if (messageId > read.getLastReadMessageId()) {
-            read.setLastReadMessageId(messageId);
-        }
-        conversationReadRepository.save(read);
+        conversationReadRepository.advanceCursor(conversationId, me, messageId);
     }
 
     // ---------- 管理端（04 §2.2，REVIEWER 或 ADMIN） ----------

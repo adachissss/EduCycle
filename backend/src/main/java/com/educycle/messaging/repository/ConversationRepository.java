@@ -34,7 +34,8 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
             "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
             "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt, " +
             "(select count(*) from chat_message cm " +
-            "  where cm.conversation_id = c.id and cm.id > coalesce(cr.last_read_message_id, 0)) as unreadCount " +
+            "  where cm.conversation_id = c.id and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
+            "  and cm.id > coalesce(cr.last_read_message_id, 0)) as unreadCount " +
             "from conversation c " +
             "left join chat_message m on m.id = (select max(cm2.id) from chat_message cm2 where cm2.conversation_id = c.id) " +
             "left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
@@ -79,13 +80,38 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
             "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
             "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt, " +
             "(select count(*) from chat_message cm " +
-            "  where cm.conversation_id = c.id and cm.id > coalesce(cr.last_read_message_id, 0)) as unreadCount " +
+            "  where cm.conversation_id = c.id and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
+            "  and cm.id > coalesce(cr.last_read_message_id, 0)) as unreadCount " +
             "from conversation c " +
             "left join chat_message m on m.id = (select max(cm2.id) from chat_message cm2 where cm2.conversation_id = c.id) " +
             "left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
             "where c.id = :cid",
             nativeQuery = true)
     List<ConversationRow> findRowsById(@Param("cid") long conversationId, @Param("me") long me);
+
+    /** 全局聊天未读（与列表 unreadCount 同口径：对方发送 + 可见 + ID 大于本人游标）。 */
+    @Query(value =
+            "select (select count(*) from conversation c " +
+            "          left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
+            "          where (c.participant1_id = :me or c.participant2_id = :me) " +
+            "          and exists (select 1 from chat_message cm " +
+            "                       where cm.conversation_id = c.id and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
+            "                       and cm.id > coalesce(cr.last_read_message_id, 0))) as conversationCount, " +
+            "(select count(*) from conversation c " +
+            "   left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
+            "   join chat_message cm on cm.conversation_id = c.id " +
+            "   where (c.participant1_id = :me or c.participant2_id = :me) " +
+            "   and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
+            "   and cm.id > coalesce(cr.last_read_message_id, 0)) as count",
+            nativeQuery = true)
+    UnreadCountSummary unreadCountSummary(@Param("me") long me);
+
+    /** 全局未读计数：{未读消息数 count, 未读会话数 conversationCount}。 */
+    interface UnreadCountSummary {
+        Long getCount();
+
+        Long getConversationCount();
+    }
 
     /** 会话列表行（Java 侧补充 partner/item/order 信息）。 */
     interface ConversationRow {

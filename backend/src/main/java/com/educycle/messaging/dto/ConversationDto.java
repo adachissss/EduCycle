@@ -66,6 +66,10 @@ public final class ConversationDto {
             Instant createdAt) {
     }
 
+    /** 全局聊天未读：count=未读消息数，conversationCount=未读会话数（与列表同口径）。 */
+    public record UnreadCountResponse(long count, long conversationCount) {
+    }
+
     /** POST /conversations 获取或创建会话（kind 与 itemId/orderId 匹配，二选一）。 */
     public record CreateRequest(
             @jakarta.validation.constraints.NotBlank String kind,
