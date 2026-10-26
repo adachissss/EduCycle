@@ -8,11 +8,13 @@ import {
   PictureOutlined,
   VerticalAlignBottomOutlined,
 } from '@ant-design/icons';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   errorCode,
   getConversation,
+  getItem,
   listConversationMessages,
+  listRentalAgreements,
   markConversationRead,
   sendMessage,
   uploadFile,
@@ -30,6 +32,8 @@ import { useSession } from '../../store/session';
 import { useIsMobile } from '../../layout/AppShell';
 import { NewCaseModal } from '../governance/NewCaseModal';
 import type { NewCasePreset } from '../governance/NewCaseModal';
+import { RentalAgreementCard } from './RentalAgreementCard';
+import { RentalAgreementDrawer } from './RentalAgreementDrawer';
 
 /** 本地待发消息（发送中/失败；重发复用同一 clientMsgId）。 */
 interface PendingMessage {
@@ -94,6 +98,32 @@ export function ConversationDetailPage() {
     queryFn: () => getConversation(id!),
     enabled: !!id,
   });
+
+  // —— 租赁约定（05 §3.5）：商品会话内的待确认卡片与发起入口 ——
+  const [searchParams] = useSearchParams();
+  const demandIdParam = searchParams.get('demand') ?? undefined;
+  const [agreementOpen, setAgreementOpen] = useState(false);
+
+  const isItemConv = convQ.data?.kind === 'ITEM' && !!convQ.data.item;
+  const convItemId = convQ.data?.item?.id;
+  // 取商品详情：判断本人是否为物主（物主不发起约定）；与抽屉共用缓存
+  const convItemQ = useQuery({
+    queryKey: ['items', 'detail', convItemId],
+    queryFn: () => getItem(convItemId!),
+    enabled: !!convItemId && convQ.data?.kind === 'ITEM',
+    retry: false,
+  });
+  const isItemOwner = !!convItemQ.data && convItemQ.data.owner.id === meId;
+  const agreementsQ = useQuery({
+    queryKey: ['agreements', id],
+    queryFn: () => listRentalAgreements(id!),
+    enabled: !!id && isItemConv,
+  });
+  const currentPending = agreementsQ.data?.currentPending ?? null;
+  const refreshAgreements = useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: ['agreements'] }),
+    [queryClient],
+  );
 
   // —— 已读：防抖上报（页面可见时；隐藏时由离开补报兜底） ——
   const scheduleRead = useCallback(() => {
@@ -398,14 +428,14 @@ export function ConversationDetailPage() {
     // 三段式：头部/输入区固定高度，消息区占满剩余高度（父级 Layout.Content 提供明确高度，
     // 此处 100% 即其内容区高度，不依赖 100vh 估算，页面本身不产生滚动）
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-      {/* 头部：返回 + 对方 + 关联对象入口 */}
+      {/* 头部：返回 + 对方 + 关联对象入口 + 发起租赁约定 */}
       <Card size="small" style={{ flexShrink: 0, borderRadius: 16 }}>
-        <Space align="center" size={12}>
+        <Space align="center" size={12} style={{ width: '100%' }}>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/conversations')}>
             返回
           </Button>
           <AvatarImage fileId={conv.partner.avatarFileId} size={40} />
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <Space size={8}>
               <Typography.Text strong>{conv.partner.nickname}</Typography.Text>
               <StatusTag value={conv.kind} meta={CONVERSATION_KIND_META} />
@@ -422,8 +452,20 @@ export function ConversationDetailPage() {
               ) : null}
             </div>
           </div>
+          {isItemConv && itemRef && !isItemOwner && !currentPending && (
+            <Button type="primary" ghost size="small" onClick={() => setAgreementOpen(true)}>
+              发起租赁约定
+            </Button>
+          )}
         </Space>
       </Card>
+
+      {/* 待确认租赁约定卡片（会话内展示；确认/拒绝/撤回动作与订单入口） */}
+      {isItemConv && itemRef && currentPending && (
+        <div style={{ flexShrink: 0 }}>
+          <RentalAgreementCard agreement={currentPending} onChanged={refreshAgreements} />
+        </div>
+      )}
 
       {/* 消息区：占满剩余高度（flex:1 + min-height:0 收缩），仅此处允许纵向滚动 */}
       <Card
@@ -565,6 +607,17 @@ export function ConversationDetailPage() {
 
       {/* 08 举报此消息 */}
       <NewCaseModal open={!!casePreset} preset={casePreset} onClose={() => setCasePreset(null)} />
+
+      {/* 发起租赁约定抽屉（商品会话，租客填写约定条件） */}
+      {isItemConv && itemRef && (
+        <RentalAgreementDrawer
+          open={agreementOpen}
+          onClose={() => setAgreementOpen(false)}
+          item={{ id: itemRef.id, title: itemRef.title }}
+          sourceDemandId={demandIdParam}
+          onChanged={refreshAgreements}
+        />
+      )}
     </div>
   );
 }
