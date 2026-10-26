@@ -86,6 +86,7 @@ export function ConversationDetailPage() {
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const latestIdRef = useRef(0); // 已见最大服务端消息 id（0=尚无消息）
+  const readableIdRef = useRef(0); // 已“展示”（在底部可见）的最大 id：未读保留的边界（05 §5.2）
   const seenIdsRef = useRef<Set<string>>(new Set());
   const readMarkedRef = useRef(0); // 已上报已读的最大 id
   const readTimerRef = useRef<number | null>(null);
@@ -125,10 +126,10 @@ export function ConversationDetailPage() {
     [queryClient],
   );
 
-  // —— 已读：防抖上报（页面可见时；隐藏时由离开补报兜底） ——
+  // —— 已读：防抖上报（仅“已展示”的消息：页面可见且消息区在底部；上翻/隐藏时保留未读） ——
   const scheduleRead = useCallback(() => {
     if (!id) return;
-    const maxId = latestIdRef.current;
+    const maxId = readableIdRef.current;
     if (maxId <= readMarkedRef.current || document.hidden) return;
     if (readTimerRef.current) window.clearTimeout(readTimerRef.current);
     readTimerRef.current = window.setTimeout(() => {
@@ -160,6 +161,8 @@ export function ConversationDetailPage() {
         const el = containerRef.current;
         if (el) el.scrollTop = el.scrollHeight;
       });
+      // 打开即滚到底部：该批消息视为已展示
+      readableIdRef.current = latestIdRef.current;
       scheduleRead();
     } catch {
       if (seq === loadSeqRef.current && !unmountedRef.current) setInitialError(true);
@@ -171,6 +174,7 @@ export function ConversationDetailPage() {
     if (!id) return;
     seenIdsRef.current = new Set();
     latestIdRef.current = 0;
+    readableIdRef.current = 0;
     readMarkedRef.current = 0;
     setEntries([]);
     setHasMoreOlder(false);
@@ -200,13 +204,16 @@ export function ConversationDetailPage() {
             ? el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
             : true;
           const mine = fresh.some((m) => m.senderId === meId);
-          if (nearBottom || mine) {
+          const shown = nearBottom || mine;
+          if (shown) {
             requestAnimationFrame(() => {
               const e2 = containerRef.current;
               if (e2) e2.scrollTop = e2.scrollHeight;
             });
             setHasNew(false);
+            readableIdRef.current = latestIdRef.current;
           } else {
+            // 上翻查看中：新消息保留未读，回到底部再清除
             setHasNew(true);
           }
           scheduleRead();
@@ -228,7 +235,8 @@ export function ConversationDetailPage() {
         window.clearTimeout(readTimerRef.current);
         readTimerRef.current = null;
       }
-      const maxId = latestIdRef.current;
+      // 离开补报：仅补报“已展示”部分（上翻未看的新消息保留未读）
+      const maxId = readableIdRef.current;
       if (maxId > readMarkedRef.current && id) {
         void markConversationRead(id, String(maxId))
           .then(() => {
@@ -275,7 +283,12 @@ export function ConversationDetailPage() {
     const el = containerRef.current;
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM;
-    if (nearBottom) setHasNew(false);
+    if (nearBottom) {
+      setHasNew(false);
+      // 回到底部：未展示的新消息转为已展示，补报已读（05 §5.2）
+      readableIdRef.current = latestIdRef.current;
+      scheduleRead();
+    }
     if (el.scrollTop < 60 && hasMoreOlder) void loadOlder();
   };
 
@@ -306,6 +319,8 @@ export function ConversationDetailPage() {
         });
         seenIdsRef.current.add(msg.id);
         latestIdRef.current = Math.max(latestIdRef.current, Number(msg.id));
+        // 自己的消息发送后自动滚到底部：视为已展示
+        readableIdRef.current = latestIdRef.current;
         setEntries((prev) => prev.map((e) => (e.key === key ? { key: msg.id, server: msg } : e)));
         if (!unmountedRef.current) {
           setInput('');

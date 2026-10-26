@@ -37,6 +37,7 @@ import type {
   AdminVerificationListParams,
   Category,
   Conversation,
+  ChatUnreadCountResponse,
   ConversationCreateRequest,
   ConversationListParams,
   ConversationMessageQuery,
@@ -454,6 +455,10 @@ export const createConversation = (req: ConversationCreateRequest) =>
 
 export const listConversations = (params: ConversationListParams) =>
   api.get<Page<Conversation>>('/conversations', { params });
+
+/** 全局聊天未读 {count, conversationCount}（导航角标；与列表未读同口径）。 */
+export const getChatUnreadCount = () =>
+  api.get<ChatUnreadCountResponse>('/conversations/unread-count');
 
 /** 单会话详情（对方、关联对象、未读数；详情页刷新后自足）。 */
 export const getConversation = (id: string) => api.get<Conversation>(`/conversations/${id}`);

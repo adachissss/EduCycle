@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ConfigProvider, Layout, Menu, Space, Tooltip, Typography } from 'antd';
+import { Badge, ConfigProvider, Layout, Menu, Space, Tooltip, Typography } from 'antd';
 import {
   ApartmentOutlined,
   AppstoreOutlined,
@@ -18,6 +18,7 @@ import {
 import { APP_TITLE } from '../config';
 import { useSession } from '../store/session';
 import { AUTH_STATUS_META, AvatarImage, StatusTag } from '@educycle/shared';
+import { useChatUnread } from './useChatUnread';
 
 export interface StudentMenuItem {
   key: string;
@@ -64,14 +65,27 @@ export function LeftBar({ collapsed, onCollapse, disabled, onLogout, onClose }: 
   const navigate = useNavigate();
   const location = useLocation();
   const user = useSession((s) => s.user);
+  // 消息未读角标（05 §5.3）：展开显示数字（>99 显示 99+），折叠时图标红点；移动端抽屉同展开样式
+  const chatUnread = useChatUnread();
+  const chatCount = chatUnread.data?.count ?? 0;
 
-  const items = STUDENT_MENU.map((m) => ({
-    key: m.key,
-    icon: m.icon,
-    label: m.label,
-    disabled: disabled && !m.readOnly,
-    title: disabled && !m.readOnly ? '账号已停用' : undefined,
-  }));
+  const items = STUDENT_MENU.map((m) => {
+    const isChat = m.key === '/conversations';
+    return {
+      key: m.key,
+      icon: isChat && collapsed && chatCount > 0 ? <Badge dot offset={[2, 2]}>{m.icon}</Badge> : m.icon,
+      label: isChat ? (
+        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <span>{m.label}</span>
+          <Badge count={chatCount} size="small" overflowCount={99} offset={[4, 0]} />
+        </span>
+      ) : (
+        m.label
+      ),
+      disabled: disabled && !m.readOnly,
+      title: disabled && !m.readOnly ? '账号已停用' : undefined,
+    };
+  });
 
   // 移动端抽屉：与桌面 Sider 不同——无 220px 固定宽（铺满抽屉）、无底部折叠触发器，
   // 标题行内放置关闭按钮，账户底栏紧凑单行并贴近抽屉底部。

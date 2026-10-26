@@ -94,7 +94,8 @@ export function ConversationsPage() {
                       <Space direction="vertical" size={2} style={{ width: '100%' }}>
                         <ConversationTarget conv={conv} />
                         <Typography.Text
-                          type="secondary"
+                          type={conv.unreadCount > 0 ? undefined : 'secondary'}
+                          strong={conv.unreadCount > 0}
                           ellipsis
                           style={{ maxWidth: '100%', fontSize: 13 }}
                         >

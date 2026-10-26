@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Layout, Space, Tooltip, Typography } from 'antd';
-import { BellOutlined, MenuOutlined } from '@ant-design/icons';
+import { BellOutlined, MenuOutlined, MessageOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getUnreadCount } from '@educycle/api';
 import { AvatarImage } from '@educycle/shared';
 import { useSession } from '../store/session';
+import { useChatUnread } from './useChatUnread';
 
 const TITLES: Array<[string, string]> = [
   ['/home', '首页'],
@@ -47,6 +48,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void }) {
     enabled: status === 'authenticated',
     refetchInterval: onNotificationsPage ? false : 30_000,
   });
+  // 聊天未读：15s 轮询（可见时），与侧栏/移动抽屉共享缓存（05 §5.3）
+  const chatUnread = useChatUnread();
 
   return (
     <Layout.Header
@@ -70,8 +73,13 @@ export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void }) {
         </Typography.Text>
       </Space>
       <Space size={16}>
+        <Tooltip title="消息">
+          <Badge count={chatUnread.data?.count ?? 0} size="small" overflowCount={99}>
+            <MessageOutlined style={{ fontSize: 18, cursor: 'pointer' }} onClick={() => navigate('/conversations')} />
+          </Badge>
+        </Tooltip>
         <Tooltip title="通知">
-          <Badge count={unread.data?.count ?? 0} size="small">
+          <Badge count={unread.data?.count ?? 0} size="small" overflowCount={99}>
             <BellOutlined style={{ fontSize: 18, cursor: 'pointer' }} onClick={() => navigate('/notifications')} />
           </Badge>
         </Tooltip>

@@ -4,6 +4,7 @@ import { App, Badge, Button, Card, List, Space, Tabs, Typography } from 'antd';
 import { CheckOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import {
+  getUnreadCount,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -61,6 +62,12 @@ export function NotificationsPage() {
     queryFn: () => listNotifications({ unreadOnly: filter === 'unread', page, size: SIZE }),
   });
 
+  // 全局通知未读：决定“全部已读”可用性（不只检查当前页，05 §5.3）
+  const unreadQ = useQuery({
+    queryKey: ['notifications', 'unread-count'],
+    queryFn: getUnreadCount,
+  });
+
   const readMut = useMutation({
     mutationFn: markNotificationRead,
     onSuccess: () => {
@@ -99,7 +106,14 @@ export function NotificationsPage() {
   const items = listQ.data?.items ?? [];
   const total = listQ.data?.total ?? 0;
   const hasMore = items.length < total;
-  const hasUnread = items.some((n) => !n.readAt);
+  // 全局未读未知时退回当前页判定
+  const globalUnread = unreadQ.data
+    ? unreadQ.data.count
+    : items.some((n) => !n.readAt)
+      ? 1
+      : items.length > 0
+        ? 0
+        : 1;
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto' }}>
@@ -110,7 +124,7 @@ export function NotificationsPage() {
             icon={<CheckOutlined />}
             onClick={() => readAllMut.mutate()}
             loading={readAllMut.isPending}
-            disabled={items.length > 0 && !hasUnread}
+            disabled={globalUnread === 0}
           >
             全部已读
           </Button>
@@ -150,7 +164,7 @@ export function NotificationsPage() {
                 >
                   <Space align="start" size={10} style={{ width: '100%' }}>
                     {!n.readAt ? (
-                      <Badge color="#1677ff" style={{ marginTop: 8 }} />
+                      <Badge style={{ marginTop: 8 }} />
                     ) : (
                       <span style={{ width: 6, display: 'inline-block', marginTop: 8 }} />
                     )}
@@ -161,7 +175,7 @@ export function NotificationsPage() {
                       </Space>
                       <div
                         style={{
-                          color: 'rgba(0,0,0,.65)',
+                          color: n.readAt ? 'rgba(0,0,0,.65)' : 'rgba(0,0,0,.88)',
                           fontSize: 13,
                           display: '-webkit-box',
                           WebkitLineClamp: 2,

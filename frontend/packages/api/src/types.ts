@@ -124,6 +124,12 @@ export interface UnreadCountResponse {
   count: number;
 }
 
+/** 全局聊天未读：count=未读消息数，conversationCount=未读会话数。 */
+export interface ChatUnreadCountResponse {
+  count: number;
+  conversationCount: number;
+}
+
 // —— 后台：用户管理 ——
 export interface AdminUserListUser {
   id: string;
