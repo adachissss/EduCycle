@@ -222,14 +222,27 @@ create table if not exists chat_message (
     content_type    varchar(8) not null default 'TEXT',
     text            text,
     file_id         bigint references file_object(id),
+    trade_event_id  bigint,
     client_msg_id   varchar(64) not null,
     status          varchar(8) not null default 'VISIBLE',
     created_at      timestamptz not null default now(),
-    constraint ck_msg_type check (content_type in ('TEXT','IMAGE')),
-    constraint ck_msg_content check ((content_type = 'TEXT' and text is not null) or (content_type = 'IMAGE' and file_id is not null)),
+    constraint ck_msg_type check (content_type in ('TEXT','IMAGE','TRADE')),
+    constraint ck_msg_content check (
+        (content_type = 'TEXT' and text is not null)
+        or (content_type = 'IMAGE' and file_id is not null)
+        or (content_type = 'TRADE' and trade_event_id is not null and text is not null)),
     constraint uk_msg_client unique (conversation_id, client_msg_id)
 );
 create index if not exists idx_msg_conv on chat_message (conversation_id, id desc);
+-- 已有库结构演进（幂等）：交易卡片消息
+alter table chat_message add column if not exists trade_event_id bigint;
+alter table chat_message drop constraint if exists ck_msg_type;
+alter table chat_message add constraint ck_msg_type check (content_type in ('TEXT','IMAGE','TRADE'));
+alter table chat_message drop constraint if exists ck_msg_content;
+alter table chat_message add constraint ck_msg_content check (
+    (content_type = 'TEXT' and text is not null)
+    or (content_type = 'IMAGE' and file_id is not null)
+    or (content_type = 'TRADE' and trade_event_id is not null and text is not null));
 
 create table if not exists conversation_read (
     conversation_id    bigint not null references conversation(id),
@@ -281,6 +294,9 @@ create table if not exists trade_order (
     snapshot              jsonb not null,
     idempotency_key       varchar(64) not null,
     response_deadline_at  timestamptz not null,
+    agreement_revision    int not null default 0,
+    owner_confirmed_at    timestamptz,
+    buyer_confirmed_at    timestamptz,
     accepted_at           timestamptz,
     handover_at           timestamptz,
     returned_at           timestamptz,
@@ -294,9 +310,9 @@ create table if not exists trade_order (
     created_at            timestamptz not null default now(),
     updated_at            timestamptz not null default now(),
     constraint uk_order_no unique (order_no),
-    constraint uk_order_idempotency unique (buyer_id, idempotency_key),
+    constraint uk_order_idempotency unique (owner_id, idempotency_key),
     constraint ck_order_type check (order_type in ('SALE','RENTAL')),
-    constraint ck_order_stage check (stage in ('PENDING_RESPONSE','AWAITING_HANDOVER','RENTING','AWAITING_RETURN','AWAITING_SETTLEMENT','COMPLETED','CANCELLED','ABNORMAL_CLOSED')),
+    constraint ck_order_stage check (stage in ('PENDING_RESPONSE','AWAITING_HANDOVER','RENTING','AWAITING_RETURN','COMPLETED','CANCELLED','ABNORMAL_CLOSED')),
     constraint ck_order_parties check (buyer_id <> owner_id),
     constraint ck_order_unit_price check (unit_price_cents > 0),
     constraint ck_order_deposit check (deposit_cents >= 0),
@@ -309,14 +325,24 @@ create table if not exists trade_order (
 -- 已有库结构演进（幂等，新库建表即满足；须先于引用新列的索引）
 alter table trade_order add column if not exists source_conversation_id bigint;
 alter table trade_order alter column unit_price_cents drop not null;
+alter table trade_order add column if not exists agreement_revision int not null default 0;
+alter table trade_order add column if not exists owner_confirmed_at timestamptz;
+alter table trade_order add column if not exists buyer_confirmed_at timestamptz;
+-- 幂等键归属卖家（约定统一由卖家发起）
+alter table trade_order drop constraint if exists uk_order_idempotency;
+alter table trade_order add constraint uk_order_idempotency unique (owner_id, idempotency_key);
+-- 阶段集合移除 AWAITING_SETTLEMENT（完成只由交接双方确认驱动）
+alter table trade_order drop constraint if exists ck_order_stage;
+alter table trade_order add constraint ck_order_stage check (stage in ('PENDING_RESPONSE','AWAITING_HANDOVER','RENTING','AWAITING_RETURN','COMPLETED','CANCELLED','ABNORMAL_CLOSED'));
 create index if not exists idx_order_buyer on trade_order (buyer_id, created_at desc);
 create index if not exists idx_order_owner on trade_order (owner_id, created_at desc);
 create index if not exists idx_order_stage_deadline on trade_order (stage, response_deadline_at);
 create index if not exists idx_order_item on trade_order (item_id, created_at desc);
 create index if not exists idx_order_source_conv on trade_order (source_conversation_id);
--- 同一租客对同一商品仅一份待确认租赁约定（不影响出售订单）
-create unique index if not exists uk_order_pending_rental on trade_order (item_id, buyer_id)
-    where order_type = 'RENTAL' and stage = 'PENDING_RESPONSE';
+-- 每个商品会话至多一份待双方确认的约定（出售与租赁共用）
+drop index if exists uk_order_pending_rental;
+create unique index if not exists uk_order_pending_conv on trade_order (source_conversation_id)
+    where stage = 'PENDING_RESPONSE';
 
 create table if not exists item_occupancy (
     item_id     bigint primary key references item(id),
@@ -366,6 +392,7 @@ create table if not exists handover_record (
     accessories   jsonb not null default '[]',
     note          text not null default '',
     item_state    varchar(12),
+    settlement_summary jsonb,
     status        varchar(12) not null default 'SUBMITTED',
     created_at    timestamptz not null default now(),
     constraint uk_handover_revision unique (order_id, kind, revision),
@@ -374,6 +401,8 @@ create table if not exists handover_record (
     constraint ck_handover_item_state check (item_state is null or item_state in ('AVAILABLE','OFF_SHELF'))
 );
 create index if not exists idx_handover_order on handover_record (order_id, kind, revision);
+-- 已有库结构演进（幂等）
+alter table handover_record add column if not exists settlement_summary jsonb;
 
 create table if not exists handover_confirmation (
     id           bigint generated always as identity primary key,

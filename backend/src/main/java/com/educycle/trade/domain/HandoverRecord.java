@@ -64,6 +64,11 @@ public class HandoverRecord {
     @Column(name = "item_state", length = 12)
     private String itemState;
 
+    /** 线下款项处理声明：{offlineSettled, depositRefundCents, depositDeductionCents, deductionReason} */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "settlement_summary", columnDefinition = "jsonb")
+    private Map<String, Object> settlementSummary;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 12)
     private HandoverStatus status = HandoverStatus.SUBMITTED;

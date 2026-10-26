@@ -21,8 +21,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 订单（05 §1）：交易状态的唯一入口；下单快照 snapshot 不被后续商品编辑覆盖。
- * stage 与 dispute_flag、款项确认状态分开存储。
+ * 交易订单（05 §1）：交易状态的唯一入口；PENDING_RESPONSE 为聊天中的交易约定（未锁定、不占用），
+ * 双方确认同一修订后锁定并占用商品。snapshot.agreement 为约定成交依据，不被商品编辑覆盖。
+ * stage 与 dispute_flag 分开存储。
  */
 @Getter
 @Setter
@@ -103,12 +104,24 @@ public class TradeOrder {
     @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> snapshot = new HashMap<>();
 
-    /** 客户端幂等键：(buyer_id, idempotency_key) 唯一 */
+    /** 客户端幂等键：(owner_id, idempotency_key) 唯一（约定由卖家发起） */
     @Column(name = "idempotency_key", nullable = false, length = 64)
     private String idempotencyKey;
 
     @Column(name = "response_deadline_at", nullable = false)
     private Instant responseDeadlineAt;
+
+    /** 约定修订号：内容实际修改时 +1，双方确认随之清空。 */
+    @Column(name = "agreement_revision", nullable = false)
+    private Integer agreementRevision = 0;
+
+    /** 卖家（物主）确认当前修订的时间。 */
+    @Column(name = "owner_confirmed_at")
+    private Instant ownerConfirmedAt;
+
+    /** 买家确认当前修订的时间；双方确认同一修订后锁定。 */
+    @Column(name = "buyer_confirmed_at")
+    private Instant buyerConfirmedAt;
 
     @Column(name = "accepted_at")
     private Instant acceptedAt;

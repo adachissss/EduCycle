@@ -46,6 +46,10 @@ public class ChatMessage {
     @Column(name = "file_id")
     private Long fileId;
 
+    /** TRADE 消息：关联 order_event 行（交易卡片，服务端写入） */
+    @Column(name = "trade_event_id")
+    private Long tradeEventId;
+
     @Column(name = "client_msg_id", nullable = false, length = 64)
     private String clientMsgId;
 
@@ -59,7 +63,9 @@ public class ChatMessage {
 
     public enum ContentType {
         TEXT,
-        IMAGE
+        IMAGE,
+        /** 交易卡片：交易服务写入，按 trade_event_id 富化展示 */
+        TRADE
     }
 
     public enum Status {
