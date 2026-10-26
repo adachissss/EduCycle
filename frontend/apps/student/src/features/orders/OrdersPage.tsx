@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Empty, Select, Spin, Tabs, Tag, Typography } from 'antd';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { listOrders } from '@educycle/api';
 import type { OrderStage, OrderSummary } from '@educycle/api';
 import {
@@ -13,7 +13,16 @@ import {
   StatusTag,
   formatCentsYuan,
   formatDateTime,
+  orderStageLabel,
 } from '@educycle/shared';
+
+/** 阶段标签：租赁待响应显示「待物主确认约定」。 */
+function stageMeta(orderType: string) {
+  return (stage: string) => ({
+    ...ORDER_STAGE_META,
+    [stage]: { label: orderStageLabel(stage, orderType), color: ORDER_STAGE_META[stage]?.color ?? 'default' },
+  });
+}
 
 const PAGE_SIZE = 20;
 
@@ -25,7 +34,7 @@ const TABS = [
 ] as const;
 
 /** 待响应倒计时（纯展示；归零后触发一次重取，以后端为准）。 */
-function ResponseCountdown({ deadlineAt, onExpired }: { deadlineAt: string; onExpired: () => void }) {
+function ResponseCountdown({ deadlineAt, onExpired, verb = '响应' }: { deadlineAt: string; onExpired: () => void; verb?: string }) {
   const [left, setLeft] = useState(() => new Date(deadlineAt).getTime() - Date.now());
   const firedRef = useRef(false);
   useEffect(() => {
@@ -47,7 +56,7 @@ function ResponseCountdown({ deadlineAt, onExpired }: { deadlineAt: string; onEx
   const s = Math.max(0, Math.floor((left % 60_000) / 1000));
   return (
     <Typography.Text type={left < 5 * 60_000 ? 'danger' : 'secondary'} style={{ fontSize: 12 }}>
-      剩余 {m} 分 {s.toString().padStart(2, '0')} 秒响应
+      剩余 {m} 分 {s.toString().padStart(2, '0')} 秒{verb}
     </Typography.Text>
   );
 }
@@ -57,7 +66,9 @@ function ResponseCountdown({ deadlineAt, onExpired }: { deadlineAt: string; onEx
  */
 export function OrdersPage() {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<string>('bought');
+  const [searchParams] = useSearchParams();
+  const initialTab = TABS.find((t) => t.key === searchParams.get('tab'))?.key ?? 'bought';
+  const [tab, setTab] = useState<string>(initialTab);
   const [stage, setStage] = useState<OrderStage | undefined>(undefined);
   const [size, setSize] = useState(PAGE_SIZE);
 
@@ -145,7 +156,7 @@ export function OrdersPage() {
                       {o.itemTitle}
                     </Typography.Text>
                     <StatusTag value={o.orderType} meta={ORDER_TYPE_META} />
-                    <StatusTag value={o.stage} meta={ORDER_STAGE_META} />
+                    <StatusTag value={o.stage} meta={stageMeta(o.orderType)(o.stage)} />
                     {o.disputeFlag && <Tag color="red">争议中</Tag>}
                   </div>
                   <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
@@ -170,7 +181,11 @@ export function OrdersPage() {
                   </div>
                   {o.stage === 'PENDING_RESPONSE' && iAmOwner && o.responseDeadlineAt && (
                     <div style={{ marginTop: 4 }}>
-                      <ResponseCountdown deadlineAt={o.responseDeadlineAt} onExpired={() => void q.refetch()} />
+                      <ResponseCountdown
+                        deadlineAt={o.responseDeadlineAt}
+                        onExpired={() => void q.refetch()}
+                        verb={o.orderType === 'RENTAL' ? '确认约定' : '响应'}
+                      />
                     </div>
                   )}
                 </div>

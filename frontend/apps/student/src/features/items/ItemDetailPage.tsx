@@ -20,7 +20,6 @@ import {
 import {
   EditOutlined,
   MessageOutlined,
-  ReloadOutlined,
   ShopOutlined,
   StopOutlined,
   UnorderedListOutlined,
@@ -313,27 +312,26 @@ export function ItemDetailPage() {
           />
         ) : (
           <Space wrap>
-            <Button
-              type="primary"
-              icon={<MessageOutlined />}
-              disabled={item.availability === 'SOLD'}
-              onClick={() => setContactOpen(true)}
-            >
-              联系物主
-            </Button>
-            {item.forSale && (
+            {item.forSale ? (
               <Tooltip title={busy ? busyTip : undefined}>
-                <Button disabled={busy} icon={<ShopOutlined />} onClick={() => setQuoteOpen(true)}>
-                  立即下单
+                <Button type="primary" disabled={busy} icon={<ShopOutlined />} onClick={() => setQuoteOpen(true)}>
+                  立即购买
                 </Button>
               </Tooltip>
+            ) : (
+              <Button
+                type="primary"
+                icon={<MessageOutlined />}
+                disabled={item.availability === 'SOLD'}
+                onClick={() => setContactOpen(true)}
+              >
+                联系物主
+              </Button>
             )}
             {item.forRent && (
-              <Tooltip title={busy ? busyTip : undefined}>
-                <Button disabled={busy} icon={<ReloadOutlined />} onClick={() => setQuoteOpen(true)}>
-                  立即租
-                </Button>
-              </Tooltip>
+              <Button icon={<MessageOutlined />} disabled={item.availability === 'SOLD'} onClick={() => setContactOpen(true)}>
+                协商租赁
+              </Button>
             )}
             <Typography.Link
               onClick={() =>
@@ -364,7 +362,7 @@ export function ItemDetailPage() {
         okText="发送"
       >
         <Typography.Text type="secondary">
-          将为你与物主建立商品咨询会话（同一商品仅一个会话）。未认证账号将无法联系。
+          将为你与物主建立商品咨询会话（同一商品仅一个会话）。{item.forRent ? '会话内可填写租赁约定（租金、押金、租期、交接安排），物主确认后商品锁定。' : ''}未认证账号将无法联系。
         </Typography.Text>
       </Modal>
 

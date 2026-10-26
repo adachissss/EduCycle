@@ -22,6 +22,8 @@ export function ItemsPage() {
   const [keyword, setKeyword] = useState('');
   const [categoryId, setCategoryId] = useState<string | undefined>(searchParams.get('categoryId') ?? undefined);
   const [mode, setMode] = useState<'sale' | 'rent' | undefined>(undefined);
+  // 默认可交易（AVAILABLE）；可切 已预约/租出中/全部（租赁约定确认后商品锁定为已预约）
+  const [availability, setAvailability] = useState<NonNullable<ItemListParams['availability']>>('available');
   const [priceMin, setPriceMin] = useState<number | undefined>(undefined);
   const [priceMax, setPriceMax] = useState<number | undefined>(undefined);
   const [page, setPage] = useState(0);
@@ -48,12 +50,13 @@ export function ItemsPage() {
       keyword: keyword || undefined,
       categoryId,
       mode,
+      availability,
       priceMin: mode && priceMin != null ? yuanToCents(priceMin) : undefined,
       priceMax: mode && priceMax != null ? yuanToCents(priceMax) : undefined,
       page: 0,
       size: (page + 1) * PAGE_SIZE,
     }),
-    [keyword, categoryId, mode, priceMin, priceMax, page],
+    [keyword, categoryId, mode, availability, priceMin, priceMax, page],
   );
 
   const itemsQ = useQuery({ queryKey: ['items', params], queryFn: () => listItems(params) });
@@ -123,6 +126,21 @@ export function ItemsPage() {
             options={[
               { label: '出售', value: 'sale' },
               { label: '出租', value: 'rent' },
+            ]}
+          />
+          <Select
+            placeholder="状态"
+            style={{ width: 120 }}
+            value={availability}
+            onChange={(v) => {
+              setAvailability(v);
+              setPage(0);
+            }}
+            options={[
+              { label: '可交易', value: 'available' },
+              { label: '已预约', value: 'occupied' },
+              { label: '租出中', value: 'renting_out' },
+              { label: '全部', value: 'all' },
             ]}
           />
           <Space size={4}>

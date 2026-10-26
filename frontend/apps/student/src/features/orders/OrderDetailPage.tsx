@@ -58,6 +58,8 @@ import {
   StatusTag,
   formatCentsYuan,
   formatDateTime,
+  orderStageLabel,
+  orderStageColor,
   useReasonModal,
 } from '@educycle/shared';
 import { useSession } from '../../store/session';
@@ -78,11 +80,11 @@ function RowLine({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
 
 
 
-/** 阶段步骤条（按订单类型）；终态由 Alert 展示。 */
+/** 阶段步骤条（按订单类型）；终态由 Alert 展示。租赁首步为约定确认（商品会话内发起）。 */
 function StageSteps({ order }: { order: OrderDetail }) {
   const items =
     order.orderType === 'RENTAL'
-      ? ['下单', '待交接', '租出中', '待归还', '待结算', '完成']
+      ? ['约定确认', '待交接', '租出中', '待归还', '待结算', '完成']
       : ['下单', '待交接', '完成'];
   const idx: Record<string, number> = {
     PENDING_RESPONSE: 0,
@@ -257,6 +259,14 @@ export function OrderDetailPage() {
   });
 
   // —— 联系对方 / 发起纠纷 ——
+  // 确认后已有订单会话则直接进入；无则创建订单会话（幂等）
+  const goContact = () => {
+    if (order?.orderConversationId) {
+      navigate(`/conversations/${order.orderConversationId}`);
+      return;
+    }
+    contactMut.mutate();
+  };
   const contactMut = useMutation({
     mutationFn: () => createConversation({ kind: 'ORDER', orderId: id! }),
     onSuccess: (conv) => navigate(`/conversations/${conv.id}`),
@@ -304,6 +314,8 @@ export function OrderDetailPage() {
 
   const actions = order.allowedActions ?? [];
   const terminal = ['COMPLETED', 'CANCELLED', 'ABNORMAL_CLOSED'].includes(order.stage);
+  /** 租赁待物主确认约定（未锁定商品、未产生款项/交接）。 */
+  const isPendingRental = order.orderType === 'RENTAL' && order.stage === 'PENDING_RESPONSE';
   const placeName = (pid: string) => placesQ.data?.find((p) => p.id === pid)?.name ?? '—';
   const depositRow = order.funds.find((f) => f.type === 'DEPOSIT');
   const handoverKind =
@@ -344,7 +356,13 @@ export function OrderDetailPage() {
         extra={
           <Space size={6} wrap>
             <StatusTag value={order.orderType} meta={ORDER_TYPE_META} />
-            <StatusTag value={order.stage} meta={ORDER_STAGE_META} />
+            <StatusTag
+              value={order.stage}
+              meta={{
+                ...ORDER_STAGE_META,
+                [order.stage]: { label: orderStageLabel(order.stage, order.orderType), color: orderStageColor(order.stage) },
+              }}
+            />
             {order.disputeFlag && <Tag color="red">争议中</Tag>}
           </Space>
         }
@@ -379,7 +397,7 @@ export function OrderDetailPage() {
           </div>
           <Divider style={{ margin: '10px 0' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-            <RowLine k={order.orderType === 'RENTAL' ? `日租 × ${order.amounts.rentDays ?? '—'} 天` : '售价'} v={formatCentsYuan(order.orderType === 'RENTAL' ? order.amounts.baseRentCents : order.amounts.unitPriceCents)} />
+            <RowLine k={order.orderType === 'RENTAL' ? `约定总租金（${order.amounts.rentDays ?? '—'} 天）` : '售价'} v={formatCentsYuan(order.orderType === 'RENTAL' ? order.amounts.baseRentCents : order.amounts.unitPriceCents)} />
             {order.orderType === 'RENTAL' && (
               <RowLine k="押金" v={order.amounts.depositCents > 0 ? formatCentsYuan(order.amounts.depositCents) : '无押金'} />
             )}
@@ -406,11 +424,28 @@ export function OrderDetailPage() {
         {/* ③ 动作区 */}
         {!terminal && (
           <Card size="small" style={{ borderRadius: 12 }}>
+            {isPendingRental && (
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 10 }}
+                message={iAmOwner ? '等待你确认该租赁约定' : '等待物主确认约定，商品尚未锁定'}
+                description={
+                  iAmOwner
+                    ? `确认前商品不锁定、不产生款项；${order.responseDeadlineAt ? `${formatDateTime(order.responseDeadlineAt)} 前未处理将自动取消` : '超时未处理将自动取消'}。`
+                    : '确认前商品不锁定、不产生交接与款项；物主确认后进入交接流程。'
+                }
+              />
+            )}
             <Space wrap size={10}>
               {actions.includes('accept') && (
-                <Popconfirm title="确认接单？" description="接单后请按约定时间完成面交。" onConfirm={() => orderAct.mutate({ action: 'accept' })}>
+                <Popconfirm
+                  title={isPendingRental ? '确认该租赁约定？' : '确认接单？'}
+                  description={isPendingRental ? '确认后商品锁定，请按约定时间完成面交。' : '接单后请按约定时间完成面交。'}
+                  onConfirm={() => orderAct.mutate({ action: 'accept' })}
+                >
                   <Button type="primary" loading={orderAct.isPending}>
-                    接单
+                    {isPendingRental ? '确认约定' : '接单'}
                   </Button>
                 </Popconfirm>
               )}
@@ -419,16 +454,24 @@ export function OrderDetailPage() {
                   danger
                   loading={orderAct.isPending}
                   onClick={async () => {
-                    const r = await reasonModal.open({ title: '拒单原因', danger: true });
+                    const r = await reasonModal.open({
+                      title: isPendingRental ? '拒绝租赁约定' : '拒单原因',
+                      danger: true,
+                      content: isPendingRental ? '拒绝后租约不成立，租客可修改条件重新提交。' : undefined,
+                    });
                     if (r) orderAct.mutate({ action: 'reject', reason: r });
                   }}
                 >
-                  拒单
+                  {isPendingRental ? '拒绝约定' : '拒单'}
                 </Button>
               )}
               {actions.includes('withdraw') && (
-                <Popconfirm title="确认撤单？" description="撤单后订单关闭，商品释放占用。" onConfirm={() => orderAct.mutate({ action: 'withdraw' })}>
-                  <Button loading={orderAct.isPending}>撤单</Button>
+                <Popconfirm
+                  title={isPendingRental ? '撤回租赁约定？' : '确认撤单？'}
+                  description={isPendingRental ? '撤回后商品不锁定，可修改条件重新发起。' : '撤单后订单关闭，商品释放占用。'}
+                  onConfirm={() => orderAct.mutate({ action: 'withdraw' })}
+                >
+                  <Button loading={orderAct.isPending}>{isPendingRental ? '撤回约定' : '撤单'}</Button>
                 </Popconfirm>
               )}
               {actions.includes('proposeCancel') && (
@@ -444,9 +487,17 @@ export function OrderDetailPage() {
                   填写{HANDOVER_KIND_META[handoverKind]?.label ?? '交接单'}
                 </Button>
               )}
-              <Button icon={<MessageOutlined />} onClick={() => contactMut.mutate()}>
+              <Button icon={<MessageOutlined />} onClick={goContact}>
                 联系对方
               </Button>
+              {order.sourceConversationId && (
+                <Button
+                  type="text"
+                  onClick={() => navigate(`/conversations/${order.sourceConversationId}`)}
+                >
+                  查看协商记录
+                </Button>
+              )}
               <Button
                 icon={<WarningOutlined />}
                 danger
@@ -540,9 +591,15 @@ export function OrderDetailPage() {
           )}
         </Card>
 
-        {/* ⑥ 款项区（07） */}
+        {/* ⑥ 款项区（07）：租赁待确认前尚无款项 */}
         <Card size="small" style={{ borderRadius: 12 }} title={<Typography.Text strong>款项</Typography.Text>}>
-          <FundSection order={order} onChanged={refresh} />
+          {isPendingRental ? (
+            <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+              待物主确认约定后生成款项。
+            </Typography.Text>
+          ) : (
+            <FundSection order={order} onChanged={refresh} />
+          )}
         </Card>
 
         {/* ⑦ 评价区 */}

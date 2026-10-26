@@ -6,9 +6,7 @@ import {
   DatePicker,
   Divider,
   Drawer,
-  InputNumber,
   Modal,
-  Radio,
   Select,
   Space,
   Spin,
@@ -43,7 +41,8 @@ function AmountRow({ label, value, strong }: { label: string; value: string; str
 }
 
 /**
- * 订单试算抽屉（06 §3.1）：商品详情“立即下单/立即租”触发。
+ * 出售下单抽屉（06 §3.1）：商品详情“立即购买”触发；仅处理出售。
+ * 租赁走商品会话内的租赁约定（RentalAgreementDrawer）。
  * 表单合法后防抖 500ms 自动试算；确认时回传 expectedTotals + idempotencyKey（抽屉存活期间复用，重试不换键）。
  */
 export function OrderQuoteDrawer({
@@ -59,8 +58,6 @@ export function OrderQuoteDrawer({
 }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const isRental = item.forRent;
-  const both = item.forSale && item.forRent;
 
   // 抽屉打开期间生成一次幂等键
   const idempotencyRef = useRef('');
@@ -68,9 +65,6 @@ export function OrderQuoteDrawer({
     if (open) idempotencyRef.current = newId();
   }, [open]);
 
-  const [orderType, setOrderType] = useState<'SALE' | 'RENTAL'>(item.forSale ? 'SALE' : 'RENTAL');
-  const [startDate, setStartDate] = useState<dayjs.Dayjs | null>(null);
-  const [rentDays, setRentDays] = useState<number | null>(null);
   const [meetingPlaceId, setMeetingPlaceId] = useState<string | undefined>(undefined);
   const [meetingTime, setMeetingTime] = useState<dayjs.Dayjs | null>(null);
   const [quote, setQuote] = useState<OrderQuoteResponse | null>(null);
@@ -80,9 +74,6 @@ export function OrderQuoteDrawer({
 
   // 切换商品时重置表单与试算
   useEffect(() => {
-    setOrderType(item.forSale ? 'SALE' : 'RENTAL');
-    setStartDate(null);
-    setRentDays(null);
     setMeetingPlaceId(undefined);
     setMeetingTime(null);
     setQuote(null);
@@ -96,11 +87,7 @@ export function OrderQuoteDrawer({
     staleTime: 10 * 60_000,
   });
 
-  const rental = orderType === 'RENTAL';
-  const valid =
-    Boolean(meetingPlaceId) &&
-    Boolean(meetingTime) &&
-    (!rental || (Boolean(startDate) && rentDays != null && rentDays >= 1 && rentDays <= 30));
+  const valid = Boolean(meetingPlaceId) && Boolean(meetingTime);
 
   // 表单合法后防抖试算
   useEffect(() => {
@@ -114,9 +101,7 @@ export function OrderQuoteDrawer({
       setQuoteStale(false);
       quoteOrder({
         itemId: item.id,
-        orderType,
-        startDate: rental ? startDate!.format('YYYY-MM-DD') : undefined,
-        rentDays: rental ? rentDays ?? undefined : undefined,
+        orderType: 'SALE',
         meetingPlaceId,
         meetingTime: meetingTime.toISOString(),
       })
@@ -134,15 +119,13 @@ export function OrderQuoteDrawer({
     }, QUOTE_DEBOUNCE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, orderType, startDate, rentDays, meetingPlaceId, meetingTime, valid, item.id]);
+  }, [open, meetingPlaceId, meetingTime, valid, item.id]);
 
   const createMut = useMutation({
     mutationFn: () =>
       createOrder({
         itemId: item.id,
-        orderType,
-        startDate: rental ? startDate!.format('YYYY-MM-DD') : undefined,
-        rentDays: rental ? rentDays ?? undefined : undefined,
+        orderType: 'SALE',
         meetingPlaceId: meetingPlaceId!,
         meetingTime: meetingTime!.toISOString(),
         expectedTotals: {
@@ -165,7 +148,7 @@ export function OrderQuoteDrawer({
       if (code === 'QUOTE_CHANGED') {
         setQuoteStale(true);
         setQuote(null);
-        // 触发重新试算（quoteStale 变化后由表单依赖重新计算）
+        // 触发重新试算
         setMeetingTime((t) => (t ? t.clone() : t));
       } else if (code === 'DUPLICATE_CLIENT_KEY') {
         message.warning('订单已提交，请勿重复下单');
@@ -187,7 +170,7 @@ export function OrderQuoteDrawer({
 
   return (
     <Drawer
-      title="确认下单"
+      title="确认购买"
       open={open}
       onClose={onClose}
       width="100%"
@@ -224,44 +207,7 @@ export function OrderQuoteDrawer({
 
         {/* 表单 */}
         <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
-          {both && (
-            <Radio.Group
-              value={orderType}
-              onChange={(e) => setOrderType(e.target.value)}
-              style={{ marginBottom: 12 }}
-            >
-              <Radio.Button value="SALE">出售</Radio.Button>
-              <Radio.Button value="RENTAL">租赁</Radio.Button>
-            </Radio.Group>
-          )}
           <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            {rental && (
-              <>
-                <DatePicker
-                  value={startDate}
-                  onChange={setStartDate}
-                  disabledDate={(d) => d.isBefore(dayjs().startOf('day'))}
-                  placeholder="开始日期（≥ 今天）"
-                  allowClear={false}
-                  style={{ width: '100%' }}
-                />
-                <Space size={8} wrap>
-                  <span style={{ fontSize: 13, color: '#6b7280' }}>租期（天）</span>
-                  <InputNumber
-                    min={1}
-                    max={30}
-                    value={rentDays}
-                    onChange={setRentDays}
-                    style={{ width: 100 }}
-                  />
-                  {item.minRentDays != null || item.maxRentDays != null ? (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      商品允许 {item.minRentDays ?? 1}–{item.maxRentDays ?? 30} 天
-                    </Typography.Text>
-                  ) : null}
-                </Space>
-              </>
-            )}
             <Select
               placeholder="选择面交点"
               style={{ width: '100%' }}
@@ -295,16 +241,7 @@ export function OrderQuoteDrawer({
           <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
             <Divider style={{ margin: '8px 0' }} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <AmountRow
-                label={rental ? `日租 ${formatCentsYuan(quote.unitPriceCents)} × ${quote.rentDays ?? '—'} 天` : '售价'}
-                value={formatCentsYuan(rental ? quote.baseRentCents : quote.unitPriceCents)}
-              />
-              {rental && (
-                <AmountRow
-                  label="押金"
-                  value={quote.depositCents > 0 ? formatCentsYuan(quote.depositCents) : '无押金'}
-                />
-              )}
+              <AmountRow label="售价" value={formatCentsYuan(quote.unitPriceCents)} />
               {quote.fees.map((f, i) => (
                 <AmountRow
                   key={i}
@@ -314,14 +251,6 @@ export function OrderQuoteDrawer({
               ))}
               <Divider style={{ margin: '6px 0' }} />
               <AmountRow label="面交时应付" value={formatCentsYuan(quote.dueAtHandoverCents)} strong />
-              {rental && (
-                <AmountRow label="归还时应付" value={formatCentsYuan(quote.dueAtReturnCents)} strong />
-              )}
-              {rental && quote.returnDueDate && (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  应归还日期：{quote.returnDueDate}
-                </Typography.Text>
-              )}
             </div>
           </div>
         )}
