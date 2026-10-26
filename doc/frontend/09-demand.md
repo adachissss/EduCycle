@@ -71,7 +71,7 @@
 | `meetingPlaceId` | Select（`GET /meeting-places`） | 可选（面交点偏好，软条件） |
 
 - 操作栏：保存草稿（`submit=false`）/ 提交审核（`submit=true`）。
-- 错误分支：`VERIFICATION_REQUIRED` → 认证入口；限流 5 次/天（`RATE_LIMITED`）；`VALIDATION_ERROR`（日期、属性 key）字段定位。
+- 错误分支：`VERIFICATION_REQUIRED` → 认证入口；限流 DEMAND_CREATE（默认 0=不限，`RATE_LIMITED`）；`VALIDATION_ERROR`（日期、属性 key）字段定位。
 - 成功后 → `/my/demands`（toast 当前状态）。
 
 ### 3.3 我的求租 `/my/demands`
@@ -105,7 +105,7 @@
   - 商品首图、标题、日租（¥x/天）、押金（¥y，0 显示“无押金”）；
   - `matchReasons`（绿色“✓”列表）；
   - `unmet`（黄色“!”列表，文案如“押金 10 元高于预算 8 元（仅提示，不拦截）”）；
-  - 操作：查看商品 → `/items/:id`；咨询（`POST /conversations {kind: ITEM, itemId}` → 会话详情）；去下单（打开试算抽屉 06 §3.1，携带 `sourceDemandId`）。
+  - 操作：查看商品 → `/items/:id`；联系协商（`POST /conversations {kind: ITEM, itemId}`（幂等）→ `/conversations/:id?demand={demandId}`，会话内“发起租赁约定”时携带 `sourceDemandId`，见 06 §3.2）。
 - AI 智能匹配（12 §3.4）：
   - “AI 智能匹配”按钮（候选非空时可用）→ 创建 `DEMAND_MATCHING` 任务（`input.demandId`）→ `AiTaskPanel` 轮询；
   - 成功：按 AI `score` 降序重排当前候选集（仅候选集内重排，AI 不生成新候选），每张卡片显示 AI 分数与 `reason`；
@@ -131,7 +131,7 @@
 ## 4. 验收点
 
 - 求租墙仅 ACTIVE 且未过期；过期需求由后端定时任务移除并通知发布者（学生端通知可见、列表消失）。
-- 发布校验：日期区间合法、属性 key 属于品类 schema、限流 5 次/天；草稿可反复编辑后提交。
+- 发布校验：日期区间合法、属性 key 属于品类 schema（限流 DEMAND_CREATE 默认 0=不限）；草稿可反复编辑后提交。
 - 规则候选全部满足硬性条件（出租启用、可交易、日租 ≤ 预算、租期在 min/max 内、requiredAttrs 逐项满足）；缺失属性不进入候选；无匹配时明确空态，不放宽条件。
 - 软条件（押金超预算、面交点不一致）只出现在 `unmet` 提示，不拦截。
 - AI 重排只在规则候选集内；AI 失败/未配置时无感降级为规则排序。

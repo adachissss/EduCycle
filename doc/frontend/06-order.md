@@ -21,8 +21,11 @@
 
 | 接口 | 使用位置 |
 |---|---|
-| `POST /api/v1/orders/quote` | 试算抽屉 |
-| `POST /api/v1/orders` | 试算抽屉“确认下单” |
+| `POST /api/v1/orders/quote` | 试算抽屉（仅出售） |
+| `POST /api/v1/orders` | 试算抽屉“确认下单”（仅出售） |
+| `POST /api/v1/conversations/{id}/rental-agreements/quote` | 租赁约定抽屉自动试算 |
+| `POST /api/v1/conversations/{id}/rental-agreements` | 租赁约定抽屉“提交约定” |
+| `GET /api/v1/conversations/{id}/rental-agreements` | 会话详情“租赁约定记录” |
 | `GET /api/v1/meeting-places` | 试算、变更（面交点选择） |
 | `GET /api/v1/orders?tab&stage&page&size` | 订单列表 |
 | `GET /api/v1/orders/{id}` | 订单详情 |
@@ -47,28 +50,23 @@
 
 ### 3.1 试算抽屉 `OrderQuoteDrawer`（学生端公共组件）
 
-- 触发：商品详情“立即下单/立即租”（04）、匹配候选卡片“去下单”（09，携带 `sourceDemandId`）。
+- 触发：商品详情“立即购买”（`forSale`，04）。本抽屉仅出售（`orderType` 固定 `SALE`）；租赁走商品会话的租赁约定抽屉（§3.2，求租匹配“联系协商”携带 `sourceDemandId` 进入会话后发起）。
 - 打开时生成 `idempotencyKey = uuid`（抽屉存活期间复用，重试不换键）。
 - 表单：
 
 | 字段 | 控件 | 规则 |
 |---|---|---|
-| `orderType` | Radio（仅商品租售皆可时可选） | 出售 SALE / 租赁 RENTAL；单方式商品固定 |
-| `startDate` | 日期选择（仅租赁） | ≥ 今天（Asia/Shanghai） |
-| `rentDays` | 数字（仅租赁） | 1–30；低于商品 `minRentDays`、高于 `maxRentDays` 前端即时提示 |
 | `meetingPlaceId` | 选择（`GET /meeting-places`，仅有效点） | 必填 |
 | `meetingTime` | 日期时间（仅日期+时点，本地时间） | ≥ 当前 |
 
 - 试算：表单合法后自动 `POST /orders/quote`（变更防抖 500ms）。结果展示：
   1. 商品快照卡：首图、标题、成色、瑕疵、物主；
   2. 金额明细表（全部元展示）：
-     - 单价（出售：售价；租赁：日租 × 天数 = 租金小计）；
-     - 押金（租赁，0 显示“无押金”）；
+     - 单价（售价）；
      - 费用行（`fees[]`：类型 + 金额 + note）；
-     - **“面交时应付” `dueAtHandoverCents`** 与 **“归还时应付” `dueAtReturnCents`** 两个独立汇总行（分开标注收取时点，不合并成单一总额）；
-     - 租赁：归还日期 `returnDueDate`。
+     - **“面交时应付” `dueAtHandoverCents`** 与 **“归还时应付” `dueAtReturnCents`** 两个独立汇总行（分开标注收取时点，不合并成单一总额）。
   3. 须知：当前公告标题 + 查看全文（Modal）——与下单时点版本一致（后端下单再取快照）。
-- 确认：“确认以上金额并下单”按钮。点击后把本次试算金额记为 `expectedTotals {dueAtHandoverCents, dueAtReturnCents, depositCents, baseRentCents?}`。
+- 确认：“确认以上金额并下单”按钮。点击后把本次试算金额记为 `expectedTotals {dueAtHandoverCents, dueAtReturnCents, depositCents}`。
 - 创建：`POST /orders`（试算字段 + `expectedTotals` + `idempotencyKey` + `sourceDemandId?`）→ 成功跳 `/orders/:id`（toast“订单已创建，等待物主响应”）。
 - 按钮防重：提交中锁定；网络超时后可点“重试”（同 `idempotencyKey`）。
 - 错误分支：
@@ -81,7 +79,40 @@
 | `PENDING_ORDER_LIMIT` | 提示“待响应订单已达 3 单上限，请先处理”+ 入口 `/orders` |
 | `VERIFICATION_REQUIRED` / `SANCTION_BLOCKED` / `RATE_LIMITED` / `VALIDATION_ERROR` | 按 00 §6 全局处理 |
 
-### 3.2 订单列表 `/orders`
+### 3.2 租赁约定抽屉 `RentalAgreementDrawer`（学生端公共组件，商品会话内租客发起）
+
+- 触发：商品会话（`/conversations/:id`，ITEM 会话）头部“发起租赁约定”按钮（仅租客、商品 `forRent`、`availability = AVAILABLE` 可发起）；求租匹配“去协商”（09，携带 `sourceDemandId`）直达对应商品会话并打开抽屉。
+- 打开时生成 `idempotencyKey = uuid`（存活期间复用，重试不换键）。
+- 表单（金额以元填写，提交转分）：
+
+| 字段 | 控件 | 规则 |
+|---|---|---|
+| `startDate` | 日期 | ≥ 今天（Asia/Shanghai） |
+| `rentDays` | 数字 | 商品 `minRentDays`–`maxRentDays`（默认 1–30）前端即时提示 |
+| `baseRentCents` | 数字（总租金，元） | > 0；打开时预填“参考日租 × 最短租期”，可改（租客填写，服务端校验） |
+| `depositCents` | 数字（押金，元） | ≥ 0；预填商品参考押金，可改 |
+| `meetingPlaceId` | 选择（有效面交点） | 必填 |
+| `meetingTime` | 日期时间 | ≥ 当前 |
+| `agreementNote` | 文本 ≤200 | 可选（约定说明） |
+
+- 试算：表单合法后防抖 500ms `POST /conversations/{id}/rental-agreements/quote`；结果展示两段应付（**面交时应付 = 总租金 + 押金**、**归还时应付 = 服务费**）+ 归还日期 + 商品参考价（仅参考，不参与金额）。
+- 提交：`POST /conversations/{id}/rental-agreements`（`expectedTotals` + `idempotencyKey` + `sourceDemandId?`）→ 成功 toast“已提交，等待物主确认，商品尚未锁定”，刷新约定列表/订单/商品/通知并关闭抽屉。
+- 错误分支：
+
+| code | 处理 |
+|---|---|
+| `QUOTE_CHANGED` | 清空试算 → 提示“金额已变化，请重新确认”→ 重新试算后再提交 |
+| `AGREEMENT_EXISTS` | 提示“该商品已存在待确认约定，请撤回后重新提交”+ 刷新会话约定卡 |
+| `ITEM_OCCUPIED` / `ITEM_NOT_AVAILABLE` | 提示商品不可交易，关闭抽屉 |
+| `PENDING_ORDER_LIMIT` | 提示待响应上限 + 入口 `/orders` |
+| `DUPLICATE_CLIENT_KEY` | 提示“约定已提交，请勿重复提交” |
+| `VALIDATION_ERROR` | 按 message 定位字段 |
+
+- 提交后：商品不锁定、无款项行、无订单会话；会话内出现约定卡（`RentalAgreementCard`：状态 + 金额摘要 + 待确认截止时间 + 动作按钮，见 05 §3.2）；订单进入 `/orders`（我租入的）待响应列表。
+- 约定记录：会话详情“租赁约定”区块（`GET /conversations/{id}/rental-agreements`）：`currentPending` 置顶卡（约定摘要 + `responseDeadlineAt` 倒计时 + 动作）+ 历史记录列表（阶段标签 + 跳转订单）。
+- 待确认约定的订单详情文案（§3.4）：租客视角“等待物主确认约定，商品尚未锁定”，物主视角“等待你确认该租赁约定”；均注明“确认前商品不锁定、不产生款项；{截止时间} 前未处理将自动取消”；动作：物主“确认约定”（确认后商品锁定）/“拒绝约定”（原因必填），租客“撤回约定”。
+
+### 3.3 订单列表 `/orders`
 
 - Tab（`tab` 参数）：我买到的 `bought` / 我卖出的 `sold` / 我租入的 `rented` / 我租出的 `rented_out`；附加 `stage` 下拉筛选。
 - 行（卡片式列表）：订单号 `orderNo`、商品（首图 + 标题）、对方昵称、订单类型标签（出售/租赁）、阶段标签（`StatusTag`，含 `disputeFlag` → 红色“争议中”角标）、金额、更新时间。
@@ -89,7 +120,7 @@
 - 点击行 → `/orders/:id`；加载更多（分页）。
 - 空状态：按 tab 文案（“还没有买到的订单”等）。
 
-### 3.3 订单详情 `/orders/:id`
+### 3.4 订单详情 `/orders/:id`
 
 - 数据（并行）：`GET /orders/{id}`、`/handovers`、`/funds`、`/reviews`。
 - 非参与者访问 404 → 空状态。
@@ -97,7 +128,7 @@
 
 **① 头部**：订单号 + 订单类型 + 阶段步骤条（AntD Steps）：
 - 出售：待响应 → 待交接 → 待结算 → 完成；
-- 租赁：待响应 → 待交接 → 租出中 → 待归还 → 待结算 → 完成；
+- 租赁：约定确认 → 待交接 → 租出中 → 待归还 → 待结算 → 完成（首步“约定确认”= PENDING_RESPONSE）；
 - 终态：已取消 / 已异常关闭（红色，附原因：`cancel_reason` / `abnormal_reason`）。
 - `disputeFlag = true` → 头部横幅“存在争议，自动完成已暂停，处理后可继续”。
 
@@ -105,14 +136,14 @@
 
 **③ 面交安排**：面交点、面交时间；租赁归还安排（`returnMeetingPlace`/`returnMeetingTime`，未预约显示“未预约，可发起归还预约”）。
 
-**④ 金额与款项**：金额构成（同试算明细）+ 款项区（07 §3.2 交互，含声明/确认/异议按钮）。
+**④ 金额与款项**：金额构成（出售同试算明细；租赁展示约定总租金（N 天）/ 押金 / 服务费，来自 `snapshot.agreement`）+ 款项区（07 §3.2 交互，含声明/确认/异议按钮）。租赁 PENDING_RESPONSE 期间无款项行（确认后才生成），展示约定条件卡（租期、起租、应还、两段应付、说明）+ 待确认状态横幅（文案见 §3.2）。
 
 **⑤ 动作区**（按 `stage` + 身份 + `allowedActions` 渲染，按钮语义）：
 
 | 条件 | 动作 |
 |---|---|
-| `PENDING_RESPONSE` 且我是物主 | 接受（确认 Modal，附倒计时）/ 拒绝（`ReasonModal` 必填） |
-| `PENDING_RESPONSE` 且我是买方 | 撤回订单（确认 Modal） |
+| `PENDING_RESPONSE` 且我是物主 | 接受（出售“确认接单”/ 租赁“确认约定”，确认 Modal 附倒计时）/ 拒绝（`ReasonModal` 必填；租赁为“拒绝约定”） |
+| `PENDING_RESPONSE` 且我是买方 | 撤回（租赁“撤回约定”/ 出售“撤单”，确认 Modal） |
 | `AWAITING_HANDOVER` 且我是物主 | 填写交接单 → `/orders/:id/handover/SALE` 或 `/RENT_OUT` |
 | 交接单已提交待我确认（我是非提交方） | 确认交接单 → 进入交接单页（07，页内 confirm） |
 | `RENTING`/`AWAITING_RETURN` 且可预约归还 | 发起归还预约（变更 RETURN_SCHEDULE 表单，见 ⑥） |
@@ -149,13 +180,13 @@
 - **动作后刷新纪律**：任何动作（accept/reject/withdraw/changes/handover/fund/review）成功或收到 `ORDER_STATE_CONFLICT` 后：重取订单详情 + handovers + funds + 列表缓存；页面不缓存推断出的阶段。
 - `ORDER_RESPONSE_EXPIRED`：toast“响应已超时，订单已自动取消”+ 刷新。
 
-### 3.4 管理端订单监控 `/admin/orders`
+### 3.5 管理端订单监控 `/admin/orders`
 
 - 筛选栏：`stage`、`orderType`、争议（checkbox → `dispute=true`）、买方/物主（用户搜索选择）、创建时间区间（`createdFrom`/`createdTo`）。
 - 表格列：订单号、类型、阶段、买方、物主、商品标题、金额、争议标记、创建时间、更新时间、操作（详情）。
 - 默认按创建时间倒序；服务端分页。
 
-### 3.5 管理端订单详情 `/admin/orders/:id`
+### 3.6 管理端订单详情 `/admin/orders/:id`
 
 - 学生端详情全部区块 + 扩展：
   1. 事件流（详情接口返回最近 50 条，倒序展示）；
@@ -163,6 +194,7 @@
   3. 款项确认明细：每笔款项的声明/确认行（人、时间、note）；
   4. 变更历史（全部状态）；
   5. 关联案件：`caseIds` → 链接 `/admin/cases/:id`。
+- 租赁订单：“商品与金额”卡按 `snapshot.agreement` 展示约定总租金（N 天）/ 押金 / 服务费 / 订单总额 + 开始/应还日期；`PENDING_RESPONSE` 显示 `responseDeadlineAt`（待确认约定）；“商品与金额”卡内会话链接：协商会话（来源商品会话 → `/admin/conversations/{sourceConversationId}`，含租赁约定记录区块）与订单会话（物主确认后生成 → `/admin/conversations/{orderConversationId}`）。
 - 异常关单（任一非终态可见）：Modal 表单：
 
 | 字段 | 规则 |
@@ -183,6 +215,8 @@
 - 并发下单：一单成功、另一单 `ITEM_OCCUPIED`，失败方页面可刷新恢复；成功方订单详情正确。
 - 倒计时纯展示：超时后以接口为准（自动取消可见 `CANCELLED` + 原因“超时”）。
 - 物主 30 分钟响应窗口内接受/拒绝正确流转；拒绝必须填原因，买方可见。
+- 租赁约定：提交后商品不锁定（商品详情/列表仍 AVAILABLE）、无款项行、会话内约定卡与订单列表同步出现；物主确认后商品变 OCCUPIED、款项区出现约定款项（RENT/DEPOSIT/SERVICE_FEE）、订单会话建立；拒绝/撤回/超时后商品恢复可交易、无残留占用。
+- 约定待确认期间订单详情展示“等待物主确认约定，商品尚未锁定”（租客）/“等待你确认该租赁约定”（物主）与截止时间；超时自动取消可见 `CANCELLED` + 原因“超时”。
 - 变更协商：同类型仅一个 PENDING；阶段不符被拒并提示；`AMOUNT_ADJUST` 接受后款项区出现新款项并可声明/确认。
 - 争议（`dispute_flag`）期间订单不自动完成：时间线可见“争议开启”，解决后恢复。
 - 完成订单可互评、每人一次、只能评对方；评价后对方评价页聚合更新。

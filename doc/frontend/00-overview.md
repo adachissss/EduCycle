@@ -124,7 +124,7 @@ frontend/
 | 我的商品 | `/my/items` | 待审核数（可选，不强制） |
 | 我的求租 | `/my/demands` | — |
 | 我的订单 | `/orders` | 待响应订单数 |
-| 消息 | `/conversations` | 未读会话消息总数 |
+| 消息 | `/conversations` | 全局聊天未读总数（数字 badge；折叠态红点；15s 轮询、隐藏暂停，见 05 §3.3） |
 | 我的案件 | `/cases` | — |
 | 我的处罚 | `/sanctions` | 生效处罚数 |
 | 我的资料 | `/profile` | — |
@@ -263,7 +263,8 @@ frontend/
 | 用途 | 间隔 | 生效条件 |
 |---|---|---|
 | 通知未读数（学生端 TopBar 角标） | 30s | 已登录，持续 |
-| 会话新消息（`afterId` 拉新） | 3s（页面隐藏 5s） | 仅会话详情页且页面可见 |
+| 全局聊天未读（TopBar + LeftBar 角标） | 15s | 已登录、页面可见；`document.hidden` 暂停、重新聚焦立即刷新 |
+| 会话新消息（`afterId` 拉新） | 3s | 仅会话详情页且页面可见（隐藏时暂停、回前台立即拉取） |
 | AI 任务详情 | 1s | 任务非终态（见 12） |
 | `PENDING_RESPONSE` 倒计时 | 1s 本地计时 | 仅展示；归零后重取订单，以接口为准 |
 
@@ -283,6 +284,7 @@ frontend/
 | `EmptyState` / `ErrorState` / `LoadingBlock` | 空/错/加载统一外观；`ErrorState` 展示 traceId |
 | `ItemCard` | 商品卡片（首图、标题、成色、双轨价格、状态、物主），首页与列表共用 |
 | `NewCaseModal` | 举报/纠纷发起表单（预填 targetType/targetId），设计见 [08 §3.1](08-governance.md) |
+| `CaptchaField` | 数字图片验证码：获取/换图（`POST /auth/captcha`）、4 位数字输入（数字键盘、过滤非数字、保留前导 0）、错误提示、`refreshSignal` 换图保留其他输入；登录（scene=LOGIN 绑定用户名）与注册（scene=REGISTER）共用，设计见 [01 §3.1](01-account.md) |
 
 ## 10. 认证会话（两端 store/）
 

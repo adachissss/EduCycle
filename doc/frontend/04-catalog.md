@@ -79,7 +79,9 @@
 - 操作区（学生端底部固定操作栏 / 管理端详情页右上，按身份 + 状态 + `allowedActions` 渲染）：
   - 非物主：
     - 联系物主：`POST /conversations {kind: ITEM, itemId}`（幂等）→ 成功跳 `/conversations/:id`；失败按 code 提示（`VERIFICATION_REQUIRED` 等）。
-    - 立即下单（出售）/ 立即租（出租）：打开试算抽屉（06 §3.1）；`availability ≠ AVAILABLE` → 禁用并 tooltip 状态文案（“已预约，暂时无法下单”/“租出中，等归还后可租”）。
+    - 立即购买（`forSale`）：打开出售试算抽屉（06 §3.1）。
+    - 协商租赁（`forRent`）：确认弹窗（说明“会话内可填写租赁约定（租金、押金、租期、交接安排），物主确认后商品锁定”）→ 建立/复用商品会话 → 会话内“发起租赁约定”（06 §3.2）。
+    - `availability` 状态影响：`SOLD` → 两个交易入口禁用；`OCCUPIED`（已占用，存在有效订单）/ `RENTING_OUT`（租出中）→ 入口可用但试算/提交约定时后端返回 `ITEM_OCCUPIED` 提示“商品已被占用”；状态标签按 `StatusTag` 展示（“已预约，暂时无法下单”/“租出中，等归还后可租”/“已售出”）。
     - 举报：打开 `NewCaseModal`（08 §3.1，预填 `kind=CONTENT_REPORT, targetType=ITEM, targetId`）。
   - 物主（本人视角，接口额外返回 `reviewStatus`/`reviewReason`）：
     - 编辑 → `/items/:id/edit`（`OCCUPIED`/`RENTING_OUT`/`SOLD` 禁用 + tooltip“当前状态不可编辑”）；

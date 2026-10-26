@@ -25,7 +25,8 @@
 | `POST /api/v1/conversations`（kind=ITEM/ORDER，幂等） | 商品详情“联系物主”、订单详情“联系对方” |
 | `GET /api/v1/conversations/{id}/messages?beforeId\|afterId&limit` | 消息加载 / 拉新 / 翻历史 |
 | `POST /api/v1/conversations/{id}/messages` | 发送（text 或 fileId，`clientMsgId`） |
-| `POST /api/v1/conversations/{id}/read` | 已读 |
+| `POST /api/v1/conversations/{id}/read` | 已读（上报最大已展示消息 id） |
+| `GET /api/v1/conversations/unread-count` | 全局聊天未读角标（TopBar + LeftBar，15s 轮询、页面隐藏暂停） |
 | `POST /api/v1/files`（purpose=chat_image） | 图片消息上传 |
 | `GET /api/v1/notifications?page&size&unreadOnly` | 通知列表 |
 | `POST /api/v1/notifications/{id}/read` / `read-all` | 标记已读 |
@@ -37,6 +38,7 @@
 |---|---|
 | `GET /api/v1/admin/conversations?kind&participantId&page&size` | 监管列表 |
 | `GET /api/v1/admin/conversations/{id}` | 监管详情头部（双方/关联对象/最近一条） |
+| `GET /api/v1/admin/conversations/{id}/rental-agreements` | 商品会话的租赁约定记录（只读排查） |
 | `GET /api/v1/admin/conversations/{id}/messages?beforeId&limit` | 全量消息（含 HIDDEN 原文） |
 | `POST /api/v1/admin/messages/{id}/hide` | 隐藏（原因必填） |
 | `POST /api/v1/admin/messages/{id}/show` | 恢复 |
@@ -63,7 +65,7 @@
 
 - 初始：`GET messages`（不传游标，`limit=20` 取最新）正序渲染。
 - 翻历史：滚动到顶部且 `hasMoreOlder` → `beforeId = 当前最早消息 id` → 前插（保留滚动位置）。
-- 拉新：每 3s（`document.hidden` 时 5s）以 `afterId = 本地最新消息 id` 拉取；仅追加 `id > afterId` 的新消息（按 id 去重）；无新消息不触发重渲染；离开页面（含路由跳转）停止轮询。
+- 拉新：页面可见时每 3s 以 `afterId = 本地最新消息 id` 拉取；`document.hidden` 时暂停；仅追加 `id > afterId` 的新消息（按 id 去重）；无新消息不触发重渲染；离开页面（含路由跳转）停止轮询。
 - 新消息到达且页面可见：自动滚动到底部（仅当用户已在底部附近时，否则显示“有新消息”悬浮按钮）。
 
 **消息渲染**
@@ -75,9 +77,11 @@
 
 **已读**
 
-- 页面可见时，每当渲染出 `id > 上次已读位置` 的消息，防抖（≤2s 一次）调用 `POST /read {messageId = 本地最大可见消息 id}`。
-- 路由离开/组件卸载前补一次已读（当前最大可见 id）。
-- 已读不影响列表未读清零的时机：列表与角标按各自拉取/轮询刷新。
+- 口径与服务端一致：只把**已展示**的消息计为已读。维护“最大已展示消息 id”（初始加载 = 最新消息 id；拉新仅当用户已在底部附近或消息为本人发送时更新；上翻历史不扩大该值）。
+- 页面可见时，每当有 `id > 上次已上报` 的已展示消息，防抖（≤2s 一次）调用 `POST /read {messageId = 最大已展示 id}`；`document.hidden` 时不上报。
+- 上翻查看历史时新到的未读保留角标（不自动已读）；滚动回底部 → 未读清零（更新已展示 id 并上报）。
+- 路由离开/组件卸载前补一次已读（当前最大已展示 id）。
+- 角标刷新不依赖已读上报的时机：会话列表/TopBar/LeftBar 按各自拉取/轮询刷新。
 
 **发送**
 
@@ -85,7 +89,7 @@
 - 发送流程：生成 `clientMsgId`（uuid）→ `POST messages`：
   - 201 → 追加消息，清空输入；
   - 200（同 key 重发返回原消息）→ 用服务端消息替换本地 pending 气泡（不产生重复）；
-  - `RATE_LIMITED`（30 条/分钟）→ 保留草稿，toast（message 含说明）；
+  - `RATE_LIMITED`（默认 300 条/分钟）→ 保留草稿，toast（message 含说明）；
   - `DUPLICATE_CLIENT_KEY` → toast“消息内容已变更，请重新发送”（新 key 重发）；
   - 网络失败 → 本地标记失败，可点重发（同 key）。
 - 不做乐观删除；消息不可编辑（后端无编辑接口）。
@@ -111,9 +115,13 @@
 - “全部已读”：`POST read-all` → 刷新列表 + 角标清零。
 - 分页：加载更多。
 
-**TopBar 角标（学生端，00 §8 登记）**
+**角标（学生端，00 §8 登记）**
 
-- 30s 轮询 `unread-count`；badge 显示数字（>99 显示 99+）；点击 → `/notifications`；进入通知页后停止独立轮询（以页面数据为准）。
+- 通知角标（TopBar 铃铛）：30s 轮询 `notifications/unread-count`；badge 显示数字（>99 显示 99+）；点击 → `/notifications`；进入通知页后停止独立轮询（以页面数据为准）。
+- 聊天未读角标：共享 `['conversations','unread-count']` 查询，15s 轮询 `conversations/unread-count`，`document.hidden` 时暂停、窗口重新聚焦立即刷新（TopBar 与 LeftBar 同一查询实例，单轮询源）：
+  - TopBar 消息入口：数字 badge（>99 显示 99+）；
+  - LeftBar “消息”菜单：展开态数字 badge（>99 显示 99+），折叠态红点；
+  - 会话列表行：按 `unreadCount` 角标（>0 时预览加粗、>99 显示 99+）。
 
 ### 3.4 管理端会话监管 `/admin/conversations`
 
@@ -124,6 +132,7 @@
 ### 3.5 管理端消息详情 `/admin/conversations/:id`
 
 - 头部：`GET /admin/conversations/{id}`（双方 + 关联对象入口：商品 → `/admin/items/:id`；订单 → `/admin/orders/:id`）。
+- 租赁约定区块（仅商品会话、有约定时显示，只读排查）：`GET /admin/conversations/{id}/rental-agreements`；`currentPending` 置顶（阶段标签 + 订单号 + 租期/应还 + 约定租金·押金·面交时应付 + 待确认截止时间），其后历史记录列表；行内“查看订单” → `/admin/orders/:id`。
 - 数据：`GET /admin/conversations/{id}/messages`（游标翻页，含 HIDDEN 原文，上翻累积加载）。
 - 消息行：发送人、时间、类型、内容（TEXT 原文 / IMAGE 预览）、状态（VISIBLE / HIDDEN 标签）。
 - 行操作：
@@ -137,9 +146,10 @@
 - 两个账号从同一商品发起咨询得到同一会话（幂等）；订单会话按订单唯一。
 - 刷新、重新登录后消息与未读数可恢复；游标翻页（上翻历史、下拉拉新）无遗漏、无重复。
 - 同 `clientMsgId` 重复提交返回原消息（界面不出现重复气泡）；同 key 不同内容提示重新发送。
-- 发送限流（30/分钟）触发时草稿保留；网络失败可重发且最终只产生一条。
-- 已读后：会话列表未读清零、TopBar 角标清零；未读消息在会话内可见时自动已读。
+- 发送限流（默认 300/分钟）触发时草稿保留；网络失败可重发且最终只产生一条。
+- 已读口径：仅已展示消息计已读。新消息到达时用户在底部附近/本人发送 → 自动已读并清零；上翻查看历史期间新消息保持未读角标，滚动回底部后清零。
+- 角标一致性：TopBar / LeftBar / 会话列表三处未读数字与后端 `unread-count` 一致（隐藏消息不计）；切后台（标签页隐藏）期间不上报已读、不拉新，回前台立即刷新。
 - 后台隐藏消息：学生端立即（重取后）显示占位且无原文缓存；管理端监管页可见原文并可恢复。
 - 通知点击跳转目标正确并标记已读；“全部已读”后列表与角标同步。
 - 聊天中约定改价不改变订单：订单详情金额以接口为准（与 06 联调）。
-- 会话详情页面隐藏时轮询降频；离开页面后不再拉取。
+- 会话详情页面隐藏时拉新轮询暂停、回前台立即拉取；离开页面后不再拉取。

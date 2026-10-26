@@ -68,7 +68,7 @@
 | `evidenceFileIds` | `FileUpload` purpose=`evidence` | 可选，多文件（图/视频/PDF，单文件 ≤50MB） |
 
 - 提交：`POST /cases` → 成功“案件已提交，等待平台处理”→ 关闭弹窗 + 按钮“查看我的案件”（`/cases`）。
-- 错误分支：限流 5 次/天（`RATE_LIMITED` → toast，保留草稿）；`VERIFICATION_REQUIRED` → 认证入口；DISPUTE 发起人不满足条件（非订单参与者）→ 403/`VALIDATION_ERROR` 提示。
+- 错误分支：限流 CASE_CREATE（默认 0=不限，`RATE_LIMITED` → toast，保留草稿）；`VERIFICATION_REQUIRED` → 认证入口；DISPUTE 发起人不满足条件（非订单参与者）→ 403/`VALIDATION_ERROR` 提示。
 - SUSPENDED 用户仍可发起（履约与申诉能力保留）；DISABLED 不可（后端 403，统一错误提示）。
 
 ### 3.2 我的案件 `/cases`
