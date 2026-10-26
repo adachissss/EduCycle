@@ -28,18 +28,12 @@ import com.educycle.infrastructure.web.PageQuery;
 import com.educycle.infrastructure.web.PageResponse;
 import com.educycle.messaging.dto.ConversationDto;
 import com.educycle.messaging.service.ConversationService;
-import com.educycle.trade.domain.DueContext;
-import com.educycle.trade.domain.FundRecord;
-import com.educycle.trade.domain.FundType;
 import com.educycle.trade.domain.ItemOccupancy;
 import com.educycle.trade.domain.OrderEvent;
 import com.educycle.trade.domain.OrderStage;
 import com.educycle.trade.domain.OrderType;
-import com.educycle.trade.domain.SettlementMethod;
 import com.educycle.trade.domain.TradeOrder;
 import com.educycle.trade.dto.OrderDto;
-import com.educycle.trade.repository.FundConfirmationRepository;
-import com.educycle.trade.repository.FundRecordRepository;
 import com.educycle.trade.repository.HandoverRecordRepository;
 import com.educycle.trade.repository.OrderChangeRepository;
 import com.educycle.trade.repository.ItemOccupancyRepository;
@@ -66,8 +60,8 @@ import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 订单核心（05 §3.1–3.3）：试算、创建（占用+款项+会话）、列表、详情、接受/拒绝/撤回。
- * 并发规则（05 §4.1）：先订单行锁、后商品行锁。
+ * 交易核心（05 §3）：交易约定确认/拒绝/撤回、锁定占用、列表、详情。
+ * 交易创建入口为会话约定（TradeAgreementService）；并发规则：先订单行锁、后商品行锁。
  */
 @Service
 public class TradeOrderService {
@@ -87,8 +81,6 @@ public class TradeOrderService {
     private final TradeOrderRepository orderRepository;
     private final ItemOccupancyRepository occupancyRepository;
     private final OrderEventRepository eventRepository;
-    private final FundRecordRepository fundRepository;
-    private final FundConfirmationRepository fundConfirmationRepository;
     private final OrderChangeRepository changeRepository;
     private final HandoverRecordRepository handoverRepository;
     private final ItemRepository itemRepository;
@@ -103,6 +95,8 @@ public class TradeOrderService {
     private final ConversationService conversationService;
     private final EduCycleProperties props;
     private final DemandQueryPort demandQueryPort;
+    private final com.educycle.governance.service.UserCapabilityService capabilityService;
+    private final com.educycle.infrastructure.common.TradeCardMessagePort cardMessagePort;
 
     @PersistenceContext
     private EntityManager em;
@@ -110,8 +104,6 @@ public class TradeOrderService {
     public TradeOrderService(TradeOrderRepository orderRepository,
                              ItemOccupancyRepository occupancyRepository,
                              OrderEventRepository eventRepository,
-                             FundRecordRepository fundRepository,
-                             FundConfirmationRepository fundConfirmationRepository,
                              OrderChangeRepository changeRepository,
                              HandoverRecordRepository handoverRepository,
                              ItemRepository itemRepository,
@@ -125,12 +117,12 @@ public class TradeOrderService {
                              SanctionQueryPort sanctionQueryPort,
                              ConversationService conversationService,
                              EduCycleProperties props,
-                             DemandQueryPort demandQueryPort) {
+                             DemandQueryPort demandQueryPort,
+                             com.educycle.governance.service.UserCapabilityService capabilityService,
+                             com.educycle.infrastructure.common.TradeCardMessagePort cardMessagePort) {
         this.orderRepository = orderRepository;
         this.occupancyRepository = occupancyRepository;
         this.eventRepository = eventRepository;
-        this.fundRepository = fundRepository;
-        this.fundConfirmationRepository = fundConfirmationRepository;
         this.changeRepository = changeRepository;
         this.handoverRepository = handoverRepository;
         this.itemRepository = itemRepository;
@@ -145,189 +137,19 @@ public class TradeOrderService {
         this.conversationService = conversationService;
         this.props = props;
         this.demandQueryPort = demandQueryPort;
+        this.capabilityService = capabilityService;
+        this.cardMessagePort = cardMessagePort;
     }
 
-    // ---------- 试算（05 §3.1） ----------
 
-    /** 金额试算：只处理 SALE，服务端按商品售价计算，不落库；RENTAL 须经商品会话协商。 */
-    @Transactional(readOnly = true)
-    public OrderDto.QuoteResponse quote(long userId, OrderDto.QuoteRequest req) {
-        Item item = itemRepository.findById(req.itemId())
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
-        if (item.getReviewStatus() != ReviewStatus.APPROVED) {
-            throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
-        }
-        if (item.getAvailability() == Availability.SOLD) {
-            throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品已售出");
-        }
-        if (item.getAvailability() != Availability.AVAILABLE) {
-            throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
-        }
-        OrderType type = parseOrderType(req.orderType());
-        if (type == OrderType.RENTAL) {
-            throw new BizException(ErrorCode.RENTAL_NEGOTIATION_REQUIRED,
-                    "租赁须在商品会话中协商并提交租赁约定，不支持直接下单");
-        }
-        if (!Boolean.TRUE.equals(item.getForSale())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "商品不支持出售");
-        }
-        requireMeetingPlace(req.meetingPlaceId());
+    // ---------- 确认 / 拒绝 / 撤回（05 §3.3：双方确认同一修订后锁定） ----------
 
-        // SALE：货款即售价，无押金与服务费（服务费随租赁约定）
-        long unitPrice = item.getSalePriceCents();
-        List<OrderDto.FeeItem> fees = List.of();
-        long dueAtHandover = unitPrice;
-        long dueAtReturn = 0L;
-
-        AppUser owner = userRepository.findById(item.getOwnerId())
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "物主不存在"));
-        Category category = categoryRepository.findById(item.getCategoryId())
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "品类不存在"));
-        return new OrderDto.QuoteResponse(
-                unitPrice, null, null, 0L, fees, dueAtHandover, dueAtReturn, null,
-                new OrderDto.ItemBrief(item.getId(), item.getTitle(), itemImageIds(item.getId()),
-                        item.getConditionGrade().name(), item.getFlaws()),
-                new OrderDto.OwnerBrief(owner.getId(), owner.getNickname()),
-                currentNotice());
-    }
-
-    // ---------- 创建（05 §3.1） ----------
-
-    /** 创建订单：只处理 SALE；试算比对 → 订单行（幂等）→ 锁商品 → 占用 → 款项 → 会话 → 事件+通知。 */
+    /**
+     * 确认约定（买家或卖家）：对当前修订号的确认；双方确认同一修订且商品仍可交易时，
+     * 同事务锁定（商品占用 + 进入待交接）。读取卡片不代表同意约定。
+     */
     @Transactional
-    public OrderDto.CreateResponse create(long buyerId, OrderDto.CreateRequest req) {
-        AppUser buyer = requireUser(buyerId);
-        OrderType type = parseOrderType(req.orderType());
-        if (type == OrderType.RENTAL) {
-            throw new BizException(ErrorCode.RENTAL_NEGOTIATION_REQUIRED,
-                    "租赁须在商品会话中协商并提交租赁约定，不支持直接下单");
-        }
-        long expHandover = nz(req.expectedTotals() == null ? null : req.expectedTotals().dueAtHandoverCents());
-        long expReturn = nz(req.expectedTotals() == null ? null : req.expectedTotals().dueAtReturnCents());
-        long expDeposit = nz(req.expectedTotals() == null ? null : req.expectedTotals().depositCents());
-
-        // 幂等前置：同 key 直接返回/报错，不消耗限流与配额
-        Optional<TradeOrder> existing =
-                orderRepository.findByBuyerIdAndIdempotencyKey(buyerId, req.idempotencyKey());
-        if (existing.isPresent()) {
-            TradeOrder e = existing.get();
-            long storedHandover = type == OrderType.SALE
-                    ? e.getUnitPriceCents()
-                    : nz(e.getBaseRentCents()) + nz(e.getDepositCents());
-            boolean same = e.getItemId().equals(req.itemId())
-                    && e.getOrderType() == type
-                    && java.util.Objects.equals(e.getRentDays(), req.rentDays())
-                    && java.util.Objects.equals(e.getStartDate(), req.startDate())
-                    && java.util.Objects.equals(e.getMeetingPlaceId(), req.meetingPlaceId())
-                    && expHandover == storedHandover
-                    && expDeposit == nz(e.getDepositCents());
-            if (same) {
-                return toCreateResponse(e, false);
-            }
-            throw new BizException(ErrorCode.DUPLICATE_CLIENT_KEY, "幂等键已用于不同内容的订单");
-        }
-
-        rateLimiter.check(RateLimitScenario.ORDER_CREATE, String.valueOf(buyerId));
-        requireCanCreateOrder(buyer);
-        OrderDto.QuoteResponse q = quote(buyerId, new OrderDto.QuoteRequest(
-                req.itemId(), req.orderType(), req.startDate(), req.rentDays(),
-                req.meetingPlaceId(), req.meetingTime()));
-        if (expHandover != q.dueAtHandoverCents() || expReturn != q.dueAtReturnCents()
-                || expDeposit != q.depositCents()) {
-            throw new BizException(ErrorCode.QUOTE_CHANGED, "金额已变化，请重新确认试算结果");
-        }
-        Item item = itemRepository.findById(req.itemId())
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
-        if (item.getOwnerId().equals(buyerId)) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "不能对自己发布的商品下单");
-        }
-        if (orderRepository.countByBuyerIdAndStage(buyerId, OrderStage.PENDING_RESPONSE)
-                >= props.getTrade().getMaxPendingOrders()) {
-            throw new BizException(ErrorCode.PENDING_ORDER_LIMIT, "待响应订单已达上限");
-        }
-
-        // 来源求租需求（08 §3）：ACTIVE、未过期且属于当前用户
-        if (req.sourceDemandId() != null) {
-            long demandId = req.sourceDemandId();
-            if (!demandQueryPort.isOrderableDemand(demandId, buyerId)) {
-                throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "求租需求不可用");
-            }
-        }
-
-        // 1. 先插入订单行（幂等键 + 行锁）
-        TradeOrder order = new TradeOrder();
-        order.setOrderNo(generateOrderNo());
-        order.setBuyerId(buyerId);
-        order.setOwnerId(item.getOwnerId());
-        order.setItemId(item.getId());
-        order.setSourceDemandId(req.sourceDemandId());
-        order.setOrderType(type);
-        order.setStage(OrderStage.PENDING_RESPONSE);
-        order.setUnitPriceCents(q.unitPriceCents());
-        order.setDepositCents(0L);
-        order.setMeetingPlaceId(req.meetingPlaceId());
-        order.setMeetingTime(req.meetingTime());
-        order.setSnapshot(buildSnapshot(item, type));
-        order.setIdempotencyKey(req.idempotencyKey());
-        order.setResponseDeadlineAt(Instant.now().plus(props.getTrade().getResponseTimeout()));
-        try {
-            order = orderRepository.saveAndFlush(order);
-        } catch (DataIntegrityViolationException ex) {
-            // 并发同 key：返回原订单；其余冲突上抛
-            Optional<TradeOrder> concurrent =
-                    orderRepository.findByBuyerIdAndIdempotencyKey(buyerId, req.idempotencyKey());
-            return concurrent.map(o -> toCreateResponse(o, false)).orElseThrow(() -> ex);
-        }
-
-        // 2. 锁商品行重查（锁顺序：订单行 → 商品行）
-        Item locked = itemRepository.lockById(item.getId())
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
-        em.refresh(locked); // 同上下文旧实例强制重读锁后状态
-        if (locked.getReviewStatus() != ReviewStatus.APPROVED || locked.getAvailability() != Availability.AVAILABLE) {
-            throw locked.getAvailability() == Availability.SOLD
-                    ? new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品已售出")
-                    : new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
-        }
-        if (type == OrderType.SALE && !Boolean.TRUE.equals(locked.getForSale())
-                || type == OrderType.RENTAL && !Boolean.TRUE.equals(locked.getForRent())) {
-            throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品不支持该交易方式");
-        }
-
-        // 3. 占用
-        ItemOccupancy occ = new ItemOccupancy();
-        occ.setItemId(locked.getId());
-        occ.setOrderId(order.getId());
-        occ.setOccupiedAt(Instant.now());
-        try {
-            occupancyRepository.saveAndFlush(occ);
-        } catch (DataIntegrityViolationException ex) {
-            throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
-        }
-        locked.setAvailability(Availability.OCCUPIED);
-        itemRepository.save(locked);
-
-        // 4. 按快照生成约定款项
-        createBaseFunds(order, q, item);
-
-        // 5. 创建订单会话（04）
-        conversationService.getOrCreate(buyerId, new ConversationDto.CreateRequest("ORDER", null, order.getId()));
-
-        // 6. 事件 + 通知物主
-        long eventId = recordEvent(order, "ORDER_CREATED", null, OrderStage.PENDING_RESPONSE.name(),
-                buyerId, null, null);
-        notifier.notify(new NotificationEvent(order.getOwnerId(), "ORDER_CREATED",
-                "ORDER_CREATED:" + eventId, "新订单请求",
-                "「" + item.getTitle() + "」收到" + (type == OrderType.SALE ? "购买" : "租用")
-                        + "请求，请在 " + toMinutes(props.getTrade().getResponseTimeout()) + " 分钟内处理。",
-                "ORDER", order.getId()));
-        return toCreateResponse(order, true);
-    }
-
-    // ---------- 接受 / 拒绝 / 撤回（05 §3.3） ----------
-
-    /** 物主接受：PENDING_RESPONSE 且未过期；过期则同事务自动取消并返回过期错误。 */
-    @Transactional
-    public void accept(long actorId, long orderId) {
+    public void accept(long actorId, long orderId, Integer revision) {
         // 超时检查+取消在独立事务提交，避免抛业务错误时同事务回滚掉取消
         TradeOrder pre = self().expireResponseIfTimeout(orderId);
         // 仅“超时被自动取消”才是过期错误；已接受/已拒绝等属状态冲突
@@ -336,35 +158,47 @@ public class TradeOrderService {
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             if (expired) {
-                throw new BizException(ErrorCode.ORDER_RESPONSE_EXPIRED, "订单响应已超时，已自动取消");
+                throw new BizException(ErrorCode.ORDER_RESPONSE_EXPIRED, "约定响应已超时，已自动取消");
             }
-            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "约定已锁定或已结束");
         }
-        if (!order.getOwnerId().equals(actorId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅物主可接受订单");
+        if (revision == null || revision != order.getAgreementRevision()) {
+            throw new BizException(ErrorCode.QUOTE_CHANGED, "约定已更新，请按最新内容确认");
         }
-        if (order.getOrderType() == OrderType.RENTAL) {
-            confirmRentalAgreement(order);
+        capabilityService.requireCanPerform(requireUser(actorId));
+
+        boolean isOwner = order.getOwnerId().equals(actorId);
+        if (isOwner) {
+            order.setOwnerConfirmedAt(Instant.now());
         } else {
+            order.setBuyerConfirmedAt(Instant.now());
+        }
+        boolean locked = order.getOwnerConfirmedAt() != null && order.getBuyerConfirmedAt() != null;
+        if (locked) {
+            occupyForLock(order);
             order.setStage(OrderStage.AWAITING_HANDOVER);
             order.setAcceptedAt(Instant.now());
-            orderRepository.save(order);
         }
-        long eventId = recordEvent(order, "ORDER_ACCEPTED", OrderStage.PENDING_RESPONSE.name(),
-                OrderStage.AWAITING_HANDOVER.name(), actorId, null, null);
-        notify(order, order.getBuyerId(), "ORDER_ACCEPTED", "ORDER_ACCEPTED:" + eventId,
-                order.getOrderType() == OrderType.RENTAL ? "租赁约定已确认" : "订单已被接受",
-                "「" + titleOf(order) + "」" + (order.getOrderType() == OrderType.RENTAL
-                        ? "的租赁约定已确认，商品已预约，请按约定时间地点交接"
-                        : "的订单已被接受，请按约定时间地点交接"),
-                eventId);
+        orderRepository.save(order);
+
+        String to = locked ? OrderStage.AWAITING_HANDOVER.name() : OrderStage.PENDING_RESPONSE.name();
+        Map<String, Object> details = locked
+                ? Map.of("agreementRevision", order.getAgreementRevision())
+                : Map.of("participant", isOwner ? "OWNER" : "BUYER");
+        long eventId = recordEvent(order, locked ? "AGREEMENT_LOCKED" : "AGREEMENT_CONFIRMED",
+                OrderStage.PENDING_RESPONSE.name(), to, actorId, null, details);
+        String body = locked
+                ? "「" + titleOf(order) + "」的交易约定已锁定，商品已预约，请按约定时间地点交接。"
+                : "「" + titleOf(order) + "」的交易约定已被对方确认，请查看最新内容并确认以锁定。";
+        notify(order, otherParty(order, actorId),
+                locked ? "AGREEMENT_LOCKED" : "AGREEMENT_CONFIRMED",
+                (locked ? "AGREEMENT_LOCKED" : "AGREEMENT_CONFIRMED") + ":" + eventId,
+                locked ? "交易约定已锁定" : "交易约定已获确认", body, order.getId());
+        sendCard(order, actorId, locked ? "双方已确认，约定锁定" : "已确认", eventId);
     }
 
-    /**
-     * 确认租赁约定：锁商品行（锁顺序：订单行 → 商品行），写占用、按约定生成款项、进入待交接、建立订单会话；
-     * 同事务，失败不留部分成交数据。重复确认由阶段检查与占用唯一约束兜底。
-     */
-    private void confirmRentalAgreement(TradeOrder order) {
+    /** 锁商品行并占用（锁顺序：订单行 → 商品行）；同事务，失败不留部分成交数据。 */
+    private void occupyForLock(TradeOrder order) {
         Item locked = itemRepository.lockById(order.getItemId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
         em.refresh(locked); // 同上下文旧实例强制重读锁后状态
@@ -373,7 +207,8 @@ public class TradeOrderService {
                     ? new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品已售出")
                     : new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
         }
-        if (!Boolean.TRUE.equals(locked.getForRent())) {
+        if (order.getOrderType() == OrderType.SALE && !Boolean.TRUE.equals(locked.getForSale())
+                || order.getOrderType() == OrderType.RENTAL && !Boolean.TRUE.equals(locked.getForRent())) {
             throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品不支持该交易方式");
         }
         ItemOccupancy occ = new ItemOccupancy();
@@ -387,95 +222,51 @@ public class TradeOrderService {
         }
         locked.setAvailability(Availability.OCCUPIED);
         itemRepository.save(locked);
-
-        createAgreementFunds(order);
-
-        order.setStage(OrderStage.AWAITING_HANDOVER);
-        order.setAcceptedAt(Instant.now());
-        orderRepository.save(order);
-
-        conversationService.getOrCreate(order.getBuyerId(),
-                new ConversationDto.CreateRequest("ORDER", null, order.getId()));
     }
 
-    /** 按提交时保存的约定金额生成款项（不按商品参考价重算）。 */
-    @SuppressWarnings("unchecked")
-    void createAgreementFunds(TradeOrder order) {
-        Map<String, Object> agreement =
-                order.getSnapshot().get("agreement") instanceof Map<?, ?> a ? (Map<String, Object>) a : Map.of();
-        long baseRent = asLong(agreement.get("baseRentCents"), order.getBaseRentCents());
-        long deposit = asLong(agreement.get("depositCents"), order.getDepositCents());
-        saveFund(order.getId(), FundType.RENT, order.getBuyerId(), order.getOwnerId(),
-                baseRent, SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "租金（约定总额）");
-        if (deposit > 0) {
-            saveFund(order.getId(), FundType.DEPOSIT, order.getBuyerId(), order.getOwnerId(),
-                    deposit, SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "押金（约定）");
-        }
-        long serviceFee = asLong(agreement.get("serviceFeeCents"), null);
-        Long serviceUid = agreement.get("serviceUid") instanceof Number n ? n.longValue() : null;
-        if (serviceFee > 0 && serviceUid != null) {
-            String note = agreement.get("serviceFeeNote") instanceof String s && !s.isBlank() ? s : "服务费";
-            saveFund(order.getId(), FundType.SERVICE_FEE, order.getBuyerId(), serviceUid,
-                    serviceFee, SettlementMethod.OFFLINE, DueContext.AT_RETURN, note);
+    private static long otherParty(TradeOrder order, long selfId) {
+        return order.getBuyerId().equals(selfId) ? order.getOwnerId() : order.getBuyerId();
+    }
+
+    /** 写交易卡片消息（同事务；源会话为空的历史订单不写）。 */
+    private void sendCard(TradeOrder order, long senderId, String text, long tradeEventId) {
+        if (order.getSourceConversationId() != null) {
+            cardMessagePort.sendCard(order.getSourceConversationId(), senderId,
+                    "【交易约定】" + text, tradeEventId);
         }
     }
 
-    static long asLong(Object v, Long fallback) {
-        if (v instanceof Number n) {
-            return n.longValue();
-        }
-        return fallback == null ? 0L : fallback;
-    }
-
-    /** 租期校验（租赁约定与出售共用口径）：起租不早于今天、1–30 天、满足商品租期范围；返回应还日期。 */
-    public LocalDate validateRentalPeriod(Item item, LocalDate startDate, int rentDays) {
-        if (startDate == null || startDate.isBefore(LocalDate.now(ZONE))) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "开始日期不能早于今天");
-        }
-        if (rentDays < 1 || rentDays > 30) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "租期须在 1–30 天");
-        }
-        if (item.getMinRentDays() != null && rentDays < item.getMinRentDays()) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "不满足最短租期 " + item.getMinRentDays() + " 天");
-        }
-        if (item.getMaxRentDays() != null && rentDays > item.getMaxRentDays()) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "超过最长租期 " + item.getMaxRentDays() + " 天");
-        }
-        return startDate.plusDays(rentDays);
-    }
-
-    /** 物主拒绝：reason 必填。 */
+    /** 买家拒绝：PENDING_RESPONSE，仅买家可拒绝，reason 必填。 */
     @Transactional
     public void reject(long actorId, long orderId, String reason) {
         requireText(reason, "拒绝原因必填");
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
-            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "约定已锁定或已结束");
         }
-        if (!order.getOwnerId().equals(actorId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅物主可拒绝订单");
+        if (order.getOwnerId().equals(actorId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅买家可拒绝约定");
         }
-        cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
-                reason, actorId, "ORDER_REJECTED", null);
-        notify(order, order.getBuyerId(), "ORDER_REJECTED", "ORDER_REJECTED:" + order.getId(),
-                "订单被拒绝", "「" + titleOf(order) + "」的订单被拒绝，原因：" + reason, order.getId());
+        long eventId = cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
+                reason, actorId, "AGREEMENT_REJECTED", null);
+        sendCard(order, actorId, "拒绝了" + TradeAgreementService.kindName(order.getOrderType()) + "约定（" + reason + "）", eventId);
     }
 
-    /** 发起方撤回。 */
+    /** 卖家撤回：PENDING_RESPONSE，仅卖家（发起方）可撤回。 */
     @Transactional
     public void withdraw(long actorId, long orderId) {
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
-            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "订单不在待响应状态");
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "约定已锁定或已结束");
         }
-        if (!order.getBuyerId().equals(actorId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅发起方可撤回");
+        if (!order.getOwnerId().equals(actorId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅卖家可撤回约定");
         }
-        cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
-                "发起方撤回", actorId, "ORDER_WITHDRAWN", null);
-        notify(order, order.getOwnerId(), "ORDER_WITHDRAWN", "ORDER_WITHDRAWN:" + order.getId(),
-                "订单已撤回", "「" + titleOf(order) + "」的订单已被发起方撤回。", order.getId());
+        long eventId = cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
+                "卖家撤回", actorId, "AGREEMENT_WITHDRAWN", null);
+        sendCard(order, actorId, "撤回了" + TradeAgreementService.kindName(order.getOrderType()) + "约定", eventId);
     }
+
 
     // ---------- 查询（05 §3.2） ----------
 
@@ -536,24 +327,6 @@ public class TradeOrderService {
         Map<String, Object> snap = o.getSnapshot();
         @SuppressWarnings("unchecked")
         Map<String, Object> snapItem = (Map<String, Object>) snap.get("item");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> snapOwner = (Map<String, Object>) snap.get("owner");
-        List<FundRecord> funds = fundRepository.findByOrderIdOrderByCreatedAtAscIdAsc(orderId);
-        Map<Long, List<com.educycle.trade.domain.FundConfirmation>> confirms = loadFundConfirmations(funds);
-
-        List<OrderDto.FundItem> fundItems = new ArrayList<>();
-        for (FundRecord f : funds) {
-            List<com.educycle.trade.domain.FundConfirmation> rows = confirms.getOrDefault(f.getId(), List.of());
-            boolean payerDeclared = rows.stream().anyMatch(r -> r.getUserId().equals(f.getPayerId())
-                    && r.getState() == com.educycle.trade.domain.FundConfirmState.DECLARED);
-            boolean payeeConfirmed = rows.stream().anyMatch(r -> r.getUserId().equals(f.getPayeeId())
-                    && r.getState() == com.educycle.trade.domain.FundConfirmState.CONFIRMED);
-            fundItems.add(new OrderDto.FundItem(
-                    String.valueOf(f.getId()), f.getFundType().name(), f.getAmountCents(),
-                    f.getSettlement().name(), f.getDueContext().name(),
-                    f.getAgainstFundId() == null ? null : String.valueOf(f.getAgainstFundId()),
-                    f.getNote(), f.getDisputed(), payerDeclared, payeeConfirmed));
-        }
 
         List<OrderDto.ChangeItem> changeItems = new ArrayList<>();
         for (com.educycle.trade.domain.OrderChange c
@@ -570,6 +343,23 @@ public class TradeOrderService {
                     e.getActorId() == null ? null : String.valueOf(e.getActorId())));
         }
 
+        @SuppressWarnings("unchecked")
+        Map<String, Object> agreementSnap = snap.get("agreement") instanceof Map<?, ?> m
+                ? (Map<String, Object>) m : Map.of();
+        OrderDto.Agreement agreement = new OrderDto.Agreement(
+                o.getAgreementRevision(),
+                o.getOwnerConfirmedAt() != null, o.getBuyerConfirmedAt() != null,
+                o.getStage() != OrderStage.PENDING_RESPONSE,
+                asLong(agreementSnap.get("listPriceCents"), null),
+                o.getUnitPriceCents(),
+                o.getBaseRentCents(),
+                o.getDepositCents(),
+                asLong(agreementSnap.get("dueAtHandoverCents"),
+                        o.getUnitPriceCents() != null ? o.getUnitPriceCents()
+                                : nz(o.getBaseRentCents()) + nz(o.getDepositCents())),
+                asLong(agreementSnap.get("dueAtReturnCents"), 0L),
+                agreementSnap.get("note") instanceof String s2 ? s2 : "");
+
         return new OrderDto.DetailResponse(
                 String.valueOf(o.getId()), o.getOrderNo(), o.getOrderType().name(),
                 o.getStage().name(), o.getDisputeFlag(), o.getSourceDemandId(),
@@ -581,11 +371,11 @@ public class TradeOrderService {
                 new OrderDto.UserBrief(buyer.getId(), buyer.getNickname()),
                 new OrderDto.UserBrief(owner.getId(), owner.getNickname()),
                 new OrderDto.Amounts(o.getUnitPriceCents(), o.getRentDays(), o.getBaseRentCents(),
-                        o.getDepositCents(), dueFees(funds), totalCents(o)),
+                        o.getDepositCents(), totalCents(o)),
                 new OrderDto.Schedule(o.getStartDate(), o.getReturnDueDate(),
                         placeName(o.getMeetingPlaceId()), o.getMeetingTime(),
                         placeName(o.getReturnMeetingPlaceId()), o.getReturnMeetingTime()),
-                fundItems, handoverItems(o), changeItems, timeline,
+                agreement, handoverItems(o), changeItems, timeline,
                 allowedActions(o, viewerId, backend));
     }
 
@@ -598,8 +388,9 @@ public class TradeOrderService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
         if (order.getStage() == OrderStage.PENDING_RESPONSE
                 && Instant.now().isAfter(order.getResponseDeadlineAt())) {
-            cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
+            long eventId = cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
                     "响应超时", null, "RESPONSE_TIMEOUT", null);
+            sendCard(order, order.getOwnerId(), "约定已超时，自动取消", eventId);
         }
         return order;
     }
@@ -625,22 +416,6 @@ public class TradeOrderService {
                         .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
         if (!order.isParticipant(userId)) {
             throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
-        }
-        return order;
-    }
-
-    /** 款项访问（05 §3.6）：读允许参与者与后台；写允许订单实际参与方（买家/物主）或本款项收付款人（如平台服务费收款账号），后台角色不整体放行。 */
-    public TradeOrder requireFundAccess(long orderId, long userId, boolean writeLock,
-                                        long payerId, long payeeId) {
-        TradeOrder order = writeLock
-                ? orderRepository.lockById(orderId).orElseThrow(
-                        () -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"))
-                : orderRepository.findById(orderId)
-                        .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
-        if (!order.isParticipant(userId) && userId != payerId && userId != payeeId) {
-            if (writeLock || !isBackend(userId)) {
-                throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
-            }
         }
         return order;
     }
@@ -683,8 +458,8 @@ public class TradeOrderService {
         }
     }
 
-    /** 取消订单（释放占用 + 事件），stage 条件由调用方保证。 */
-    public void cancel(TradeOrder order, String fromStage, String toStage,
+    /** 取消订单（释放占用 + 事件 + 通知），stage 条件由调用方保证；返回事件 ID。 */
+    public long cancel(TradeOrder order, String fromStage, String toStage,
                        String reason, Long cancelledBy, String eventType, Map<String, Object> details) {
         order.setStage(OrderStage.valueOf(toStage));
         order.setCancelledAt(Instant.now());
@@ -693,12 +468,10 @@ public class TradeOrderService {
         orderRepository.save(order);
         releaseOccupancy(order);
         long eventId = recordEvent(order, eventType, fromStage, toStage, cancelledBy, reason, details);
-        notify(order, order.getBuyerId(), "ORDER_CANCELLED", "ORDER_CANCELLED:" + eventId,
-                "订单已取消", "「" + titleOf(order) + "」的订单已取消" + (reason == null ? "" : "（" + reason + "）"),
-                order.getId());
-        notify(order, order.getOwnerId(), "ORDER_CANCELLED_OWNER", "ORDER_CANCELLED_OWNER:" + eventId,
-                "订单已取消", "「" + titleOf(order) + "」的订单已取消" + (reason == null ? "" : "（" + reason + "）"),
-                order.getId());
+        String body = "「" + titleOf(order) + "」的订单已取消" + (reason == null ? "" : "（" + reason + "）");
+        notify(order, order.getBuyerId(), "ORDER_CANCELLED", "ORDER_CANCELLED:" + eventId, "订单已取消", body, order.getId());
+        notify(order, order.getOwnerId(), "ORDER_CANCELLED_OWNER", "ORDER_CANCELLED_OWNER:" + eventId, "订单已取消", body, order.getId());
+        return eventId;
     }
 
     public long recordEvent(TradeOrder order, String eventType, String fromStage, String toStage,
@@ -719,40 +492,6 @@ public class TradeOrderService {
     public void notify(TradeOrder order, long userId, String type, String eventKey,
                        String title, String body, Long refId) {
         notifier.notify(new NotificationEvent(userId, type, eventKey, title, body, "ORDER", refId));
-    }
-
-    public void createBaseFunds(TradeOrder order, OrderDto.QuoteResponse q, Item item) {
-        if (order.getOrderType() == OrderType.SALE) {
-            saveFund(order.getId(), FundType.SALE_PAYMENT, order.getBuyerId(), order.getOwnerId(),
-                    q.unitPriceCents(), SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "货款");
-        } else {
-            saveFund(order.getId(), FundType.RENT, order.getBuyerId(), order.getOwnerId(),
-                    q.baseRentCents(), SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "租金");
-            if (order.getDepositCents() > 0) {
-                saveFund(order.getId(), FundType.DEPOSIT, order.getBuyerId(), order.getOwnerId(),
-                        order.getDepositCents(), SettlementMethod.OFFLINE, DueContext.AT_HANDOVER, "押金");
-            }
-            if (item.getServiceFeeCents() > 0 && props.getPlatform().getServiceUid() != null) {
-                saveFund(order.getId(), FundType.SERVICE_FEE, order.getBuyerId(),
-                        props.getPlatform().getServiceUid(), item.getServiceFeeCents(),
-                        SettlementMethod.OFFLINE, DueContext.AT_RETURN,
-                        item.getServiceFeeNote().isEmpty() ? "服务费" : item.getServiceFeeNote());
-            }
-        }
-    }
-
-    public FundRecord saveFund(long orderId, FundType type, Long payerId, Long payeeId,
-                               long amountCents, SettlementMethod settlement, DueContext due, String note) {
-        FundRecord f = new FundRecord();
-        f.setOrderId(orderId);
-        f.setFundType(type);
-        f.setPayerId(payerId);
-        f.setPayeeId(payeeId);
-        f.setAmountCents(amountCents);
-        f.setSettlement(settlement);
-        f.setDueContext(due);
-        f.setNote(note == null ? "" : note);
-        return fundRepository.save(f);
     }
 
     /** 下单快照（05 §1）。 */
@@ -818,27 +557,48 @@ public class TradeOrderService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
     }
 
-    /** 创建订单能力（06 §3.1）：VERIFIED ∧ 非 SUSPENDED ∧ 无生效 NEW_ORDER_BAN。 */
-    public void requireCanCreateOrder(AppUser user) {
-        if (user.getAuthStatus() != AuthStatus.VERIFIED) {
-            throw new BizException(ErrorCode.VERIFICATION_REQUIRED, "需完成校园身份认证后才能下单");
-        }
-        if (user.getAccountStatus() == com.educycle.infrastructure.common.AccountStatus.SUSPENDED) {
-            throw new BizException(ErrorCode.SANCTION_BLOCKED, "账号处于暂停状态，暂不能下单");
-        }
-        boolean ban = sanctionQueryPort.findActive(user.getId()).stream()
-                .anyMatch(s -> SanctionCodes.NEW_ORDER_BAN.equals(s.code()));
-        if (ban) {
-            throw new BizException(ErrorCode.SANCTION_BLOCKED, "你的账号处于新单限制中，暂不能下单");
-        }
-    }
-
     public static OrderType parseOrderType(String s) {
         try {
             return OrderType.valueOf(s == null ? "" : s.trim().toUpperCase(java.util.Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "orderType 取值应为 SALE 或 RENTAL");
         }
+    }
+
+    static long asLong(Object v, Long fallback) {
+        Long parsed = asLongOrNull(v);
+        return parsed == null ? (fallback == null ? 0L : fallback) : parsed;
+    }
+
+    static Long asLongOrNull(Object v) {
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        if (v instanceof String s && !s.isBlank()) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** 租期校验（交易约定共用口径）：起租不早于今天、1–30 天、满足商品租期范围；返回应还日期。 */
+    public LocalDate validateRentalPeriod(Item item, LocalDate startDate, int rentDays) {
+        if (startDate == null || startDate.isBefore(LocalDate.now(ZONE))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "开始日期不能早于今天");
+        }
+        if (rentDays < 1 || rentDays > 30) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "租期须在 1–30 天");
+        }
+        if (item.getMinRentDays() != null && rentDays < item.getMinRentDays()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "不满足最短租期 " + item.getMinRentDays() + " 天");
+        }
+        if (item.getMaxRentDays() != null && rentDays > item.getMaxRentDays()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "超过最长租期 " + item.getMaxRentDays() + " 天");
+        }
+        return startDate.plusDays(rentDays);
     }
 
     public void requireMeetingPlace(Long placeId) {
@@ -868,50 +628,17 @@ public class TradeOrderService {
         return v == null ? 0L : v;
     }
 
-    private static String toMinutes(java.time.Duration d) {
-        return String.valueOf(d.toMinutes());
-    }
-
-    private OrderDto.CreateResponse toCreateResponse(TradeOrder o, boolean created) {
-        return new OrderDto.CreateResponse(String.valueOf(o.getId()), o.getOrderNo(),
-                o.getStage().name(), o.getResponseDeadlineAt(), created);
-    }
-
     private String titleOf(TradeOrder o) {
         Object t = o.getSnapshot().get("item") instanceof Map<?, ?> m ? m.get("title") : null;
         return t == null ? "订单" : t.toString();
     }
 
-    /** 订单总额（SALE=单价；RENTAL=租金+押金+服务费）。 */
+    /** 订单总额（面交处理金额：SALE=最终价；RENTAL=总租金+押金），线下处理，平台不经手。 */
     public long totalCents(TradeOrder o) {
         if (o.getOrderType() == OrderType.SALE) {
-            return o.getUnitPriceCents();
+            return o.getUnitPriceCents() == null ? 0L : o.getUnitPriceCents();
         }
-        long fee = fundRepository.findByOrderIdOrderByCreatedAtAscIdAsc(o.getId()).stream()
-                .filter(f -> f.getFundType() == FundType.SERVICE_FEE)
-                .mapToLong(FundRecord::getAmountCents).sum();
-        return (o.getBaseRentCents() == null ? 0 : o.getBaseRentCents())
-                + o.getDepositCents() + fee;
-    }
-
-    private List<OrderDto.FeeItem> dueFees(List<FundRecord> funds) {
-        return funds.stream()
-                .filter(f -> f.getFundType() == FundType.SERVICE_FEE)
-                .map(f -> new OrderDto.FeeItem(f.getFundType().name(), f.getAmountCents(),
-                        f.getNote(), f.getDueContext().name()))
-                .toList();
-    }
-
-    private Map<Long, List<com.educycle.trade.domain.FundConfirmation>> loadFundConfirmations(List<FundRecord> funds) {
-        Map<Long, List<com.educycle.trade.domain.FundConfirmation>> map = new HashMap<>();
-        if (funds.isEmpty()) {
-            return map;
-        }
-        List<Long> ids = funds.stream().map(FundRecord::getId).toList();
-        for (com.educycle.trade.domain.FundConfirmation c : fundConfirmationRepository.findByFundIdIn(ids)) {
-            map.computeIfAbsent(c.getFundId(), k -> new ArrayList<>()).add(c);
-        }
-        return map;
+        return (o.getBaseRentCents() == null ? 0 : o.getBaseRentCents()) + o.getDepositCents();
     }
 
     private List<com.educycle.trade.domain.OrderChange> orderChangeRows(long orderId) {
@@ -922,55 +649,30 @@ public class TradeOrderService {
         List<OrderDto.HandoverItem> items = new ArrayList<>();
         for (com.educycle.trade.domain.HandoverRecord h : handoverRepository.findLatestPerKind(o.getId())) {
             items.add(new OrderDto.HandoverItem(h.getKind().name(), h.getRevision(), h.getStatus().name(),
-                    String.valueOf(h.getSubmittedBy()), h.getItemState(), h.getCreatedAt()));
+                    String.valueOf(h.getSubmittedBy()), h.getItemState(), h.getSettlementSummary(), h.getCreatedAt()));
         }
         return items;
     }
 
-    /** 允许动作（05 §3.2）：按阶段 + 角色推导。 */
-    private List<String> allowedActions(TradeOrder o, long viewerId, boolean backend) {
-        if (backend || o.getStage().terminal()) {
+    /** 允许动作（05 §3.2）：约定协商/确认、交接、取消；与约定卡片动作一致。 */
+    public List<String> allowedActions(TradeOrder o, long viewerId, boolean backend) {
+        if (backend || o.getStage().terminal() || !o.isParticipant(viewerId)) {
             return List.of();
         }
-        List<String> actions = new ArrayList<>();
         boolean isOwner = o.getOwnerId().equals(viewerId);
-        switch (o.getStage()) {
-            case PENDING_RESPONSE -> {
-                if (isOwner) {
-                    actions.add("accept");
-                    actions.add("reject");
-                } else {
-                    actions.add("withdraw");
-                }
-            }
-            case AWAITING_HANDOVER -> {
-                actions.add("proposeCancel");
-                actions.add("proposeReschedule");
-                actions.add("submitHandover");
-            }
-            case RENTING, AWAITING_RETURN -> {
-                actions.add("proposeCancel");
-                actions.add("proposeReturnSchedule");
-                actions.add("submitHandover");
-            }
-            case AWAITING_SETTLEMENT -> actions.add("proposeAmountAdjust");
-            default -> { }
-        }
-        List<FundRecord> funds = fundRepository.findByOrderIdOrderByCreatedAtAscIdAsc(o.getId());
-        for (FundRecord f : funds) {
-            if (f.getPayerId().equals(viewerId) && !f.getDisputed()) {
-                actions.add("declareFund");
-            }
-            if (f.getPayeeId().equals(viewerId) && !f.getDisputed()) {
-                actions.add("confirmFund");
-            }
-            if (!f.getDisputed()) {
-                actions.add("disputeFund");
-            } else {
-                actions.add("resolveFund");
-            }
-        }
-        return actions.stream().distinct().toList();
+        return switch (o.getStage()) {
+            case PENDING_RESPONSE -> isOwner
+                    ? List.of("confirm", "edit", "withdraw")
+                    : List.of("confirm", "edit", "reject");
+            case AWAITING_HANDOVER -> isOwner
+                    ? List.of("submitHandover", "proposeCancel")
+                    : List.of("proposeCancel");
+            case RENTING -> isOwner
+                    ? List.of("submitHandover", "proposeCancel")
+                    : List.of("proposeCancel");
+            case AWAITING_RETURN -> List.of("proposeCancel");
+            default -> List.of();
+        };
     }
 
     private String firstImage(Map<String, Object> snap) {

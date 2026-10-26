@@ -14,71 +14,6 @@ public final class OrderDto {
     private OrderDto() {
     }
 
-    public record QuoteRequest(
-            @JsonSerialize(using = ToStringSerializer.class) Long itemId,
-            String orderType,
-            LocalDate startDate,
-            Integer rentDays,
-            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
-            Instant meetingTime) {
-    }
-
-    public record FeeItem(String type, Long amountCents, String note, String dueContext) {
-    }
-
-    public record ItemBrief(
-            @JsonSerialize(using = ToStringSerializer.class) Long id,
-            String title,
-            List<Long> images,
-            String conditionGrade,
-            String flaws) {
-    }
-
-    public record OwnerBrief(
-            @JsonSerialize(using = ToStringSerializer.class) Long id,
-            String nickname) {
-    }
-
-    public record QuoteResponse(
-            Long unitPriceCents,
-            Integer rentDays,
-            Long baseRentCents,
-            Long depositCents,
-            List<FeeItem> fees,
-            Long dueAtHandoverCents,
-            Long dueAtReturnCents,
-            LocalDate returnDueDate,
-            ItemBrief item,
-            OwnerBrief owner,
-            Map<String, Object> notice) {
-    }
-
-    public record ExpectedTotals(
-            Long dueAtHandoverCents,
-            Long dueAtReturnCents,
-            Long depositCents) {
-    }
-
-    public record CreateRequest(
-            @JsonSerialize(using = ToStringSerializer.class) Long itemId,
-            String orderType,
-            LocalDate startDate,
-            Integer rentDays,
-            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
-            Instant meetingTime,
-            ExpectedTotals expectedTotals,
-            @JsonSerialize(using = ToStringSerializer.class) Long sourceDemandId,
-            String idempotencyKey) {
-    }
-
-    public record CreateResponse(
-            @JsonSerialize(using = ToStringSerializer.class) String id,
-            String orderNo,
-            String stage,
-            Instant responseDeadlineAt,
-            boolean created) {
-    }
-
     public record UserBrief(
             @JsonSerialize(using = ToStringSerializer.class) Long id,
             String nickname) {
@@ -112,7 +47,7 @@ public final class OrderDto {
             Integer rentDays,
             Long baseRentCents,
             Long depositCents,
-            List<FeeItem> fees,
+            /** 面交处理金额（SALE=最终价；RENTAL=总租金+押金），线下处理。 */
             Long totalCents) {
     }
 
@@ -125,17 +60,19 @@ public final class OrderDto {
             Instant returnMeetingTime) {
     }
 
-    public record FundItem(
-            @JsonSerialize(using = ToStringSerializer.class) String id,
-            String type,
-            Long amountCents,
-            String settlement,
-            String dueContext,
-            String againstFundId,
-            String note,
-            Boolean disputed,
-            boolean payerDeclared,
-            boolean payeeConfirmed) {
+    /** 约定成交依据（来自下单快照，不被后续编辑覆盖）。 */
+    public record Agreement(
+            int revision,
+            boolean ownerConfirmed,
+            boolean buyerConfirmed,
+            boolean locked,
+            @JsonSerialize(using = ToStringSerializer.class) Long listPriceCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long finalPriceCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long baseRentCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long depositCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long dueAtHandoverCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long dueAtReturnCents,
+            String agreementNote) {
     }
 
     public record ChangeItem(
@@ -144,7 +81,7 @@ public final class OrderDto {
             String status,
             String proposedBy,
             @JsonSerialize(using = ToStringSerializer.class) String proposedById,
-            /** 提议内容（按 type 解析：CANCEL reason / RESCHEDULE 面交点+时间 / RETURN_SCHEDULE 归还安排 / AMOUNT_ADJUST 款项字段）。 */
+            /** 提议内容（按 type 解析：当前仅 CANCEL reason）。 */
             Map<String, Object> proposal,
             /** 拒绝原因（REJECTED 时）。 */
             String responseNote,
@@ -157,6 +94,8 @@ public final class OrderDto {
             String status,
             String submittedBy,
             String itemState,
+            /** 线下款项处理声明（RETURN 含押金退还/扣减）。 */
+            Map<String, Object> settlementSummary,
             Instant createdAt) {
     }
 
@@ -171,18 +110,18 @@ public final class OrderDto {
             Boolean disputeFlag,
             /** 来源求租需求（08 §3）：由需求发起的订单可追溯来源。 */
             @JsonSerialize(using = ToStringSerializer.class) Long sourceDemandId,
-            /** 来源商品会话（租赁约定）。 */
+            /** 来源商品会话：协商、约定、交接、归还、评价入口均在该会话。 */
             @JsonSerialize(using = ToStringSerializer.class) Long sourceConversationId,
-            /** 订单会话（确认后创建）。 */
+            /** 历史订单会话（新流程不再创建；旧数据兼容）。 */
             @JsonSerialize(using = ToStringSerializer.class) Long orderConversationId,
-            /** 待响应截止时间（其余阶段为 null）。 */
+            /** 待确认截止时间（PENDING_RESPONSE 有效）。 */
             Instant responseDeadlineAt,
             DetailItem item,
             UserBrief buyer,
             UserBrief owner,
             Amounts amounts,
             Schedule schedule,
-            List<FundItem> funds,
+            Agreement agreement,
             List<HandoverItem> handovers,
             List<ChangeItem> changes,
             List<EventItem> timeline,

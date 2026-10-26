@@ -121,7 +121,7 @@ public class AdminItemService {
                 item.getCategoryId(), category.getName(), item.getAttrs(),
                 item.getForSale(), item.getSalePriceCents(), item.getForRent(), item.getDailyRentCents(),
                 item.getDepositCents(), item.getMinRentDays(), item.getMaxRentDays(),
-                item.getServiceFeeCents(), item.getServiceFeeNote(), item.getAvailability().name(),
+                item.getAvailability().name(),
                 item.getPublishedAt(), owner.getUsername(),
                 ItemDto.Owner.of(owner.getId(), owner.getNickname(), owner.getAvatarFileId()),
                 item.getReviewStatus().name(), item.getReviewReason(), item.getReviewedBy(),

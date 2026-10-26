@@ -17,7 +17,9 @@ public final class HandoverDto {
             List<String> accessories,
             List<Long> fileIds,
             String note,
-            String itemState) {
+            String itemState,
+            /** 线下款项处理声明：{offlineSettled, depositRefundCents?, depositDeductionCents?, deductionReason?}。 */
+            Map<String, Object> settlementSummary) {
     }
 
     public record TemplateResponse(
@@ -35,6 +37,7 @@ public final class HandoverDto {
             String status,
             String submittedBy,
             String itemState,
+            Map<String, Object> settlementSummary,
             List<String> confirmedBy,
             Instant createdAt) {
     }
@@ -51,6 +54,7 @@ public final class HandoverDto {
             List<String> accessories,
             String note,
             String itemState,
+            Map<String, Object> settlementSummary,
             List<String> confirmedBy,
             List<String> photoFileIds,
             List<String> videoFileIds,

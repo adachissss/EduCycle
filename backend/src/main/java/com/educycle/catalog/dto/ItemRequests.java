@@ -11,7 +11,7 @@ import java.util.Map;
 /** 商品发布/编辑/上下架请求（03 §2.1）。 */
 public final class ItemRequests {
 
-    /** POST /items 发布。缺省字段取默认值（描述空、押金 0、服务费 0）。 */
+    /** POST /items 发布。缺省字段取默认值（描述空、押金 0）。 */
     public record PublishRequest(
             @NotNull Long categoryId,
             @NotBlank @Size(max = 80) String title,
@@ -28,8 +28,6 @@ public final class ItemRequests {
             Long depositCents,
             Integer minRentDays,
             Integer maxRentDays,
-            Long serviceFeeCents,
-            @Size(max = 128) String serviceFeeNote,
             @NotNull Boolean submit) {
     }
 
@@ -48,9 +46,7 @@ public final class ItemRequests {
             Long dailyRentCents,
             Long depositCents,
             Integer minRentDays,
-            Integer maxRentDays,
-            Long serviceFeeCents,
-            @Size(max = 128) String serviceFeeNote) {
+            Integer maxRentDays) {
     }
 
     /** POST /items/{id}/shelf 上下架。 */

@@ -8,7 +8,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -23,9 +22,8 @@ public interface TradeOrderRepository extends JpaRepository<TradeOrder, Long> {
     @Query("select o from TradeOrder o where o.id = :id")
     Optional<TradeOrder> lockById(@Param("id") long id);
 
-    Optional<TradeOrder> findByBuyerIdAndIdempotencyKey(long buyerId, String idempotencyKey);
-
-    long countByBuyerIdAndStage(long buyerId, OrderStage stage);
+    /** 幂等重放（约定由卖家发起）：(owner_id, idempotency_key) 唯一。 */
+    Optional<TradeOrder> findByOwnerIdAndIdempotencyKey(long ownerId, String idempotencyKey);
 
     boolean existsByItemIdAndStageNotIn(long itemId, List<OrderStage> stages);
 
@@ -57,17 +55,13 @@ public interface TradeOrderRepository extends JpaRepository<TradeOrder, Long> {
             + "for update skip locked", nativeQuery = true)
     List<TradeOrder> findExpiredPendingResponse();
 
-    /** 同一买家对同一商品的待确认租赁约定（提交前检查；并发由 uk_order_pending_rental 兜底）。 */
-    boolean existsByItemIdAndBuyerIdAndOrderTypeAndStage(long itemId, long buyerId,
-                                                         OrderType orderType, OrderStage stage);
+    /** 每会话至多一份待确认约定（出售/租赁共用；并发由 uk_order_pending_conv 兜底）。 */
+    boolean existsBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage);
 
-    /** 商品会话内的租赁约定记录（按 id 倒序）。 */
-    @Query("select o from TradeOrder o where o.sourceConversationId = :cid "
-            + "and o.orderType = com.educycle.trade.domain.OrderType.RENTAL "
-            + "order by o.id desc")
+    /** 商品会话内的约定记录（出售与租赁，按 id 倒序）。 */
+    @Query("select o from TradeOrder o where o.sourceConversationId = :cid order by o.id desc")
     Page<TradeOrder> agreementPage(@Param("cid") long cid, Pageable pageable);
 
-    /** 会话内当前待确认租赁约定（每个商品会话至多一份）。 */
-    Optional<TradeOrder> findFirstBySourceConversationIdAndOrderTypeAndStage(
-            long sourceConversationId, OrderType orderType, OrderStage stage);
+    /** 会话内当前待双方确认的约定（每个商品会话至多一份）。 */
+    Optional<TradeOrder> findFirstBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage);
 }

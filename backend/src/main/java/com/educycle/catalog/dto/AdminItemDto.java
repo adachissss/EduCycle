@@ -60,8 +60,6 @@ public final class AdminItemDto {
             Long depositCents,
             Integer minRentDays,
             Integer maxRentDays,
-            Long serviceFeeCents,
-            String serviceFeeNote,
             String availability,
             Instant publishedAt,
             String ownerUsername,

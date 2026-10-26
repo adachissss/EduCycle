@@ -36,8 +36,8 @@ public class EduCycleProperties {
     @Getter
     @Setter
     public static class Trade {
-        private Duration responseTimeout = Duration.ofMinutes(30);
-        private int maxPendingOrders = 3;
+        /** 待确认约定有效期（双方确认窗口）。 */
+        private Duration responseTimeout = Duration.ofHours(24);
         private Duration appealWindow = Duration.ofHours(72);
         private Duration reviewSla = Duration.ofHours(48);
     }

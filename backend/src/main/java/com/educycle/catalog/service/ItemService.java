@@ -186,7 +186,7 @@ public class ItemService {
                 item.getCategoryId(), category.getName(), item.getAttrs(),
                 item.getForSale(), item.getSalePriceCents(), item.getForRent(), item.getDailyRentCents(),
                 item.getDepositCents(), item.getMinRentDays(), item.getMaxRentDays(),
-                item.getServiceFeeCents(), item.getServiceFeeNote(), item.getAvailability().name(),
+                item.getAvailability().name(),
                 item.getPublishedAt(), ItemDto.Owner.of(ownerUser.getId(), ownerUser.getNickname(),
                 ownerUser.getAvatarFileId()),
                 privileged ? item.getReviewStatus().name() : null,
@@ -202,7 +202,7 @@ public class ItemService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "品类不存在"));
         validateTradeAndAttrs(category, req.forSale(), req.salePriceCents(), req.forRent(),
                 req.dailyRentCents(), req.depositCents(), req.minRentDays(), req.maxRentDays(),
-                req.serviceFeeCents(), req.attrs());
+                req.attrs());
         List<FileObject> files = validateImageFiles(userId, req.imageFileIds());
 
         Item item = new Item();
@@ -220,8 +220,6 @@ public class ItemService {
         item.setDepositCents(req.forRent() && req.depositCents() != null ? req.depositCents() : 0L);
         item.setMinRentDays(req.forRent() ? req.minRentDays() : null);
         item.setMaxRentDays(req.forRent() ? req.maxRentDays() : null);
-        item.setServiceFeeCents(req.serviceFeeCents() == null ? 0L : req.serviceFeeCents());
-        item.setServiceFeeNote(req.serviceFeeNote() == null ? "" : req.serviceFeeNote().trim());
         item.setAttrs(req.attrs() == null ? new HashMap<>() : new HashMap<>(req.attrs()));
         item.setReviewStatus(req.submit() ? ReviewStatus.PENDING : ReviewStatus.DRAFT);
         item.setAvailability(Availability.AVAILABLE);
@@ -256,10 +254,9 @@ public class ItemService {
         Long deposit = req.depositCents() != null ? req.depositCents() : item.getDepositCents();
         Integer minDays = req.minRentDays() != null ? req.minRentDays() : item.getMinRentDays();
         Integer maxDays = req.maxRentDays() != null ? req.maxRentDays() : item.getMaxRentDays();
-        Long fee = req.serviceFeeCents() != null ? req.serviceFeeCents() : item.getServiceFeeCents();
         validateTradeAndAttrs(category, forSale, forSale ? salePrice : null, forRent,
                 forRent ? dailyRent : null, deposit, forRent ? minDays : null, forRent ? maxDays : null,
-                fee, req.attrs() != null ? req.attrs() : toStringMap(item.getAttrs()));
+                req.attrs() != null ? req.attrs() : toStringMap(item.getAttrs()));
         List<Long> newImageIds = req.imageFileIds();
         List<FileObject> newFiles = newImageIds != null ? validateImageFiles(userId, newImageIds) : null;
 
@@ -301,10 +298,6 @@ public class ItemService {
         item.setDepositCents(forRent && deposit != null ? deposit : 0L);
         item.setMinRentDays(forRent ? minDays : null);
         item.setMaxRentDays(forRent ? maxDays : null);
-        item.setServiceFeeCents(fee);
-        if (req.serviceFeeNote() != null) {
-            item.setServiceFeeNote(req.serviceFeeNote().trim());
-        }
         if (contentChanged && item.getReviewStatus() != ReviewStatus.DRAFT) {
             // 内容变更回 PENDING（03 §2.1）；草稿保持草稿，经 /publish 提交
             item.setReviewStatus(ReviewStatus.PENDING);
@@ -337,7 +330,7 @@ public class ItemService {
                 item.getDepositCents(),
                 item.getForRent() ? item.getMinRentDays() : null,
                 item.getForRent() ? item.getMaxRentDays() : null,
-                item.getServiceFeeCents(), toStringMap(item.getAttrs()));
+                toStringMap(item.getAttrs()));
         item.setReviewStatus(ReviewStatus.PENDING);
         item.setReviewReason(null);
         item.setReviewedBy(null);
@@ -389,7 +382,7 @@ public class ItemService {
     /** 交易方式、价格与品类属性校验（发布/编辑共用，03 §2.1 规则）。 */
     private void validateTradeAndAttrs(Category category, boolean forSale, Long salePrice,
                                        boolean forRent, Long dailyRent, Long deposit,
-                                       Integer minDays, Integer maxDays, Long serviceFee,
+                                       Integer minDays, Integer maxDays,
                                        Map<String, String> attrs) {
         if (!forSale && !forRent) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "至少选择一种交易方式（出售或出租）");
@@ -418,9 +411,6 @@ public class ItemService {
             if (minDays != null && maxDays != null && maxDays < minDays) {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "最大租期不能小于最小租期");
             }
-        }
-        if (serviceFee != null && serviceFee < 0) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "服务费不能为负");
         }
         validateAttrs(category, attrs);
     }

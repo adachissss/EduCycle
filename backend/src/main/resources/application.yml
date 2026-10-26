@@ -36,8 +36,8 @@ educycle:
     access-ttl: 2h
     refresh-ttl: 30d
   trade:
-    response-timeout: 30m
-    max-pending-orders: 3
+    # 待确认约定有效期（双方确认窗口，默认 24 小时）
+    response-timeout: 24h
     appeal-window: 72h
     review-sla: 48h
   file:

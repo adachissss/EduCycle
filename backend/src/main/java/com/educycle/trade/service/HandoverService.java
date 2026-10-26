@@ -81,6 +81,7 @@ public class HandoverService {
         if (req.itemState() != null && !"AVAILABLE".equals(req.itemState()) && !"OFF_SHELF".equals(req.itemState())) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "itemState 取值应为 AVAILABLE 或 OFF_SHELF");
         }
+        Map<String, Object> settlement = settlementOf(order, kind, req.settlementSummary());
 
         HandoverRecord latest = handoverRepository.findLatestByOrderAndKind(orderId, kind).orElse(null);
         if (latest != null) {
@@ -107,6 +108,7 @@ public class HandoverService {
         record.setAccessories(req.accessories() == null ? new ArrayList<>() : req.accessories());
         record.setNote(req.note() == null ? "" : req.note());
         record.setItemState(req.itemState());
+        record.setSettlementSummary(settlement);
         record.setStatus(HandoverStatus.SUBMITTED);
         record = handoverRepository.saveAndFlush(record);
 
@@ -193,7 +195,7 @@ public class HandoverService {
             items.add(new HandoverDto.ListItem(
                     String.valueOf(h.getId()), h.getKind().name(), h.getRevision(),
                     h.getStatus().name(), String.valueOf(h.getSubmittedBy()),
-                    h.getItemState(), confirmedBy, h.getCreatedAt()));
+                    h.getItemState(), h.getSettlementSummary(), confirmedBy, h.getCreatedAt()));
         }
         return items;
     }
@@ -216,7 +218,7 @@ public class HandoverService {
                 String.valueOf(h.getId()), String.valueOf(h.getOrderId()), h.getKind().name(),
                 h.getRevision(), h.getStatus().name(), String.valueOf(h.getSubmittedBy()),
                 h.getChecklist(), h.getFlaws(), h.getAccessories(), h.getNote(), h.getItemState(),
-                confirmedBy, fileIds, videoIds, h.getCreatedAt());
+                h.getSettlementSummary(), confirmedBy, fileIds, videoIds, h.getCreatedAt());
     }
 
     /**
@@ -256,6 +258,39 @@ public class HandoverService {
             return "handover_photo";
         }
         throw new BizException(ErrorCode.VALIDATION_ERROR, "交接附件仅支持图片/视频");
+    }
+
+    /**
+     * 线下款项处理声明校验（05 §3.5）：SALE/RENT_OUT 必须声明已线下处理；
+     * RETURN 且押金 > 0 时，退还+扣除须等于约定押金；0 押金不填押金处理。
+     */
+    private static Map<String, Object> settlementOf(TradeOrder order, HandoverKind kind, Map<String, Object> raw) {
+        Map<String, Object> src = raw == null ? Map.of() : raw;
+        if (!Boolean.TRUE.equals(src.get("offlineSettled"))) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "需声明线下款项已处理");
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("offlineSettled", true);
+        if (kind == HandoverKind.RETURN && order.getDepositCents() > 0) {
+            Long refund = TradeOrderService.asLongOrNull(src.get("depositRefundCents"));
+            Long deduction = TradeOrderService.asLongOrNull(src.get("depositDeductionCents"));
+            if (refund == null || deduction == null || refund < 0 || deduction < 0) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "押金退还/扣除金额必填且不能为负");
+            }
+            if (refund + deduction != order.getDepositCents()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "押金退还与扣除之和须等于约定押金");
+            }
+            summary.put("depositRefundCents", refund);
+            summary.put("depositDeductionCents", deduction);
+            String reason = src.get("deductionReason") instanceof String s ? s.trim() : "";
+            if (deduction > 0 && reason.isEmpty()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "押金扣除须填写原因");
+            }
+            if (!reason.isEmpty()) {
+                summary.put("deductionReason", reason);
+            }
+        }
+        return summary;
     }
 
     private void requireStageForKind(TradeOrder order, HandoverKind kind) {

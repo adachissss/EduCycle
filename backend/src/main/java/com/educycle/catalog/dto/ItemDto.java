@@ -70,8 +70,6 @@ public final class ItemDto {
             Long depositCents,
             Integer minRentDays,
             Integer maxRentDays,
-            Long serviceFeeCents,
-            String serviceFeeNote,
             String availability,
             Instant publishedAt,
             Owner owner,

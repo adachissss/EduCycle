@@ -3,10 +3,8 @@ package com.educycle.trade.controller;
 import com.educycle.infrastructure.web.CurrentUser;
 import com.educycle.infrastructure.web.PageQuery;
 import com.educycle.infrastructure.web.PageResponse;
-import com.educycle.trade.dto.FundDto;
 import com.educycle.trade.dto.HandoverDto;
 import com.educycle.trade.dto.OrderDto;
-import com.educycle.trade.service.FundService;
 import com.educycle.trade.service.HandoverService;
 import com.educycle.trade.service.OrderChangeService;
 import com.educycle.trade.service.TradeOrderService;
@@ -25,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
-/** 订单接口（05 §2）：试算、创建、列表、详情、接受/拒绝/撤回、变更、交接、款项。 */
+/** 交易记录接口（05 §3）：列表、详情、确认/拒绝/撤回、变更、交接。交易创建走会话约定接口。 */
 @Validated
 @RestController
 @RequestMapping("/api/v1")
@@ -34,28 +32,13 @@ public class OrderController {
     private final TradeOrderService orderService;
     private final OrderChangeService changeService;
     private final HandoverService handoverService;
-    private final FundService fundService;
 
     public OrderController(TradeOrderService orderService,
                            OrderChangeService changeService,
-                           HandoverService handoverService,
-                           FundService fundService) {
+                           HandoverService handoverService) {
         this.orderService = orderService;
         this.changeService = changeService;
         this.handoverService = handoverService;
-        this.fundService = fundService;
-    }
-
-    // ---------- 试算与创建 ----------
-
-    @PostMapping("/orders/quote")
-    public OrderDto.QuoteResponse quote(@Valid @RequestBody OrderDto.QuoteRequest request) {
-        return orderService.quote(CurrentUser.require().id(), request);
-    }
-
-    @PostMapping("/orders")
-    public OrderDto.CreateResponse create(@Valid @RequestBody OrderDto.CreateRequest request) {
-        return orderService.create(CurrentUser.require().id(), request);
     }
 
     // ---------- 查询 ----------
@@ -76,8 +59,9 @@ public class OrderController {
     // ---------- 响应 ----------
 
     @PostMapping("/orders/{id}/accept")
-    public Map<String, Object> accept(@PathVariable("id") long id) {
-        orderService.accept(CurrentUser.require().id(), id);
+    public Map<String, Object> accept(@PathVariable("id") long id,
+                                      @Valid @RequestBody AcceptRequest request) {
+        orderService.accept(CurrentUser.require().id(), id, request.revision());
         return Map.of("ok", true);
     }
 
@@ -153,58 +137,11 @@ public class OrderController {
         return Map.of("ok", true);
     }
 
-    // ---------- 款项 ----------
-
-    @GetMapping("/orders/{id}/funds")
-    public List<FundDto.Item> funds(@PathVariable("id") long id) {
-        return fundService.list(CurrentUser.require().id(), id);
-    }
-
-    @PostMapping("/orders/{id}/funds")
-    public FundDto.Item addFund(@PathVariable("id") long id,
-                                @Valid @RequestBody FundDto.AddRequest request) {
-        return fundService.add(CurrentUser.require().id(), id, request);
-    }
-
-    @PostMapping("/funds/{id}/withdraw")
-    public Map<String, Object> withdrawFund(@PathVariable("id") long id) {
-        fundService.withdraw(CurrentUser.require().id(), id);
-        return Map.of("ok", true);
-    }
-
-    @PostMapping("/funds/{id}/declare")
-    public Map<String, Object> declareFund(@PathVariable("id") long id,
-                                           @RequestBody(required = false) FundDto.NoteAction request) {
-        fundService.declare(CurrentUser.require().id(), id,
-                request == null ? null : request.note());
-        return Map.of("ok", true);
-    }
-
-    @PostMapping("/funds/{id}/confirm")
-    public Map<String, Object> confirmFund(@PathVariable("id") long id,
-                                           @RequestBody(required = false) FundDto.NoteAction request) {
-        fundService.confirm(CurrentUser.require().id(), id,
-                request == null ? null : request.note());
-        return Map.of("ok", true);
-    }
-
-    @PostMapping("/funds/{id}/dispute")
-    public Map<String, Object> disputeFund(@PathVariable("id") long id,
-                                           @RequestBody(required = false) FundDto.NoteAction request) {
-        fundService.dispute(CurrentUser.require().id(), id,
-                request == null ? null : request.note());
-        return Map.of("ok", true);
-    }
-
-    @PostMapping("/funds/{id}/resolve")
-    public Map<String, Object> resolveFund(@PathVariable("id") long id,
-                                           @RequestBody(required = false) FundDto.NoteAction request) {
-        fundService.resolve(CurrentUser.require().id(), id,
-                request == null ? null : request.note());
-        return Map.of("ok", true);
-    }
-
     // ---------- 请求体 ----------
+
+    public record AcceptRequest(
+            @NotNull Integer revision) {
+    }
 
     public record RejectRequest(@NotBlank String reason) {
     }
