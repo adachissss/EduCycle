@@ -143,7 +143,10 @@ start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
   fi
   [ -x "$app/node_modules/.bin/vite" ] || die "缺少 $app/node_modules/.bin/vite，请先 pnpm install"
   log "启动 $name（$port，--host 绑定所有网卡，局域网可访问）…"
-  (cd "$app" && exec nohup ./node_modules/.bin/vite --host --port "$port" --strictPort >> "$LOGS/$name.log" 2>&1) &
+  # 后台常驻三要素（非交互环境启动时缺一进程会静默退出）：
+  # CI=true —— vite 非 CI 模式把 stdin EOF 当退出信号；</dev/null —— 不继承会关闭的管道；
+  # setsid —— 脱离调用方会话/进程组，调用方退出时的会话清理不会带走它。
+  (cd "$app" && exec setsid env CI=true ./node_modules/.bin/vite --host --port "$port" --strictPort >> "$LOGS/$name.log" 2>&1 < /dev/null) &
   wait_http "$port" "$name" 30 || die "$name 30s 内未就绪，查看日志: $LOGS/$name.log"
   log "$name 就绪（http://localhost:${port}${path}）"
 }
