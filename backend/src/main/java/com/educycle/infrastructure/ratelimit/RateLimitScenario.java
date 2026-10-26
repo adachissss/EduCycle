@@ -6,12 +6,12 @@ import com.educycle.infrastructure.config.EduCycleProperties;
 public enum RateLimitScenario {
     LOGIN("user+client", "默认 0 不限；正值按账号+客户端隔离"),
     REGISTER("user+client", "默认 0 不限；正值按账号+客户端隔离"),
-    VERIFICATION_SUBMIT("user", "3 次/天"),
-    MESSAGE_SEND("user", "30 条/分钟"),
-    ORDER_CREATE("user", "10 次/小时"),
-    CASE_CREATE("user", "5 次/天"),
-    DEMAND_CREATE("user", "5 次/天"),
-    AI_TASK("user+flow", "20 次/天/流程");
+    VERIFICATION_SUBMIT("user", "默认 0 不限"),
+    MESSAGE_SEND("user", "300 条/分钟"),
+    ORDER_CREATE("user", "默认 0 不限"),
+    CASE_CREATE("user", "默认 0 不限"),
+    DEMAND_CREATE("user", "默认 0 不限"),
+    AI_TASK("user+flow", "默认 0 不限");
 
     private final String keyDim;
     private final String desc;
