@@ -145,7 +145,9 @@ export function VerificationDetailPage() {
         <Card title="证明材料" size="small">
           <FileImage fileId={item.proofFileId} width={220} height={220} alt="认证证明" />
           <div style={{ marginTop: 8 }}>
-            <Typography.Text type="secondary">点击放大预览；查看由后端记审计。</Typography.Text>
+            <Typography.Text type="secondary">
+              材料范围：学生证 / 校园卡 / 学信网学籍证明截图。点击放大预览；查看由后端记审计。
+            </Typography.Text>
           </div>
         </Card>
       </Space>

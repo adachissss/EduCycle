@@ -104,9 +104,9 @@ export function VerificationPage() {
           <Input placeholder="学号" maxLength={32} {...studentNo} />
         </Form.Item>
         <Form.Item
-          label="证明图（学生证 / 校园卡截图）"
+          label="证明图（学生证 / 校园卡 / 学信网学籍证明截图）"
           validateStatus={errors.proofFileId ? 'error' : undefined}
-          help={errors.proofFileId?.message ?? '提交前请遮挡无关个人信息'}
+          help={errors.proofFileId?.message ?? '支持学生证、校园卡或学信网学籍证明截图，提交后由平台审核'}
         >
           <FileUpload
             purpose="verification_proof"
