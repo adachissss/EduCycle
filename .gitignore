@@ -7,3 +7,4 @@ frontend/.corepack-home/
 .gradle-home/
 .corepack-home/
 .chrome-*/
+deploy/logs/
