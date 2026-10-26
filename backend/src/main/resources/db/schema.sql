@@ -243,6 +243,8 @@ alter table chat_message add constraint ck_msg_content check (
     (content_type = 'TEXT' and text is not null)
     or (content_type = 'IMAGE' and file_id is not null)
     or (content_type = 'TRADE' and trade_event_id is not null and text is not null));
+-- 卡片消息按 order_event 幂等：同一事件仅一条卡片
+create unique index if not exists uk_msg_trade_event on chat_message (trade_event_id) where trade_event_id is not null;
 
 create table if not exists conversation_read (
     conversation_id    bigint not null references conversation(id),

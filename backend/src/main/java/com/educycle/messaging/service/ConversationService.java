@@ -10,6 +10,7 @@ import com.educycle.infrastructure.audit.AuditActions;
 import com.educycle.infrastructure.audit.AuditService;
 import com.educycle.infrastructure.common.AuthStatus;
 import com.educycle.infrastructure.common.OrderViewPort;
+import com.educycle.infrastructure.common.TradeCardPort;
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
 import com.educycle.infrastructure.file.FileAttachmentRepository;
@@ -66,6 +67,7 @@ public class ConversationService {
     private final RateLimiter rateLimiter;
     private final AuditService auditService;
     private final UserCapabilityService capabilityService;
+    private final TradeCardPort tradeCardPort;
 
     public ConversationService(ConversationRepository conversationRepository,
                                ChatMessageRepository chatMessageRepository,
@@ -74,7 +76,8 @@ public class ConversationService {
                                FileObjectRepository fileRepository, FileAttachmentRepository attachmentRepository,
                                FileService fileService, OrderViewPort orderViewPort,
                                RateLimiter rateLimiter, AuditService auditService,
-                               UserCapabilityService capabilityService) {
+                               UserCapabilityService capabilityService,
+                               TradeCardPort tradeCardPort) {
         this.conversationRepository = conversationRepository;
         this.chatMessageRepository = chatMessageRepository;
         this.conversationReadRepository = conversationReadRepository;
@@ -87,6 +90,7 @@ public class ConversationService {
         this.rateLimiter = rateLimiter;
         this.auditService = auditService;
         this.capabilityService = capabilityService;
+        this.tradeCardPort = tradeCardPort;
     }
 
     // ---------- 学生端（04 §2.1） ----------
@@ -257,7 +261,7 @@ public class ConversationService {
             rows = new ArrayList<>(rows);
             Collections.reverse(rows);
         }
-        List<MessageDto.Message> messages = rows.stream().map(m -> toMessage(m, false)).toList();
+        List<MessageDto.Message> messages = rows.stream().map(m -> toMessage(m, me, false)).toList();
         return new MessageDto.MessagePage(messages, hasMoreOlder);
     }
 
@@ -306,7 +310,7 @@ public class ConversationService {
             if (!same) {
                 throw new BizException(ErrorCode.DUPLICATE_CLIENT_KEY, "同一 clientMsgId 内容不一致");
             }
-            return new SendResult(toMessage(existing, false), false);
+            return new SendResult(toMessage(existing, me, false), false);
         }
         rateLimiter.check(RateLimitScenario.MESSAGE_SEND, String.valueOf(me));
         ChatMessage m = new ChatMessage();
@@ -320,7 +324,7 @@ public class ConversationService {
         if (fileId != null) {
             fileService.bind(fileId, ChatImageFileRule.BUSINESS_TYPE, saved.getId(), 0, me);
         }
-        return new SendResult(toMessage(saved, false), true);
+        return new SendResult(toMessage(saved, me, false), true);
     }
 
     /** 已读（04 §2.1）：更新 conversation_read 游标（只进不退）。 */
@@ -385,7 +389,8 @@ public class ConversationService {
                 && chatMessageRepository.existsOlderThan(conversationId, rows.get(rows.size() - 1).getId());
         rows = new ArrayList<>(rows);
         Collections.reverse(rows);
-        List<MessageDto.Message> messages = rows.stream().map(m -> toMessage(m, true)).toList();
+        // 后台原文视图：viewer 传 0（后台），TRADE 卡片照常富化
+        List<MessageDto.Message> messages = rows.stream().map(m -> toMessage(m, 0L, true)).toList();
         return new MessageDto.MessagePage(messages, hasMoreOlder);
     }
 
@@ -541,13 +546,17 @@ public class ConversationService {
                 mask ? null : row.getLastMessageFileId(), hidden, row.getLastMessageAt());
     }
 
-    private MessageDto.Message toMessage(ChatMessage m, boolean includeHiddenContent) {
+    private MessageDto.Message toMessage(ChatMessage m, long viewerId, boolean includeHiddenContent) {
         boolean hidden = m.getStatus() == ChatMessage.Status.HIDDEN;
         boolean mask = hidden && !includeHiddenContent;
+        TradeCardPort.TradeCardView trade = null;
+        if (!mask && m.getContentType() == ChatMessage.ContentType.TRADE && m.getTradeEventId() != null) {
+            trade = tradeCardPort.view(m.getTradeEventId(), viewerId).orElse(null);
+        }
         return new MessageDto.Message(m.getId(), m.getSenderId(), m.getContentType().name(),
                 mask ? null : m.getText(),
                 mask ? null : m.getFileId(),
-                hidden, m.getCreatedAt());
+                hidden, m.getCreatedAt(), trade);
     }
 
     /** 列表富化上下文。 */

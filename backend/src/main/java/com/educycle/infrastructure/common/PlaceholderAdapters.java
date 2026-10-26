@@ -40,16 +40,4 @@ public class PlaceholderAdapters {
     public DemandQueryPort placeholderDemandQueryPort() {
         return new EmptyDemandQueryPort();
     }
-
-    @Bean
-    @ConditionalOnMissingBean(TradeCardPort.class)
-    public TradeCardPort placeholderTradeCardPort() {
-        return new EmptyTradeCardPort();
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(TradeCardMessagePort.class)
-    public TradeCardMessagePort placeholderTradeCardMessagePort() {
-        return new EmptyTradeCardMessagePort();
-    }
 }

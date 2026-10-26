@@ -14,7 +14,8 @@ import java.util.List;
 public final class MessageDto {
 
     /**
-     * 消息（学生端：HIDDEN 消息 text/fileId 为 null；后台原文视图 hidden 标记 + 原文）。
+     * 消息（学生端：HIDDEN 消息 text/fileId/trade 为 null；后台原文视图 hidden 标记 + 原文）。
+     * TRADE 消息附 trade 卡片视图（订单当前最新状态；事件或订单缺失时 null，前端回退文本）。
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Message(
@@ -24,7 +25,8 @@ public final class MessageDto {
             String text,
             @JsonSerialize(using = ToStringSerializer.class) Long fileId,
             boolean hidden,
-            Instant createdAt) {
+            Instant createdAt,
+            com.educycle.infrastructure.common.TradeCardPort.TradeCardView trade) {
     }
 
     /** 消息查询响应（04 §2.1）：messages 按 ID 正序；hasMoreOlder 表示还有更早消息。 */

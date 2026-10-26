@@ -14,6 +14,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
     /** 幂等键查询（04 §2.1 发送消息）。 */
     Optional<ChatMessage> findByConversationIdAndClientMsgId(Long conversationId, String clientMsgId);
 
+    /** 交易卡片幂等：同一 order_event 仅一条卡片（uk_msg_trade_event）。 */
+    Optional<ChatMessage> findByTradeEventId(Long tradeEventId);
+
     /** 历史翻页：取 beforeId 更早的消息，ID 倒序（04 §2.1）。 */
     @Query("select m from ChatMessage m where m.conversationId = :cid and m.id < :beforeId " +
             "order by m.id desc")

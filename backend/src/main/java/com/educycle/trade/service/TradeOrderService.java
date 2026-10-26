@@ -628,7 +628,7 @@ public class TradeOrderService {
         return v == null ? 0L : v;
     }
 
-    private String titleOf(TradeOrder o) {
+    public String titleOf(TradeOrder o) {
         Object t = o.getSnapshot().get("item") instanceof Map<?, ?> m ? m.get("title") : null;
         return t == null ? "订单" : t.toString();
     }
