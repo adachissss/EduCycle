@@ -42,6 +42,7 @@ import {
   useErrorHandler,
   useReasonModal,
   formatDateTime,
+  copyText,
   useRhfInput,
 } from '@educycle/shared';
 import { useSession } from '../../../store/session';
@@ -375,9 +376,13 @@ export function UsersPage() {
             <Button
               size="small"
               icon={<SearchOutlined />}
-              onClick={() => {
-                void navigator.clipboard?.writeText(recovery.credential);
-                message.success('已复制');
+              onClick={async () => {
+                try {
+                  await copyText(recovery.credential);
+                  message.success('已复制');
+                } catch {
+                  message.warning('复制失败，请选中上方凭证手动复制');
+                }
               }}
             >
               复制凭证
