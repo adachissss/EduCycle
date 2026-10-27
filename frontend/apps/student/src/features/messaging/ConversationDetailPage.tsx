@@ -101,7 +101,7 @@ export function ConversationDetailPage() {
     enabled: !!id,
   });
 
-  // —— 交易约定（05 §3.5）：商品会话内的待确认卡片与发起入口（仅卖家发起/修改） ——
+  // —— 交易约定（05 §3.5）：卖家发起，双方可修改待确认约定 ——
   const [searchParams] = useSearchParams();
   const demandIdParam = searchParams.get('demand') ?? undefined;
   const [agreementOpen, setAgreementOpen] = useState(false);
@@ -131,10 +131,10 @@ export function ConversationDetailPage() {
     setEditingAgreement(null);
     setAgreementOpen(true);
   };
-  const openEditDrawer = (agreement: TradeAgreementSummary) => {
+  const openEditDrawer = useCallback((agreement: TradeAgreementSummary) => {
     setEditingAgreement(agreement);
     setAgreementOpen(true);
-  };
+  }, []);
   /** 卡片动作成功后：重载最新消息（卡片内容随后端最新态刷新）+ 约定/订单缓存。 */
   const refreshMessages = useCallback(async () => {
     if (!id) return;
@@ -155,12 +155,27 @@ export function ConversationDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['my-items'] });
     void refreshMessages();
   }, [refreshAgreements, queryClient, refreshMessages]);
-  /** 消息卡片"修改"：按当前待确认约定打开抽屉（参与者均可编辑，后端同口径）。 */
+  /** 修改前读取最新约定，预填当前条件并检查是否仍可编辑。 */
   const onTradeEdit = useCallback(
-    (agreementId: string) => {
-      if (currentPending?.id === agreementId) openEditDrawer(currentPending);
+    async (agreementId: string) => {
+      if (!id) return;
+      try {
+        const { currentPending: agreement } = await queryClient.fetchQuery({
+          queryKey: ['agreements', id],
+          queryFn: () => listTradeAgreements(id),
+          staleTime: 0,
+        });
+        if (!agreement || agreement.id !== String(agreementId) || !agreement.allowedActions.includes('edit')) {
+          message.warning('约定状态已变化，当前无法修改');
+          void refreshMessages();
+          return;
+        }
+        openEditDrawer(agreement);
+      } catch (err) {
+        message.error(err instanceof Error ? err.message : '约定加载失败，请重试');
+      }
     },
-    [currentPending],
+    [id, queryClient, message, openEditDrawer, refreshMessages],
   );
 
   // —— 已读：防抖上报（仅“已展示”的消息：页面可见且消息区在底部；上翻/隐藏时保留未读） ——
@@ -236,6 +251,7 @@ export function ConversationDetailPage() {
           for (const m of fresh) seenIdsRef.current.add(m.id);
           latestIdRef.current = Math.max(last, ...fresh.map((m) => Number(m.id)));
           setEntries((prev) => [...prev, ...fresh.map((m) => ({ key: m.id, server: m }))]);
+          if (fresh.some((m) => m.type === 'TRADE')) refreshAgreements();
           const el = containerRef.current;
           const nearBottom = el
             ? el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
@@ -262,7 +278,7 @@ export function ConversationDetailPage() {
     };
     timer = window.setTimeout(tick, POLL_MS);
     return () => window.clearTimeout(timer);
-  }, [id, meId, scheduleRead]);
+  }, [id, meId, scheduleRead, refreshAgreements]);
 
   // —— 离开：清理防抖、补报已读（当前最大可见 id） ——
   useEffect(() => {
@@ -518,8 +534,8 @@ export function ConversationDetailPage() {
           <TradeAgreementCard
             key={`${currentPending.id}:${currentPending.agreementRevision}`}
             agreement={currentPending}
-            onEdit={() => openEditDrawer(currentPending)}
-            onChanged={refreshAgreements}
+            onEdit={() => void onTradeEdit(currentPending.id)}
+            onChanged={onTradeChanged}
           />
         </div>
       )}
@@ -676,7 +692,7 @@ export function ConversationDetailPage() {
       {/* 08 举报此消息 */}
       <NewCaseModal open={!!casePreset} preset={casePreset} onClose={() => setCasePreset(null)} />
 
-      {/* 交易约定抽屉（商品会话，卖家发送/修改约定条件） */}
+      {/* 交易约定抽屉（商品会话，卖家发送、双方修改约定条件） */}
       {isItemConv && itemRef && (
         <TradeAgreementDrawer
           open={agreementOpen}
@@ -685,7 +701,7 @@ export function ConversationDetailPage() {
           item={{ id: itemRef.id, title: itemRef.title }}
           editing={editingAgreement}
           sourceDemandId={demandIdParam}
-          onChanged={refreshAgreements}
+          onChanged={onTradeChanged}
         />
       )}
     </div>
