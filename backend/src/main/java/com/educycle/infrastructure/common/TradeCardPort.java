@@ -1,5 +1,8 @@
 package com.educycle.infrastructure.common;
 
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.ToStringSerializer;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -16,9 +19,9 @@ public interface TradeCardPort {
 
     record TradeCardView(
             String eventType,
-            Long orderId,
+            @JsonSerialize(using = ToStringSerializer.class) Long orderId,
             /** 关联的交接单/变更单 ID（HANDOVER/CHANGE 类事件），其余为 null。 */
-            Long targetId,
+            @JsonSerialize(using = ToStringSerializer.class) Long targetId,
             /** 卡片摘要（与消息文本一致，供会话列表预览）。 */
             String summary,
             String orderType,
@@ -57,7 +60,7 @@ public interface TradeCardPort {
 
     /** 关联交接单当前状态（含线下款项处理声明）。 */
     record HandoverView(
-            Long id,
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
             String kind,
             int revision,
             String status,

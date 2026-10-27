@@ -484,6 +484,8 @@ class TradeFlowIntegrationTest {
         List<Map<String, Object>> cards = tradeCards(buyer.accessToken(), convId);
         assertEquals(1, cards.size());
         Map<String, Object> sentCard = cards.get(0);
+        assertEquals(sent.get("id"), sentCard.get("orderId"));
+        assertEquals(currentAgreement(buyer.accessToken(), convId).get("id"), sentCard.get("orderId"));
         assertEquals("AGREEMENT_SENT", sentCard.get("eventType"));
         assertEquals("PENDING_RESPONSE", sentCard.get("stage"));
         assertEquals("SALE", sentCard.get("orderType"));
