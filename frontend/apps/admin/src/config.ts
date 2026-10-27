@@ -5,4 +5,6 @@ export const APP_TITLE = '校循环AI 管理端';
 export const SESSION_KEY = 'educycle.admin.session';
 
 /** 学生端入口：开发为独立 dev server，生产为同源 /。 */
-export const STUDENT_URL = import.meta.env.DEV ? 'http://localhost:5173/login' : '/login';
+const studentDevUrl = new URL('/login', window.location.href);
+studentDevUrl.port = '5173';
+export const STUDENT_URL = import.meta.env.DEV ? studentDevUrl.href : '/login';

@@ -24,6 +24,7 @@ export default defineConfig({
     },
   ],
   server: {
+    host: true,
     port: 5174,
     // 局域网访问：放行所有 Host（IPv6/主机名访问不放行时 Vite 会返回 403）
     allowedHosts: true,
