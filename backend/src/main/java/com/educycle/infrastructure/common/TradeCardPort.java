@@ -7,7 +7,7 @@ import java.util.Optional;
 
 /**
  * 交易卡片视图端口（05 交易模块实现；消息模块读取 TRADE 卡片时富化展示）。
- * 卡片按关联的 order_event 返回订单当前最新内容，而非事件发生时快照。
+ * 卡片展示事件发生时的状态：最新事件卡为 live（当前态 + 可操作项），历史卡为冻结记录。
  */
 public interface TradeCardPort {
 
@@ -22,11 +22,14 @@ public interface TradeCardPort {
             /** 卡片摘要（与消息文本一致，供会话列表预览）。 */
             String summary,
             String orderType,
+            /** 事件时刻的阶段（最新事件即当前阶段）。 */
             String stage,
             String itemTitle,
             AgreementView agreement,
             HandoverView handover,
-            List<String> allowedActions) {
+            List<String> allowedActions,
+            /** 是否该订单最新事件卡（可操作）；历史卡为 false。 */
+            boolean live) {
     }
 
     /** 约定当前最新条件与双方确认进度。 */

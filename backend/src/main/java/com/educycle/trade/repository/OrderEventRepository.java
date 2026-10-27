@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface OrderEventRepository extends JpaRepository<OrderEvent, Long> {
@@ -15,4 +16,7 @@ public interface OrderEventRepository extends JpaRepository<OrderEvent, Long> {
     List<OrderEvent> findLatest(@Param("orderId") long orderId, Pageable pageable);
 
     long countByOrderIdAndEventType(long orderId, String eventType);
+
+    /** 是否存在更新的卡片类事件（交易卡片判定最新卡；交接/完成等事件不产生卡片）。 */
+    boolean existsByOrderIdAndEventTypeInAndIdGreaterThan(Long orderId, Collection<String> eventTypes, Long id);
 }

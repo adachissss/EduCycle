@@ -12,15 +12,23 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * 交易卡片视图（04 读取，05 实现）：按 order_event 返回订单当前最新内容，
- * 卡片状态与可操作项始终反映现状（读取卡片不代表同意约定）。
+ * 交易卡片视图（04 读取，05 实现）：卡片展示事件发生时的状态（读取卡片不代表同意约定）。
+ * 最新卡片事件为 live（当前态 + 可操作项）；历史卡为冻结记录（事件时刻 stage 与约定条件）。
  */
 @Service
 public class TradeCardPortAdapter implements TradeCardPort {
+
+    /** 产生聊天卡片消息的事件（与 sendCard 调用点一致）；交接/完成等事件不产生卡片。 */
+    static final Set<String> CARD_EVENTS = Set.of(
+            "AGREEMENT_SENT", "AGREEMENT_UPDATED", "AGREEMENT_CONFIRMED",
+            "AGREEMENT_LOCKED", "AGREEMENT_REJECTED", "AGREEMENT_WITHDRAWN");
 
     private final OrderEventRepository eventRepository;
     private final TradeOrderRepository orderRepository;
@@ -63,10 +71,54 @@ public class TradeCardPortAdapter implements TradeCardPort {
             }
         }
 
+        // live 卡跟随订单当前态（含终态）；历史卡冻结事件时刻阶段；
+        // 历史卡的约定条件取事件 details 中的快照；可操作项仅 live 卡携带
+        boolean live = !eventRepository.existsByOrderIdAndEventTypeInAndIdGreaterThan(
+                o.getId(), CARD_EVENTS, e.getId());
+        String stage = live ? o.getStage().name()
+                : (e.getToStage() != null ? e.getToStage() : o.getStage().name());
+        AgreementView agreement = live
+                ? agreementOf(o)
+                : (details.get("agreement") instanceof Map<?, ?> a
+                        ? frozenAgreement((Map<String, Object>) a, details, stage)
+                        : agreementOf(o));
+
         return Optional.of(new TradeCardView(e.getEventType(), o.getId(), targetId,
-                summaryOf(e, orderService.titleOf(o)), o.getOrderType().name(), o.getStage().name(),
-                orderService.titleOf(o), agreementOf(o), handover,
-                orderService.allowedActions(o, viewerId, false)));
+                summaryOf(e, orderService.titleOf(o)), o.getOrderType().name(), stage,
+                orderService.titleOf(o), agreement, handover,
+                live ? orderService.allowedActions(o, viewerId, false) : List.of(), live));
+    }
+
+    /** 历史卡：事件时刻的约定条件（send/edit/accept 同事务写入 details.agreement 的快照）。 */
+    private AgreementView frozenAgreement(Map<String, Object> a, Map<String, Object> details, String stage) {
+        boolean pending = OrderStage.PENDING_RESPONSE.name().equals(stage);
+        return new AgreementView(
+                TradeOrderService.asLongOrNull(a.get("listPriceCents")),
+                TradeOrderService.asLongOrNull(a.get("finalPriceCents")),
+                TradeOrderService.asLongOrNull(a.get("baseRentCents")),
+                TradeOrderService.asLongOrNull(a.get("depositCents")),
+                a.get("rentDays") instanceof Number n ? n.intValue() : null,
+                a.get("startDate") instanceof String s ? s : null,
+                a.get("returnDueDate") instanceof String s ? s : null,
+                orderService.placeName(TradeOrderService.asLongOrNull(a.get("meetingPlaceId"))),
+                parseInstant(a.get("meetingTime")),
+                orderService.placeName(TradeOrderService.asLongOrNull(a.get("returnMeetingPlaceId"))),
+                parseInstant(a.get("returnMeetingTime")),
+                a.get("note") instanceof String s ? s : "",
+                TradeOrderService.asLong(a.get("dueAtHandoverCents"), 0L),
+                TradeOrderService.asLong(a.get("dueAtReturnCents"), 0L),
+                pending ? parseInstant(a.get("responseDeadlineAt")) : null,
+                (int) TradeOrderService.asLong(details.get("agreementRevision"), 0L),
+                null,
+                null,
+                !pending);
+    }
+
+    private static Instant parseInstant(Object v) {
+        if (v instanceof Instant i) {
+            return i;
+        }
+        return v instanceof String s && !s.isBlank() ? Instant.parse(s) : null;
     }
 
     /** 约定当前最新条件与双方确认进度（与约定卡片/列表同一口径）。 */

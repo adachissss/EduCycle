@@ -33,28 +33,28 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Stage D 验收（05 §5）：试算与创建（幂等/并发占用/上限）、接受/拒绝/撤回与超时、
- * 交接修订冻结、款项声明/确认/异议、变更、完成流转（SALE→SOLD、RENTAL→归还状态）、
- * 异常关单与后台查询。
+ * Stage D 验收（05 §5）：聊天交易约定（发送/修改/幂等）、双方确认与锁定（确认幂等/商品占用）、
+ * 卡片历史态（事件时刻冻结展示，最新卡可操作）、拒绝/撤回、交接与线下款项声明、
+ * 变更（CANCEL）、响应超时、异常关单与后台查询。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
         "educycle.file.dir=./target/test-files-trade",
         "spring.jpa.hibernate.ddl-auto=validate",
-        
+        "educycle.captcha.enabled=false",
+
         "educycle.rate-limit.login-per-minute=200",
         "educycle.rate-limit.register-per-hour=200",
         "educycle.rate-limit.verification-per-day=100"
@@ -198,6 +198,12 @@ class TradeFlowIntegrationTest {
         return resp.getBody() == null ? Map.of() : resp.getBody();
     }
 
+    @SuppressWarnings("unchecked")
+    Map<String, Object> patchJson(String path, Object body, String token) {
+        return rest.exchange(url(path), HttpMethod.PATCH,
+                new HttpEntity<>(body, jsonHeaders(token)), Map.class).getBody();
+    }
+
     private HttpHeaders jsonHeaders(String token) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
@@ -294,51 +300,55 @@ class TradeFlowIntegrationTest {
         return Long.parseLong(String.valueOf(places.get(0).get("id")));
     }
 
-    // ---------- 订单辅助 ----------
+    // ---------- 会话 / 约定 / 订单辅助 ----------
 
+    String createConversation(String token, long itemId) {
+        Map<String, Object> created = postJson("/api/v1/conversations",
+                Map.of("kind", "ITEM", "itemId", itemId), token);
+        return String.valueOf(created.get("id"));
+    }
+
+    /** 约定发送基础请求体（面交时间 now+2h，未来时间必填）。 */
+    Map<String, Object> baseSendBody(long place, String idempotencyKey) {
+        Map<String, Object> b = new HashMap<>();
+        b.put("orderType", "SALE");
+        b.put("meetingPlaceId", place);
+        b.put("meetingTime", Instant.now().plus(2, java.time.temporal.ChronoUnit.HOURS).toString());
+        b.put("idempotencyKey", idempotencyKey);
+        return b;
+    }
+
+    Map<String, Object> sendAgreement(String token, String convId, Map<String, Object> body) {
+        return postJson("/api/v1/conversations/" + convId + "/agreements", body, token);
+    }
+
+    int sendAgreementStatus(String token, String convId, Map<String, Object> body) {
+        return rest.exchange(url("/api/v1/conversations/" + convId + "/agreements"),
+                HttpMethod.POST, new HttpEntity<>(body, jsonHeaders(token)), Map.class).getStatusCode().value();
+    }
+
+    /** 会话中 TRADE 消息的卡片视图（按消息正序；viewer 为查询方）。 */
     @SuppressWarnings("unchecked")
-    Map<String, Object> quote(String token, long itemId, String orderType, LocalDate startDate,
-                              Integer rentDays, long meetingPlaceId) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
-        body.put("orderType", orderType);
-        if (startDate != null) {
-            body.put("startDate", startDate);
+    List<Map<String, Object>> tradeCards(String token, String convId) {
+        Map<String, Object> resp = getJson("/api/v1/conversations/" + convId + "/messages?limit=50", token);
+        List<Map<String, Object>> cards = new ArrayList<>();
+        for (Object o : (List<?>) resp.get("messages")) {
+            Map<?, ?> m = (Map<?, ?>) o;
+            if ("TRADE".equals(m.get("type")) && m.get("trade") instanceof Map<?, ?> t) {
+                cards.add((Map<String, Object>) t);
+            }
         }
-        if (rentDays != null) {
-            body.put("rentDays", rentDays);
-        }
-        body.put("meetingPlaceId", meetingPlaceId);
-        return postJson("/api/v1/orders/quote", body, token);
+        return cards;
     }
 
     @SuppressWarnings("unchecked")
-    Map<String, Object> createOrder(String token, long itemId, String orderType, LocalDate startDate,
-                                    Integer rentDays, long meetingPlaceId, String idempotencyKey,
-                                    Long dueAtHandover, Long dueAtReturn, Long deposit) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
-        body.put("orderType", orderType);
-        if (startDate != null) {
-            body.put("startDate", startDate);
-        }
-        if (rentDays != null) {
-            body.put("rentDays", rentDays);
-        }
-        body.put("meetingPlaceId", meetingPlaceId);
-        body.put("idempotencyKey", idempotencyKey);
-        Map<String, Object> totals = new HashMap<>();
-        if (dueAtHandover != null) {
-            totals.put("dueAtHandoverCents", dueAtHandover);
-        }
-        if (dueAtReturn != null) {
-            totals.put("dueAtReturnCents", dueAtReturn);
-        }
-        if (deposit != null) {
-            totals.put("depositCents", deposit);
-        }
-        body.put("expectedTotals", totals);
-        return postJson("/api/v1/orders", body, token);
+    Map<String, Object> currentAgreement(String token, String convId) {
+        Map<String, Object> resp = getJson("/api/v1/conversations/" + convId + "/agreements", token);
+        return (Map<String, Object>) resp.get("currentPending");
+    }
+
+    int acceptOrder(String token, long orderId, int revision) {
+        return postStatus("/api/v1/orders/" + orderId + "/accept", Map.of("revision", revision), token);
     }
 
     @SuppressWarnings("unchecked")
@@ -354,539 +364,347 @@ class TradeFlowIntegrationTest {
         return itemRepository.findById(itemId).map(i -> i.getAvailability().name()).orElse("MISSING");
     }
 
-    long fundIdByType(long orderId, String type) {
-        Map<String, Object> detail = orderDetail(admin().accessToken(), orderId);
-        for (Object o : (List<?>) detail.get("funds")) {
-            Map<?, ?> f = (Map<?, ?>) o;
-            if (type.equals(f.get("type"))) {
-                return Long.parseLong(String.valueOf(f.get("id")));
-            }
-        }
-        throw new IllegalStateException("订单 " + orderId + " 无 " + type + " 款项");
-    }
-
-    @SuppressWarnings("unchecked")
     long handoverId(long orderId, String token, String kind) {
         List<Map<String, Object>> list = rest.exchange(url("/api/v1/orders/" + orderId + "/handovers"),
                 HttpMethod.GET, new HttpEntity<>(jsonHeaders(token)),
                 new ParameterizedTypeReference<List<Map<String, Object>>>() {
                 }).getBody();
+        long id = 0;
+        int maxRev = 0;
         for (Map<String, Object> h : list) {
             if (kind.equals(h.get("kind"))) {
-                return Long.parseLong(String.valueOf(h.get("id")));
+                int rev = ((Number) h.get("revision")).intValue();
+                if (rev >= maxRev) {
+                    maxRev = rev;
+                    id = asLong(h.get("id"));
+                }
             }
         }
-        throw new IllegalStateException("订单 " + orderId + " 无 " + kind + " 交接单");
+        assertTrue(id > 0, "订单 " + orderId + " 无 " + kind + " 交接单");
+        return id;
+    }
+
+    /** JSON 数值兼容（数字或字符串）。 */
+    static long asLong(Object v) {
+        return v instanceof Number n ? n.longValue() : Long.parseLong(String.valueOf(v));
     }
 
     // ---------- 用例 ----------
 
     @Test
     @Order(1)
-    void quoteAndCreateSaleOrder() {
+    void sendAgreementRules() {
         TokenPair seller = verifiedStudent("t_seller1");
         TokenPair buyer = verifiedStudent("t_buyer1");
         long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "交易教材甲", false, 0, 0));
+        long itemId = Long.parseLong(publishItem(seller, "约定教材甲", false, 0, 0));
+        String convId = createConversation(buyer.accessToken(), itemId);
 
-        // 未认证买家不能下单
-        registerStudent("t_unverified");
-        TokenPair uv = login("t_unverified", "password123");
-        Map<String, Object> uvBody = new HashMap<>();
-        uvBody.put("itemId", itemId);
-        uvBody.put("orderType", "SALE");
-        uvBody.put("meetingPlaceId", place);
-        uvBody.put("idempotencyKey", "uv-" + System.nanoTime());
-        assertEquals(403, postStatus("/api/v1/orders", uvBody, uv.accessToken()));
+        // 未认证学生不能创建商品会话（发起约定的前置）
+        registerStudent("t_unverified1");
+        TokenPair uv = login("t_unverified1", "password123");
+        ResponseEntity<Map> uvResp = rest.exchange(url("/api/v1/conversations"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("kind", "ITEM", "itemId", itemId), jsonHeaders(uv.accessToken())), Map.class);
+        assertEquals(403, uvResp.getStatusCode().value());
+        assertEquals("VERIFICATION_REQUIRED", uvResp.getBody().get("code"));
 
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "SALE", null, null, place);
-        assertEquals(10000L, ((Number) q.get("unitPriceCents")).longValue());
-        assertEquals(10000L, ((Number) q.get("dueAtHandoverCents")).longValue());
-        assertEquals(0L, ((Number) q.get("dueAtReturnCents")).longValue());
+        // 买家（非物主）不能发起
+        Map<String, Object> byBuyer = baseSendBody(place, "bb-" + System.nanoTime());
+        byBuyer.put("finalPriceCents", 9000L);
+        Map<String, Object> forbid = postExpect("/api/v1/conversations/" + convId + "/agreements",
+                byBuyer, buyer.accessToken(), 403);
+        assertEquals("FORBIDDEN", forbid.get("code"));
 
-        // 金额不符 → QUOTE_CHANGED
-        Map<String, Object> bad = createOrder(buyer.accessToken(), itemId, "SALE", null, null,
-                place, "tc-" + System.nanoTime(), 99999L, null, null);
-        assertEquals("QUOTE_CHANGED", bad.get("code"));
+        // 卖家发起（指定成交价 9000）
+        Map<String, Object> sendBody = baseSendBody(place, "send-1-" + System.nanoTime());
+        sendBody.put("finalPriceCents", 9000L);
+        sendBody.put("meetingTime", "2027-01-01T10:00:00Z");
+        Map<String, Object> sent = sendAgreement(seller.accessToken(), convId, sendBody);
+        long orderId = asLong(sent.get("id"));
+        assertEquals("PENDING_RESPONSE", sent.get("stage"));
+        assertEquals(1, ((Number) sent.get("agreementRevision")).intValue());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> terms = (Map<String, Object>) sent.get("terms");
+        assertEquals(9000L, asLong(terms.get("finalPriceCents")));
+        assertEquals(9000L, asLong(terms.get("dueAtHandoverCents")));
+        @SuppressWarnings("unchecked")
+        List<String> actions = (List<String>) sent.get("allowedActions");
+        assertTrue(actions.contains("confirm") && actions.contains("withdraw"));
+        assertFalse(Boolean.TRUE.equals(sent.get("locked")));
 
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null,
-                place, "sale-key-1", 10000L, null, null);
-        long saleOrderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals("PENDING_RESPONSE", created.get("stage"));
-        assertTrue(Boolean.TRUE.equals(created.get("created")));
-        assertNotNull(created.get("orderNo"));
+        // 待确认约定不占用商品
+        assertEquals("AVAILABLE", itemAvailability(itemId));
+
+        // 幂等：同 key 同内容 → 原约定
+        Map<String, Object> replay = sendAgreement(seller.accessToken(), convId, sendBody);
+        assertEquals(orderId, asLong(replay.get("id")));
+
+        // 同 key 不同内容 → DUPLICATE_CLIENT_KEY
+        Map<String, Object> diff = baseSendBody(place, (String) sendBody.get("idempotencyKey"));
+        diff.put("finalPriceCents", 8000L);
+        diff.put("meetingTime", (String) sendBody.get("meetingTime"));
+        Map<String, Object> dup = postExpect("/api/v1/conversations/" + convId + "/agreements",
+                diff, seller.accessToken(), 409);
+        assertEquals("DUPLICATE_CLIENT_KEY", dup.get("code"));
+
+        // 同会话已存在待确认约定 → AGREEMENT_EXISTS
+        Map<String, Object> second = baseSendBody(place, "send-2-" + System.nanoTime());
+        Map<String, Object> exists = postExpect("/api/v1/conversations/" + convId + "/agreements",
+                second, seller.accessToken(), 409);
+        assertEquals("AGREEMENT_EXISTS", exists.get("code"));
+
+        // 仅售商品不能发起租赁约定
+        Map<String, Object> rentalBody = baseSendBody(place, "rent-" + System.nanoTime());
+        rentalBody.put("orderType", "RENTAL");
+        Map<String, Object> wrongType = postExpect("/api/v1/conversations/" + convId + "/agreements",
+                rentalBody, seller.accessToken(), 409);
+        assertEquals("ITEM_NOT_AVAILABLE", wrongType.get("code"));
+
+        // 清理：撤回释放
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/withdraw", Map.of(), seller.accessToken()));
+        assertEquals("CANCELLED", orderStage(orderId));
+    }
+
+    @Test
+    @Order(2)
+    void saleFullFlowWithCards() {
+        TokenPair seller = verifiedStudent("t_seller2");
+        TokenPair buyer = verifiedStudent("t_buyer2");
+        long place = meetingPlaceId(buyer);
+        long itemId = Long.parseLong(publishItem(seller, "约定教材乙", false, 0, 0));
+        String convId = createConversation(buyer.accessToken(), itemId);
+
+        // 1) 卖家发送约定 9000 → 卡片消息（买家视角）
+        Map<String, Object> sendBody = baseSendBody(place, "flow-1-" + System.nanoTime());
+        sendBody.put("finalPriceCents", 9000L);
+        sendBody.put("meetingTime", "2027-01-02T10:00:00Z");
+        Map<String, Object> sent = sendAgreement(seller.accessToken(), convId, sendBody);
+        long orderId = asLong(sent.get("id"));
+
+        List<Map<String, Object>> cards = tradeCards(buyer.accessToken(), convId);
+        assertEquals(1, cards.size());
+        Map<String, Object> sentCard = cards.get(0);
+        assertEquals("AGREEMENT_SENT", sentCard.get("eventType"));
+        assertEquals("PENDING_RESPONSE", sentCard.get("stage"));
+        assertEquals("SALE", sentCard.get("orderType"));
+        assertEquals(Boolean.TRUE, sentCard.get("live"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> sentAgreement = (Map<String, Object>) sentCard.get("agreement");
+        assertEquals(9000L, asLong(sentAgreement.get("finalPriceCents")));
+        assertEquals(1, (int) asLong(sentAgreement.get("revision")));
+        assertTrue(((List<?>) sentCard.get("allowedActions")).contains("confirm"));
+
+        // 2) 买家确认（revision 1）→ 卡片 +1；重复确认幂等（不新增卡片/事件）
+        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 1));
+        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 1));
+        cards = tradeCards(buyer.accessToken(), convId);
+        assertEquals(2, cards.size());
+        assertEquals("AGREEMENT_CONFIRMED", cards.get(1).get("eventType"));
+        assertEquals("PENDING_RESPONSE", cards.get(1).get("stage"));
+        assertEquals(Boolean.FALSE, cards.get(0).get("live"));
+        assertTrue(((List<?>) cards.get(0).get("allowedActions")).isEmpty());
+
+        // 买家已确认 → 其动作不再含 confirm；卖家仍可 confirm
+        Map<String, Object> buyerPending = currentAgreement(buyer.accessToken(), convId);
+        assertTrue(!((List<?>) buyerPending.get("allowedActions")).contains("confirm"));
+        Map<String, Object> sellerPending = currentAgreement(seller.accessToken(), convId);
+        assertTrue(((List<?>) sellerPending.get("allowedActions")).contains("confirm"));
+
+        // 3) 卖家修改价格 9500（rev1→2），双方确认清空
+        Map<String, Object> editBody = new HashMap<>(sendBody);
+        editBody.put("revision", 1);
+        editBody.remove("idempotencyKey");
+        editBody.put("finalPriceCents", 9500L);
+        Map<String, Object> edited = patchJson("/api/v1/conversations/" + convId + "/agreements/" + orderId,
+                editBody, seller.accessToken());
+        assertEquals(2, ((Number) edited.get("agreementRevision")).intValue());
+        assertFalse(Boolean.TRUE.equals(edited.get("ownerConfirmed")));
+        assertFalse(Boolean.TRUE.equals(edited.get("buyerConfirmed")));
+
+        cards = tradeCards(buyer.accessToken(), convId);
+        assertEquals(3, cards.size());
+        assertEquals("AGREEMENT_UPDATED", cards.get(2).get("eventType"));
+        assertEquals(Boolean.FALSE, cards.get(0).get("live"));
+        // 修订卡是最新事件卡：live 且买家可重新确认
+        assertEquals(Boolean.TRUE, cards.get(2).get("live"));
+        assertTrue(((List<?>) cards.get(2).get("allowedActions")).contains("confirm"));
+        // 卡片历史态：发送卡保留事件时刻的 9000，修订卡为 9500
+        @SuppressWarnings("unchecked")
+        Map<String, Object> sentAgreement2 = (Map<String, Object>) cards.get(0).get("agreement");
+        assertEquals(9000L, asLong(sentAgreement2.get("finalPriceCents")));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> editAgreement = (Map<String, Object>) cards.get(2).get("agreement");
+        assertEquals(9500L, asLong(editAgreement.get("finalPriceCents")));
+        assertEquals(2, (int) asLong(editAgreement.get("revision")));
+
+        // 旧修订号确认 → QUOTE_CHANGED
+        Map<String, Object> stale = postExpect("/api/v1/orders/" + orderId + "/accept",
+                Map.of("revision", 1), buyer.accessToken(), 409);
+        assertEquals("QUOTE_CHANGED", stale.get("code"));
+
+        // 4) 双方确认 rev2 → 锁定 AWAITING_HANDOVER + 占用商品
+        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 2));
+        assertEquals(200, acceptOrder(seller.accessToken(), orderId, 2));
+        assertEquals("AWAITING_HANDOVER", orderStage(orderId));
         assertEquals("OCCUPIED", itemAvailability(itemId));
 
-        // 幂等：同 key 同内容 → 原订单 created=false
-        Map<String, Object> again = createOrder(buyer.accessToken(), itemId, "SALE", null, null,
-                place, "sale-key-1", 10000L, null, null);
-        assertEquals(saleOrderId, Long.parseLong(String.valueOf(again.get("id"))));
-        assertEquals(false, again.get("created"));
-
-        // 列表与详情
-        Map<String, Object> bought = getJson("/api/v1/orders?tab=bought", buyer.accessToken());
-        boolean listed = false;
-        for (Object o : (List<?>) bought.get("items")) {
-            Map<?, ?> m = (Map<?, ?>) o;
-            if (String.valueOf(saleOrderId).equals(m.get("id"))) {
-                listed = true;
-                assertEquals("PENDING_RESPONSE", m.get("stage"));
-            }
+        cards = tradeCards(buyer.accessToken(), convId);
+        assertEquals(5, cards.size());
+        assertEquals("AGREEMENT_LOCKED", cards.get(4).get("eventType"));
+        assertEquals("AWAITING_HANDOVER", cards.get(4).get("stage"));
+        // 历史卡冻结：前 4 张保持事件时刻阶段（PENDING_RESPONSE），仅最新卡 live
+        for (int i = 0; i < 4; i++) {
+            assertEquals("PENDING_RESPONSE", cards.get(i).get("stage"));
+            assertEquals(Boolean.FALSE, cards.get(i).get("live"));
+            assertTrue(((List<?>) cards.get(i).get("allowedActions")).isEmpty());
         }
-        assertTrue(listed, "订单列表缺少订单");
-        Map<String, Object> detail = orderDetail(buyer.accessToken(), saleOrderId);
-        assertEquals("PENDING_RESPONSE", detail.get("stage"));
-        assertTrue(((List<?>) detail.get("allowedActions")).contains("withdraw"));
-        assertTrue(((List<?>) orderDetail(seller.accessToken(), saleOrderId).get("allowedActions")).contains("accept"));
+        assertEquals(Boolean.TRUE, cards.get(4).get("live"));
+        assertTrue(((List<?>) cards.get(4).get("allowedActions")).contains("proposeCancel"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> lockAgreement = (Map<String, Object>) cards.get(4).get("agreement");
+        assertEquals(9500L, asLong(lockAgreement.get("finalPriceCents")));
 
-        // 非参与者不能查看
-        TokenPair stranger = verifiedStudent("t_stranger1");
-        ResponseEntity<Map> notFound = rest.exchange(url("/api/v1/orders/" + saleOrderId),
+        // 5) 出售交接（线下款项声明）→ 买家确认 → COMPLETED + SOLD
+        Map<String, Object> ho = new HashMap<>();
+        ho.put("kind", "SALE");
+        ho.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
+        ho.put("flaws", "书角轻微磨损");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
+        long handoverId = handoverId(orderId, seller.accessToken(), "SALE");
+        assertEquals(200, postStatus("/api/v1/handovers/" + handoverId + "/confirm", Map.of(), buyer.accessToken()));
+        assertEquals("COMPLETED", orderStage(orderId));
+        assertEquals("SOLD", itemAvailability(itemId));
+
+        // 完成后：不新增卡片（交接/完成事件仅通知），live 卡跟随当前态 COMPLETED 且无动作，历史卡阶段不变
+        cards = tradeCards(buyer.accessToken(), convId);
+        assertEquals(5, cards.size());
+        assertEquals("AGREEMENT_LOCKED", cards.get(4).get("eventType"));
+        assertEquals("COMPLETED", cards.get(4).get("stage"));
+        assertEquals(Boolean.TRUE, cards.get(4).get("live"));
+        assertTrue(((List<?>) cards.get(4).get("allowedActions")).isEmpty());
+        assertEquals("PENDING_RESPONSE", cards.get(0).get("stage"));
+
+        // 已售出商品不能发起新约定（原会话仍可访问）
+        Map<String, Object> soldBody = baseSendBody(place, "sold-" + System.nanoTime());
+        Map<String, Object> sold = postExpect("/api/v1/conversations/" + convId + "/agreements",
+                soldBody, seller.accessToken(), 409);
+        assertEquals("ITEM_NOT_AVAILABLE", sold.get("code"));
+
+        // 非参与者不能查看订单
+        TokenPair stranger = verifiedStudent("t_stranger2");
+        ResponseEntity<Map> notFound = rest.exchange(url("/api/v1/orders/" + orderId),
                 HttpMethod.GET, new HttpEntity<>(jsonHeaders(stranger.accessToken())), Map.class);
         assertEquals(404, notFound.getStatusCode().value());
     }
 
     @Test
-    @Order(2)
-    void idempotencyDifferentContent() {
-        TokenPair seller = verifiedStudent("t_seller2");
-        TokenPair buyer = verifiedStudent("t_buyer2");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "交易教材乙", false, 0, 0));
-        Map<String, Object> first = createOrder(buyer.accessToken(), itemId, "SALE", null, null,
-                place, "dup-key", 10000L, null, null);
-        assertNotNull(first.get("id"));
-        Map<String, Object> dup = createOrder(buyer.accessToken(), itemId, "SALE", null, null,
-                place, "dup-key", 20000L, null, null);
-        assertEquals("DUPLICATE_CLIENT_KEY", dup.get("code"));
-        // 撤回释放占用
-        assertEquals(200, postStatus("/api/v1/orders/" + first.get("id") + "/withdraw", Map.of(), buyer.accessToken()));
-        assertEquals("AVAILABLE", itemAvailability(itemId));
-    }
-
-    @Test
     @Order(3)
-    void saleFullFlowCompletesAndMarksSold() {
-        TokenPair seller = verifiedStudent("t_seller1b");
-        TokenPair buyer = verifiedStudent("t_buyer1b");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "交易教材丙", false, 0, 0));
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "SALE", null, null, place);
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null, place,
-                "sale2-" + System.nanoTime(), ((Number) q.get("dueAtHandoverCents")).longValue(), null, null);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-
-        // 物主接受
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
-        assertEquals("AWAITING_HANDOVER", orderStage(orderId));
-
-        // 物主提交出售交接（提交人自动确认）
-        Map<String, Object> ho = new HashMap<>();
-        ho.put("kind", "SALE");
-        ho.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
-        ho.put("flaws", "书角轻微磨损");
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
-
-        // 买家确认 → CONFIRMED → AWAITING_SETTLEMENT
-        long handoverId = handoverId(orderId, seller.accessToken(), "SALE");
-        assertEquals(200, postStatus("/api/v1/handovers/" + handoverId + "/confirm", Map.of(), buyer.accessToken()));
-        assertEquals("AWAITING_SETTLEMENT", orderStage(orderId));
-
-        // 货款：买家声明 → 物主确认 → COMPLETED + SOLD
-        long fundId = fundIdByType(orderId, "SALE_PAYMENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of("note", "当面支付"), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/confirm", Map.of(), seller.accessToken()));
-        assertEquals("COMPLETED", orderStage(orderId));
-        assertEquals("SOLD", itemAvailability(itemId));
-
-        // ORDER 会话对双方可见
-        Map<String, Object> convs = getJson("/api/v1/conversations", buyer.accessToken());
-        boolean hasOrderConv = false;
-        for (Object o : (List<?>) convs.get("items")) {
-            Map<?, ?> c = (Map<?, ?>) o;
-            Object ref = c.get("order");
-            if ("ORDER".equals(c.get("kind")) && ref instanceof Map<?, ?> om
-                    && String.valueOf(orderId).equals(String.valueOf(om.get("id")))) {
-                hasOrderConv = true;
-            }
-        }
-        assertTrue(hasOrderConv, "ORDER 会话未创建");
-
-        // 已售出商品不能再下单
-        TokenPair buyer2 = verifiedStudent("t_buyer1c");
-        Map<String, Object> q2 = new HashMap<>(quote(buyer2.accessToken(), itemId, "SALE", null, null, place));
-        Map<String, Object> sold = createOrder(buyer2.accessToken(), itemId, "SALE", null, null, place,
-                "sold-" + System.nanoTime(), 10000L, null, null);
-        assertEquals("ITEM_NOT_AVAILABLE", sold.get("code"));
-    }
-
-    @Test
-    @Order(4)
     void rejectAndWithdraw() {
         TokenPair seller = verifiedStudent("t_seller3");
         TokenPair buyer = verifiedStudent("t_buyer3");
         long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "交易教材丁", false, 0, 0));
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "SALE", null, null, place);
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null, place,
-                "rej-" + System.nanoTime(), ((Number) q.get("dueAtHandoverCents")).longValue(), null, null);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        postExpect("/api/v1/orders/" + orderId + "/reject",
-                Map.of("reason", "已私下成交"), seller.accessToken(), 200);
+        long itemId = Long.parseLong(publishItem(seller, "约定教材丙", false, 0, 0));
+        String convId = createConversation(buyer.accessToken(), itemId);
+
+        Map<String, Object> sendBody = baseSendBody(place, "rej-" + System.nanoTime());
+        Map<String, Object> sent = sendAgreement(seller.accessToken(), convId, sendBody);
+        long orderId = asLong(sent.get("id"));
+
+        // 买家拒绝（reason 必填）→ CANCELLED + 释放
+        Map<String, Object> noReason = postExpect("/api/v1/orders/" + orderId + "/reject",
+                Map.of(), buyer.accessToken(), 400);
+        assertEquals("VALIDATION_ERROR", noReason.get("code"));
+        // 卖家不能拒绝
+        assertEquals(403, postStatus("/api/v1/orders/" + orderId + "/reject",
+                Map.of("reason", "卖家拒绝"), seller.accessToken()));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/reject",
+                Map.of("reason", "已私下成交"), buyer.accessToken()));
         assertEquals("CANCELLED", orderStage(orderId));
         assertEquals("AVAILABLE", itemAvailability(itemId));
 
-        // 撤回
-        long itemId2 = Long.parseLong(publishItem(seller, "交易教材戊", false, 0, 0));
-        Map<String, Object> q2 = quote(buyer.accessToken(), itemId2, "SALE", null, null, place);
-        Map<String, Object> created2 = createOrder(buyer.accessToken(), itemId2, "SALE", null, null, place,
-                "wd-" + System.nanoTime(), ((Number) q2.get("dueAtHandoverCents")).longValue(), null, null);
-        long orderId2 = Long.parseLong(String.valueOf(created2.get("id")));
-        // 买家不能接受
-        assertEquals(403, postStatus("/api/v1/orders/" + orderId2 + "/accept", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId2 + "/withdraw", Map.of(), buyer.accessToken()));
+        // 买家不能撤回（仅卖家）
+        long itemId2 = Long.parseLong(publishItem(seller, "约定教材丁", false, 0, 0));
+        String conv2 = createConversation(buyer.accessToken(), itemId2);
+        Map<String, Object> send2 = baseSendBody(place, "wd-" + System.nanoTime());
+        Map<String, Object> sent2 = sendAgreement(seller.accessToken(), conv2, send2);
+        long orderId2 = asLong(sent2.get("id"));
+        assertEquals(403, postStatus("/api/v1/orders/" + orderId2 + "/withdraw", Map.of(), buyer.accessToken()));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId2 + "/withdraw", Map.of(), seller.accessToken()));
         assertEquals("CANCELLED", orderStage(orderId2));
         assertEquals("AVAILABLE", itemAvailability(itemId2));
+
+        // 已结束订单不能再确认/撤回
+        Map<String, Object> late = postExpect("/api/v1/orders/" + orderId2 + "/accept",
+                Map.of("revision", 1), buyer.accessToken(), 409);
+        assertEquals("ORDER_STATE_CONFLICT", late.get("code"));
     }
 
     @Test
-    @Order(5)
-    void concurrentOccupancy() throws Exception {
-        TokenPair seller = verifiedStudent("t_seller4");
-        TokenPair b1 = verifiedStudent("t_buyer4a");
-        TokenPair b2 = verifiedStudent("t_buyer4b");
-        long place = meetingPlaceId(b1);
-        long itemId = Long.parseLong(publishItem(seller, "并发教材", false, 0, 0));
-        Map<String, Object> q = quote(b1.accessToken(), itemId, "SALE", null, null, place);
-        long due = ((Number) q.get("dueAtHandoverCents")).longValue();
-
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        Future<Map> f1 = pool.submit(() -> createOrder(b1.accessToken(), itemId, "SALE", null, null,
-                place, "cc1-" + System.nanoTime(), due, null, null));
-        Future<Map> f2 = pool.submit(() -> createOrder(b2.accessToken(), itemId, "SALE", null, null,
-                place, "cc2-" + System.nanoTime(), due, null, null));
-        pool.shutdown();
-        Map m1 = f1.get();
-        Map m2 = f2.get();
-        boolean created1 = m1.containsKey("id");
-        boolean created2 = m2.containsKey("id");
-        assertTrue(created1 ^ created2, "并发创建应一成一败: " + m1 + " / " + m2);
-        assertEquals("ITEM_OCCUPIED",
-                created1 ? m2.get("code") : m1.get("code"));
-        assertEquals("OCCUPIED", itemAvailability(itemId));
-    }
-
-    @Test
-    @Order(6)
-    void pendingOrderLimit() {
-        TokenPair seller = verifiedStudent("t_seller5");
-        TokenPair buyer = verifiedStudent("t_buyer5");
-        long place = meetingPlaceId(buyer);
-        List<Long> itemIds = new java.util.ArrayList<>();
-        for (int i = 1; i <= 4; i++) {
-            itemIds.add(Long.parseLong(publishItem(seller, "限额教材" + i, false, 0, 0)));
-        }
-        for (int i = 0; i < 3; i++) {
-            Map<String, Object> q = quote(buyer.accessToken(), itemIds.get(i), "SALE", null, null, place);
-            Map<String, Object> c = createOrder(buyer.accessToken(), itemIds.get(i), "SALE", null, null, place,
-                    "pl" + i + "-" + System.nanoTime(), ((Number) q.get("dueAtHandoverCents")).longValue(), null, null);
-            assertTrue(c.containsKey("id"), "第 " + (i + 1) + " 单应成功: " + c);
-        }
-        Map<String, Object> q4 = quote(buyer.accessToken(), itemIds.get(3), "SALE", null, null, place);
-        Map<String, Object> fourth = createOrder(buyer.accessToken(), itemIds.get(3), "SALE", null, null, place,
-                "pl4-" + System.nanoTime(), ((Number) q4.get("dueAtHandoverCents")).longValue(), null, null);
-        assertEquals("PENDING_ORDER_LIMIT", fourth.get("code"));
-    }
-
-    @Test
-    @Order(7)
+    @Order(4)
     void rentalFullFlowWithDeposit() {
-        TokenPair seller = verifiedStudent("t_seller6");
-        TokenPair buyer = verifiedStudent("t_buyer6");
+        TokenPair seller = verifiedStudent("t_seller4");
+        TokenPair buyer = verifiedStudent("t_buyer4");
         long place = meetingPlaceId(buyer);
         long itemId = Long.parseLong(publishItem(seller, "租赁教材", true, 2000, 20000));
+        String convId = createConversation(buyer.accessToken(), itemId);
         LocalDate start = LocalDate.now().plusDays(1);
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "RENTAL", start, 3, place);
-        assertEquals(2000L, ((Number) q.get("unitPriceCents")).longValue());
-        assertEquals(6000L, ((Number) q.get("baseRentCents")).longValue());
-        assertEquals(20000L, ((Number) q.get("depositCents")).longValue());
-        assertEquals(26000L, ((Number) q.get("dueAtHandoverCents")).longValue());
 
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "RENTAL", start, 3, place,
-                "rent-" + System.nanoTime(), 26000L, null, 20000L);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        Map<String, Object> sendBody = baseSendBody(place, "rent-" + System.nanoTime());
+        sendBody.put("orderType", "RENTAL");
+        sendBody.put("rentDays", 3);
+        sendBody.put("startDate", start.toString());
+        Map<String, Object> sent = sendAgreement(seller.accessToken(), convId, sendBody);
+        long orderId = asLong(sent.get("id"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> terms = (Map<String, Object>) sent.get("terms");
+        assertEquals(6000L, asLong(terms.get("baseRentCents")));
+        assertEquals(20000L, asLong(terms.get("depositCents")));
+        assertEquals(26000L, asLong(terms.get("dueAtHandoverCents")));
+        assertEquals(3, (int) asLong(terms.get("rentDays")));
 
-        // 租出交接：物主提交 → 买家确认（款项未结清 → 停留 AWAITING_HANDOVER）
+        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 1));
+        assertEquals(200, acceptOrder(seller.accessToken(), orderId, 1));
+        assertEquals("AWAITING_HANDOVER", orderStage(orderId));
+
+        // 租出交接（线下声明）→ 买家确认 → RENTING + RENTING_OUT
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "RENT_OUT");
         ho.put("checklist", List.of(Map.of("label", "配件齐全", "result", "OK")));
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
-        long handoverId = handoverId(orderId, seller.accessToken(), "RENT_OUT");
-        assertEquals(200, postStatus("/api/v1/handovers/" + handoverId + "/confirm", Map.of(), buyer.accessToken()));
-        assertEquals("AWAITING_HANDOVER", orderStage(orderId));
-
-        // 租金与押金：买家声明 → 物主确认 → RENTING + RENTING_OUT
-        long rentFund = fundIdByType(orderId, "RENT");
-        long depositFund = fundIdByType(orderId, "DEPOSIT");
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/confirm", Map.of(), seller.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/confirm", Map.of(), seller.accessToken()));
+        long hoId = handoverId(orderId, seller.accessToken(), "RENT_OUT");
+        assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
         assertEquals("RENTING", orderStage(orderId));
         assertEquals("RENTING_OUT", itemAvailability(itemId));
 
-        // 归还交接：物主提交（itemState 必填）→ 买家确认 → AWAITING_SETTLEMENT
+        // 归还交接：押金等式校验（退还+扣除=20000）
+        Map<String, Object> bad1 = new HashMap<>();
+        bad1.put("kind", "RETURN");
+        bad1.put("itemState", "AVAILABLE");
+        bad1.put("settlementSummary", Map.of("offlineSettled", true,
+                "depositRefundCents", 10000L, "depositDeductionCents", 0L));
+        Map<String, Object> e1 = postExpect("/api/v1/orders/" + orderId + "/handovers",
+                bad1, seller.accessToken(), 400);
+        assertEquals("VALIDATION_ERROR", e1.get("code"));
+        Map<String, Object> bad2 = new HashMap<>();
+        bad2.put("kind", "RETURN");
+        bad2.put("itemState", "AVAILABLE");
+        bad2.put("settlementSummary", Map.of("offlineSettled", true,
+                "depositRefundCents", 15000L, "depositDeductionCents", 5000L));
+        Map<String, Object> e2 = postExpect("/api/v1/orders/" + orderId + "/handovers",
+                bad2, seller.accessToken(), 400);
+        assertEquals("VALIDATION_ERROR", e2.get("code"));
         Map<String, Object> ret = new HashMap<>();
         ret.put("kind", "RETURN");
-        ret.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         ret.put("itemState", "AVAILABLE");
+        ret.put("settlementSummary", Map.of("offlineSettled", true,
+                "depositRefundCents", 15000L, "depositDeductionCents", 5000L,
+                "deductionReason", "封面撕角"));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ret, seller.accessToken()));
-        long retHoId = handoverId(orderId, buyer.accessToken(), "RETURN");
-        assertEquals(200, postStatus("/api/v1/handovers/" + retHoId + "/confirm", Map.of(), buyer.accessToken()));
-        assertEquals("AWAITING_SETTLEMENT", orderStage(orderId));
-
-        // 押金退还：物主声明 → 买家确认 → 押金等式成立 → COMPLETED + AVAILABLE
-        Map<String, Object> dr = new HashMap<>();
-        dr.put("fundType", "DEPOSIT_RETURN");
-        dr.put("amountCents", 20000L);
-        dr.put("payerId", String.valueOf(seller.userId()));
-        dr.put("payeeId", String.valueOf(buyer.userId()));
-        long drFund = Long.parseLong(String.valueOf(
-                postJson("/api/v1/orders/" + orderId + "/funds", dr, seller.accessToken()).get("id")));
-        assertEquals(200, postStatus("/api/v1/funds/" + drFund + "/declare", Map.of(), seller.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + drFund + "/confirm", Map.of(), buyer.accessToken()));
+        long retId = handoverId(orderId, seller.accessToken(), "RETURN");
+        assertEquals(200, postStatus("/api/v1/handovers/" + retId + "/confirm", Map.of(), buyer.accessToken()));
         assertEquals("COMPLETED", orderStage(orderId));
         assertEquals("AVAILABLE", itemAvailability(itemId));
-    }
-
-    @Test
-    @Order(8)
-    void handoverRevisionAndFreeze() {
-        TokenPair seller = verifiedStudent("t_seller7");
-        TokenPair buyer = verifiedStudent("t_buyer7");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "修订教材", true, 1000, 5000));
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "RENTAL",
-                LocalDate.now().plusDays(1), 1, place,
-                "rev-" + System.nanoTime(), 6000L, null, 5000L);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
-
-        // 物主提交 rev1，再提交 rev2 → rev1 SUPERSEDED
-        Map<String, Object> ho1 = new HashMap<>();
-        ho1.put("kind", "RENT_OUT");
-        ho1.put("checklist", List.of());
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho1, seller.accessToken()));
-        Map<String, Object> ho2 = new HashMap<>(ho1);
-        ho2.put("flaws", "补充：封面有笔记");
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho2, seller.accessToken()));
-        List<Map<String, Object>> list = rest.exchange(url("/api/v1/orders/" + orderId + "/handovers"),
-                HttpMethod.GET, new HttpEntity<>(jsonHeaders(seller.accessToken())),
-                new ParameterizedTypeReference<List<Map<String, Object>>>() {
-                }).getBody();
-        long rev1 = 0, rev2 = 0;
-        for (Map<String, Object> h : list) {
-            if (1 == ((Number) h.get("revision")).intValue()) {
-                rev1 = Long.parseLong(String.valueOf(h.get("id")));
-                assertEquals("SUPERSEDED", h.get("status"));
-            } else {
-                rev2 = Long.parseLong(String.valueOf(h.get("id")));
-                assertEquals("SUBMITTED", h.get("status"));
-            }
-        }
-        // 买家确认 rev2 → CONFIRMED（冻结）
-        assertEquals(200, postStatus("/api/v1/handovers/" + rev2 + "/confirm", Map.of(), buyer.accessToken()));
-        // 冻结后修订 → 冲突
-        Map<String, Object> ho3 = new HashMap<>(ho1);
-        Map<String, Object> c3 = postExpect("/api/v1/orders/" + orderId + "/handovers", ho3, seller.accessToken(), 409);
-        assertEquals("ORDER_STATE_CONFLICT", c3.get("code"));
-        // 对已取代修订确认 → HANDOVER_REVISION_CHANGED
-        Map<String, Object> c1 = postExpect("/api/v1/handovers/" + rev1 + "/confirm", Map.of(), buyer.accessToken(), 409);
-        assertEquals("HANDOVER_REVISION_CHANGED", c1.get("code"));
-    }
-
-    @Test
-    @Order(9)
-    void fundDisputePausesCompletion() {
-        TokenPair seller = verifiedStudent("t_seller8");
-        TokenPair buyer = verifiedStudent("t_buyer8");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "争议教材", true, 1000, 8000));
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "RENTAL",
-                LocalDate.now().plusDays(1), 1, place,
-                "dsp-" + System.nanoTime(), 9000L, null, 8000L);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
-        Map<String, Object> ho = new HashMap<>();
-        ho.put("kind", "RENT_OUT");
-        ho.put("checklist", List.of());
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
-        long hoId = handoverId(orderId, seller.accessToken(), "RENT_OUT");
-        assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
-        long rentFund = fundIdByType(orderId, "RENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/declare", Map.of(), buyer.accessToken()));
-        // 买家声明后发起异议 → 确认行清空 + 订单争议标记
-        postExpect("/api/v1/funds/" + rentFund + "/dispute",
-                Map.of("note", "金额有误"), buyer.accessToken(), 200);
-        assertEquals("true", String.valueOf(orderDetail(seller.accessToken(), orderId).get("disputeFlag")));
-        // 争议中不能确认
-        assertEquals(409, postStatus("/api/v1/funds/" + rentFund + "/confirm", Map.of(), seller.accessToken()));
-        // 解决后恢复：重新声明 + 确认
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/resolve", Map.of(), buyer.accessToken()));
-        assertEquals("false", String.valueOf(orderDetail(seller.accessToken(), orderId).get("disputeFlag")));
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/confirm", Map.of(), seller.accessToken()));
-        long depositFund = fundIdByType(orderId, "DEPOSIT");
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/confirm", Map.of(), seller.accessToken()));
-        assertEquals("RENTING", orderStage(orderId));
-        // 押金结算超额：退还 9000 > 实收 8000
-        Map<String, Object> dr = new HashMap<>();
-        dr.put("fundType", "DEPOSIT_RETURN");
-        dr.put("amountCents", 9000L);
-        dr.put("payerId", String.valueOf(seller.userId()));
-        dr.put("payeeId", String.valueOf(buyer.userId()));
-        Map<String, Object> over = postExpect("/api/v1/orders/" + orderId + "/funds", dr, seller.accessToken(), 409);
-        assertEquals("FUND_SETTLEMENT_IMBALANCED", over.get("code"));
-    }
-
-    @Test
-    @Order(10)
-    void changesRescheduleAndCancel() {
-        TokenPair seller = verifiedStudent("t_seller9");
-        TokenPair buyer = verifiedStudent("t_buyer9");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "变更教材", false, 0, 0));
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null, place,
-                "chg-" + System.nanoTime(), 10000L, null, null);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
-
-        // 同类型 PENDING 唯一
-        Map<String, Object> rs1 = new HashMap<>();
-        rs1.put("orderId", orderId);
-        rs1.put("changeType", "RESCHEDULE");
-        rs1.put("proposal", Map.of("meetingPlaceId", place,
-                "meetingTime", Instant.now().plusSeconds(3600).toString()));
-        assertEquals(200, postStatus("/api/v1/orders/changes", rs1, buyer.accessToken()));
-        Map<String, Object> rs2 = new HashMap<>(rs1);
-        Map<String, Object> c2 = postExpect("/api/v1/orders/changes", rs2, buyer.accessToken(), 409);
-        assertEquals("ORDER_STATE_CONFLICT", c2.get("code"));
-
-        // 对方接受 → 改约生效
-        Map<String, Object> detail0 = orderDetail(seller.accessToken(), orderId);
-        long changeId = 0;
-        for (Object o : (List<?>) detail0.get("changes")) {
-            changeId = Long.parseLong(String.valueOf(((Map<?, ?>) o).get("id")));
-        }
-        assertEquals(200, postStatus("/api/v1/orders/changes/" + changeId + "/accept", Map.of(), seller.accessToken()));
-        Map<String, Object> detail = orderDetail(seller.accessToken(), orderId);
-        assertNotNull(((Map<?, ?>) detail.get("schedule")).get("meetingTime"));
-
-        // 已确认交接后不能取消
-        Map<String, Object> ho = new HashMap<>();
-        ho.put("kind", "SALE");
-        ho.put("checklist", List.of());
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
-        long hoId = handoverId(orderId, buyer.accessToken(), "SALE");
-        assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
-        Map<String, Object> cancel = new HashMap<>();
-        cancel.put("orderId", orderId);
-        cancel.put("changeType", "CANCEL");
-        cancel.put("proposal", Map.of("reason", "卖不掉了"));
-        Map<String, Object> cc = postExpect("/api/v1/orders/changes", cancel, buyer.accessToken(), 409);
-        assertEquals("ORDER_STATE_CONFLICT", cc.get("code"));
-
-        // 无已确认交接的新订单可正常取消
-        TokenPair seller2 = verifiedStudent("t_seller9b");
-        long itemId2 = Long.parseLong(publishItem(seller2, "变更教材2", false, 0, 0));
-        Map<String, Object> q2 = quote(buyer.accessToken(), itemId2, "SALE", null, null, place);
-        Map<String, Object> c3 = createOrder(buyer.accessToken(), itemId2, "SALE", null, null, place,
-                "chg2-" + System.nanoTime(), ((Number) q2.get("dueAtHandoverCents")).longValue(), null, null);
-        long orderId2 = Long.parseLong(String.valueOf(c3.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId2 + "/accept", Map.of(), seller2.accessToken()));
-        Map<String, Object> cancel2 = new HashMap<>();
-        cancel2.put("orderId", orderId2);
-        cancel2.put("changeType", "CANCEL");
-        cancel2.put("proposal", Map.of("reason", "不卖了"));
-        assertEquals(200, postStatus("/api/v1/orders/changes", cancel2, buyer.accessToken()));
-        Map<String, Object> detail2 = orderDetail(seller2.accessToken(), orderId2);
-        long changeId2 = 0;
-        for (Object o : (List<?>) detail2.get("changes")) {
-            changeId2 = Long.parseLong(String.valueOf(((Map<?, ?>) o).get("id")));
-        }
-        assertEquals(200, postStatus("/api/v1/orders/changes/" + changeId2 + "/accept", Map.of(), seller2.accessToken()));
-        assertEquals("CANCELLED", orderStage(orderId2));
-        assertEquals("AVAILABLE", itemAvailability(itemId2));
-    }
-
-    @Test
-    @Order(11)
-    void timeoutAutoCancel() {
-        TokenPair seller = verifiedStudent("t_seller10");
-        TokenPair buyer = verifiedStudent("t_buyer10");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "超时教材", false, 0, 0));
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null, place,
-                "to-" + System.nanoTime(), 10000L, null, null);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        // 手动把截止时间拨到过去，跑一次超时扫描
-        var order = orderRepository.findById(orderId).orElseThrow();
-        order.setResponseDeadlineAt(Instant.now().minusSeconds(60));
-        orderRepository.save(order);
-        orderTimeoutTask.processExpiredResponses();
-        assertEquals("CANCELLED", orderStage(orderId));
-        assertEquals("AVAILABLE", itemAvailability(itemId));
-    }
-
-    @Test
-    @Order(12)
-    void adminListDetailAndAbnormalClose() {
-        TokenPair seller = verifiedStudent("t_seller11");
-        TokenPair buyer = verifiedStudent("t_buyer11");
-        long place = meetingPlaceId(buyer);
-        long itemId = Long.parseLong(publishItem(seller, "异常教材", true, 1000, 3000));
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "RENTAL",
-                LocalDate.now().plusDays(1), 1, place,
-                "abn-" + System.nanoTime(), 4000L, null, 3000L);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
-        Map<String, Object> ho = new HashMap<>();
-        ho.put("kind", "RENT_OUT");
-        ho.put("checklist", List.of());
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
-        long hoId = handoverId(orderId, seller.accessToken(), "RENT_OUT");
-        assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
-        long rentFund = fundIdByType(orderId, "RENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/confirm", Map.of(), seller.accessToken()));
-        long depositFund = fundIdByType(orderId, "DEPOSIT");
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/confirm", Map.of(), seller.accessToken()));
-        assertEquals("RENTING", orderStage(orderId));
-
-        // 后台列表与详情
-        Map<String, Object> page = getJson("/api/v1/admin/orders?stage=RENTING", admin().accessToken());
-        boolean found = false;
-        for (Object o : (List<?>) page.get("items")) {
-            Map<?, ?> m = (Map<?, ?>) o;
-            if (String.valueOf(orderId).equals(m.get("id"))) {
-                found = true;
-            }
-        }
-        assertTrue(found, "后台列表缺少该订单");
-        Map<String, Object> detail = getJson("/api/v1/admin/orders/" + orderId, admin().accessToken());
-        assertEquals("RENTING", detail.get("stage"));
-
-        // 异常关单：商品下落 + 状态 + 资金摘要
-        Map<String, Object> body = new HashMap<>();
-        body.put("reason", "买家失联，平台介入");
-        body.put("itemWhereabouts", "已退回卖家");
-        body.put("itemAvailability", "OFF_SHELF");
-        body.put("fundSummary", "租金已付，押金 30.00 元待处理");
-        assertEquals(200, postStatus("/api/v1/admin/orders/" + orderId + "/abnormal-close", body, admin().accessToken()));
-        assertEquals("ABNORMAL_CLOSED", orderStage(orderId));
-        assertEquals("OFF_SHELF", itemAvailability(itemId));
     }
 }

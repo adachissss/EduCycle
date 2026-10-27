@@ -89,6 +89,8 @@ public class TradeAgreementService {
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),
                 req.rentDays(), req.startDate(), req.meetingPlaceId(), req.meetingTime(),
                 req.returnMeetingPlaceId(), req.returnMeetingTime(), req.agreementNote());
+        Instant responseDeadline = deadlineAt(t.meetingTime());
+        Map<String, Object> agreement = agreementSnapshot(t, responseDeadline);
 
         // 幂等前置：同 key 同内容返回原约定
         Optional<TradeOrder> existing = orderRepository.findByOwnerIdAndIdempotencyKey(sellerId, req.idempotencyKey());
@@ -118,10 +120,10 @@ public class TradeAgreementService {
         order.setOrderType(type);
         order.setStage(OrderStage.PENDING_RESPONSE);
         applyTerms(order, t);
-        order.setSnapshot(buildSnapshot(item, type, t));
+        order.setSnapshot(buildSnapshot(item, type, agreement));
         order.setIdempotencyKey(req.idempotencyKey());
         order.setAgreementRevision(1);
-        order.setResponseDeadlineAt(deadlineAt(t.meetingTime()));
+        order.setResponseDeadlineAt(responseDeadline);
         try {
             order = orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException ex) {
@@ -137,7 +139,7 @@ public class TradeAgreementService {
 
         long eventId = orderService.recordEvent(order, "AGREEMENT_SENT", null,
                 OrderStage.PENDING_RESPONSE.name(), sellerId, null,
-                Map.of("orderType", type.name(), "agreementRevision", 1));
+                Map.of("orderType", type.name(), "agreementRevision", 1, "agreement", agreement));
         orderService.notify(order, buyerId, "AGREEMENT_SENT", "AGREEMENT_SENT:" + eventId,
                 "收到交易约定", cardText(order, "发送了") + "，请查看并确认。", order.getId());
         sendCard(order, sellerId, "发送了" + kindName(type) + "约定", eventId);
@@ -166,20 +168,22 @@ public class TradeAgreementService {
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),
                 req.rentDays(), req.startDate(), req.meetingPlaceId(), req.meetingTime(),
                 req.returnMeetingPlaceId(), req.returnMeetingTime(), req.agreementNote());
+        Instant responseDeadline = deadlineAt(t.meetingTime());
+        Map<String, Object> agreement = agreementSnapshot(t, responseDeadline);
 
         applyTerms(order, t);
         Map<String, Object> snap = order.getSnapshot();
-        snap.put("agreement", agreementSnapshot(t));
+        snap.put("agreement", agreement);
         order.setSnapshot(snap);
         order.setAgreementRevision(order.getAgreementRevision() + 1);
         order.setOwnerConfirmedAt(null);
         order.setBuyerConfirmedAt(null);
-        order.setResponseDeadlineAt(deadlineAt(t.meetingTime()));
+        order.setResponseDeadlineAt(responseDeadline);
         orderService.saveOrder(order);
 
         long eventId = orderService.recordEvent(order, "AGREEMENT_UPDATED",
                 OrderStage.PENDING_RESPONSE.name(), OrderStage.PENDING_RESPONSE.name(),
-                actorId, null, Map.of("agreementRevision", order.getAgreementRevision()));
+                actorId, null, Map.of("agreementRevision", order.getAgreementRevision(), "agreement", agreement));
         orderService.notify(order, other(order, actorId), "AGREEMENT_UPDATED",
                 "AGREEMENT_UPDATED:" + eventId, "交易约定已修改",
                 cardText(order, "修改了") + "，此前的确认已失效，请重新确认。", order.getId());
@@ -343,13 +347,13 @@ public class TradeAgreementService {
         order.setReturnMeetingTime(t.returnMeetingTime());
     }
 
-    private Map<String, Object> buildSnapshot(Item item, OrderType type, Terms t) {
+    private Map<String, Object> buildSnapshot(Item item, OrderType type, Map<String, Object> agreement) {
         Map<String, Object> snap = orderService.buildSnapshot(item, type);
-        snap.put("agreement", agreementSnapshot(t));
+        snap.put("agreement", agreement);
         return snap;
     }
 
-    private static Map<String, Object> agreementSnapshot(Terms t) {
+    private static Map<String, Object> agreementSnapshot(Terms t, Instant responseDeadlineAt) {
         Map<String, Object> a = new LinkedHashMap<>();
         a.put("listPriceCents", t.listPriceCents());
         a.put("finalPriceCents", t.finalPriceCents());
@@ -365,6 +369,7 @@ public class TradeAgreementService {
         a.put("note", t.agreementNote());
         a.put("dueAtHandoverCents", t.dueAtHandoverCents());
         a.put("dueAtReturnCents", t.dueAtReturnCents());
+        a.put("responseDeadlineAt", responseDeadlineAt == null ? null : responseDeadlineAt.toString());
         return a;
     }
 
@@ -405,11 +410,11 @@ public class TradeAgreementService {
             return false;
         }
         if (type == OrderType.SALE) {
-            return e.getUnitPriceCents() != null && e.getUnitPriceCents() == t.finalPriceCents()
+            return e.getUnitPriceCents() != null && Objects.equals(e.getUnitPriceCents(), t.finalPriceCents())
                     && sameSchedule(e, t) && noteEquals(e, note);
         }
-        return e.getBaseRentCents() != null && e.getBaseRentCents() == t.baseRentCents()
-                && e.getDepositCents() == t.depositCents()
+        return e.getBaseRentCents() != null && Objects.equals(e.getBaseRentCents(), t.baseRentCents())
+                && Objects.equals(e.getDepositCents(), t.depositCents())
                 && Objects.equals(e.getRentDays(), t.rentDays())
                 && Objects.equals(e.getStartDate(), t.startDate())
                 && sameSchedule(e, t) && noteEquals(e, note);

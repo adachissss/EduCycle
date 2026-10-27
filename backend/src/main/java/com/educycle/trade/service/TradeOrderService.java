@@ -168,6 +168,10 @@ public class TradeOrderService {
         capabilityService.requireCanPerform(requireUser(actorId));
 
         boolean isOwner = order.getOwnerId().equals(actorId);
+        // 幂等：本人已确认当前修订（修改会清空双方确认）→ 不重复写事件/卡片
+        if ((isOwner ? order.getOwnerConfirmedAt() : order.getBuyerConfirmedAt()) != null) {
+            return;
+        }
         if (isOwner) {
             order.setOwnerConfirmedAt(Instant.now());
         } else {
@@ -182,9 +186,14 @@ public class TradeOrderService {
         orderRepository.save(order);
 
         String to = locked ? OrderStage.AWAITING_HANDOVER.name() : OrderStage.PENDING_RESPONSE.name();
-        Map<String, Object> details = locked
-                ? Map.of("agreementRevision", order.getAgreementRevision())
-                : Map.of("participant", isOwner ? "OWNER" : "BUYER");
+        Map<String, Object> details = new LinkedHashMap<>();
+        if (order.getSnapshot().get("agreement") instanceof Map<?, ?> a) {
+            details.put("agreement", a); // 卡片历史态：事件时刻的约定条件
+        }
+        details.put("agreementRevision", order.getAgreementRevision());
+        if (!locked) {
+            details.put("participant", isOwner ? "OWNER" : "BUYER");
+        }
         long eventId = recordEvent(order, locked ? "AGREEMENT_LOCKED" : "AGREEMENT_CONFIRMED",
                 OrderStage.PENDING_RESPONSE.name(), to, actorId, null, details);
         String body = locked
@@ -661,9 +670,15 @@ public class TradeOrderService {
         }
         boolean isOwner = o.getOwnerId().equals(viewerId);
         return switch (o.getStage()) {
-            case PENDING_RESPONSE -> isOwner
-                    ? List.of("confirm", "edit", "withdraw")
-                    : List.of("confirm", "edit", "reject");
+            case PENDING_RESPONSE -> {
+                // 已确认当前修订（修改会清空）→ 不再重复确认
+                boolean ownerConfirmed = o.getOwnerConfirmedAt() != null;
+                boolean buyerConfirmed = o.getBuyerConfirmedAt() != null;
+                if (isOwner) {
+                    yield ownerConfirmed ? List.of("edit", "withdraw") : List.of("confirm", "edit", "withdraw");
+                }
+                yield buyerConfirmed ? List.of("edit") : List.of("confirm", "edit", "reject");
+            }
             case AWAITING_HANDOVER -> isOwner
                     ? List.of("submitHandover", "proposeCancel")
                     : List.of("proposeCancel");
