@@ -854,11 +854,14 @@ export interface TradeCardView {
   /** 卡片摘要（与消息文本一致）。 */
   summary: string;
   orderType: string;
+  /** 事件时刻的阶段（最新事件即当前阶段）。 */
   stage: string;
   itemTitle: string;
   agreement: TradeCardAgreement | null;
   handover: TradeCardHandover | null;
   allowedActions: string[];
+  /** 是否该订单最新事件卡（可操作）；历史卡为 false。 */
+  live: boolean;
 }
 
 // —— 订单变更（已锁定约定仅支持取消申请） ——

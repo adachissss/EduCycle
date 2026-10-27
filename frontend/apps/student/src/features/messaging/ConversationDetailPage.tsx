@@ -512,10 +512,11 @@ export function ConversationDetailPage() {
         </Space>
       </Card>
 
-      {/* 待确认交易约定卡片（会话内展示；确认/修改/拒绝/撤回动作与订单入口） */}
+      {/* 待确认交易约定卡片（会话内展示；默认折叠，头部点击展开；确认/修改/拒绝/撤回动作与订单入口） */}
       {isItemConv && itemRef && currentPending && (
         <div style={{ flexShrink: 0 }}>
           <TradeAgreementCard
+            key={`${currentPending.id}:${currentPending.agreementRevision}`}
             agreement={currentPending}
             onEdit={() => openEditDrawer(currentPending)}
             onChanged={refreshAgreements}

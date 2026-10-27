@@ -87,6 +87,8 @@ export function TradeMessageCard({
   const a = card.agreement;
   const pending = card.stage === 'PENDING_RESPONSE';
   const actions = card.allowedActions ?? [];
+  /** 该订单最新事件卡（可操作）；历史卡为冻结记录，不显示实时确认状态。 */
+  const live = card.live;
 
   const onReject = () => {
     void reasonModal
@@ -190,7 +192,7 @@ export function TradeMessageCard({
           </Space>
         )}
 
-        {pending && a && (
+        {live && pending && a && (
           <Space size={4} wrap>
             <Tag color={a.ownerConfirmedAt ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
               卖家{a.ownerConfirmedAt ? '已确认' : '待确认'}
@@ -201,7 +203,7 @@ export function TradeMessageCard({
           </Space>
         )}
 
-        {pending && (
+        {live && pending && (
           <Alert
             type="info"
             showIcon
@@ -213,7 +215,7 @@ export function TradeMessageCard({
           />
         )}
 
-        {(pending || actions.length > 0) && (
+        {actions.length > 0 && (
           <Space wrap>
             {pending && actions.includes('confirm') && (
               <Button type="primary" size="small" loading={acceptMut.isPending} onClick={() => acceptMut.mutate()}>

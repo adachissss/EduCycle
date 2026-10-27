@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Descriptions, Modal, Space, Tag, Typography } from 'antd';
+import { DownOutlined, RightOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import {
   ORDER_STAGE_META,
@@ -162,6 +164,21 @@ export function TradeAgreementCard({
     },
   ];
 
+  /** 默认折叠：完整条件见会话内卡片；头部行点击展开。 */
+  const [collapsed, setCollapsed] = useState(true);
+  const canConfirm = pending && actions.includes('confirm');
+
+  const progressTags = pending && (
+    <Space size={4} wrap>
+      <Tag color={agreement.ownerConfirmed ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+        卖家{agreement.ownerConfirmed ? '已确认' : '待确认'}
+      </Tag>
+      <Tag color={agreement.buyerConfirmed ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
+        买家{agreement.buyerConfirmed ? '已确认' : '待确认'}
+      </Tag>
+    </Space>
+  );
+
   return (
     <Card
       size="small"
@@ -169,7 +186,10 @@ export function TradeAgreementCard({
       styles={{ body: { padding: 12 } }}
     >
       <Space direction="vertical" size={10} style={{ width: '100%' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+        <div
+          onClick={() => setCollapsed((c) => !c)}
+          style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+        >
           <Space size={8} wrap>
             <Typography.Text strong>{typeLabel}</Typography.Text>
             <StatusTag
@@ -186,71 +206,93 @@ export function TradeAgreementCard({
               第 {agreement.agreementRevision} 版{agreement.locked ? ' · 已锁定' : ''}
             </Tag>
           </Space>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            发起于 {formatDateTime(agreement.createdAt)}
-          </Typography.Text>
+          <Space size={4}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              发起于 {formatDateTime(agreement.createdAt)}
+            </Typography.Text>
+            {collapsed ? (
+              <RightOutlined style={{ fontSize: 10, color: '#bfbfbf' }} />
+            ) : (
+              <DownOutlined style={{ fontSize: 10, color: '#bfbfbf' }} />
+            )}
+          </Space>
         </div>
 
-        <Descriptions size="small" column={2} items={termsItems} />
-
-        {t.agreementNote && (
-          <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              约定说明：
-            </Typography.Text>
-            <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{t.agreementNote}</div>
-          </div>
-        )}
-
-        {pending && (
-          <Space size={4} wrap>
-            <Tag color={agreement.ownerConfirmed ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
-              卖家{agreement.ownerConfirmed ? '已确认' : '待确认'}
-            </Tag>
-            <Tag color={agreement.buyerConfirmed ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
-              买家{agreement.buyerConfirmed ? '已确认' : '待确认'}
-            </Tag>
+        {collapsed ? (
+          <Space size={6} wrap>
+            {progressTags}
+            {canConfirm && (
+              <Button
+                type="primary"
+                size="small"
+                loading={acceptMut.isPending}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  acceptMut.mutate();
+                }}
+              >
+                确认约定
+              </Button>
+            )}
+            <Button size="small" type="link" style={{ padding: 0 }} onClick={() => navigate(`/orders/${agreement.id}`)}>
+              查看订单 →
+            </Button>
           </Space>
-        )}
-        {pending && (
-          <Alert
-            type="info"
-            showIcon
-            message="等待双方确认同一修订，商品尚未锁定"
-            description={
-              t.responseDeadlineAt ? `超时时间 ${formatDateTime(t.responseDeadlineAt)}，届时自动取消` : undefined
-            }
-          />
-        )}
-        {!pending && !agreement.locked && (
-          <Alert type="info" showIcon message="约定已结束" />
-        )}
+        ) : (
+          <>
+            <Descriptions size="small" column={2} items={termsItems} />
 
-        <Space wrap>
-          {pending && actions.includes('confirm') && (
-            <Button type="primary" size="small" loading={acceptMut.isPending} onClick={() => acceptMut.mutate()}>
-              确认约定
-            </Button>
-          )}
-          {pending && actions.includes('edit') && (
-            <Button size="small" onClick={onEdit}>
-              修改约定
-            </Button>
-          )}
-          {pending && actions.includes('reject') && (
-            <Button size="small" danger loading={rejectMut.isPending} onClick={onReject}>
-              拒绝
-            </Button>
-          )}
-          {pending && actions.includes('withdraw') && (
-            <Button size="small" danger loading={withdrawMut.isPending} onClick={onWithdraw}>
-              撤回
-            </Button>
-          )}
-          <Button size="small" type="link" style={{ padding: 0 }} onClick={() => navigate(`/orders/${agreement.id}`)}>
-            查看订单 →
-          </Button>
-        </Space>
+            {t.agreementNote && (
+              <div>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  约定说明：
+                </Typography.Text>
+                <div style={{ whiteSpace: 'pre-wrap', fontSize: 13 }}>{t.agreementNote}</div>
+              </div>
+            )}
+
+            {progressTags}
+            {pending && (
+              <Alert
+                type="info"
+                showIcon
+                message="等待双方确认同一修订，商品尚未锁定"
+                description={
+                  t.responseDeadlineAt ? `超时时间 ${formatDateTime(t.responseDeadlineAt)}，届时自动取消` : undefined
+                }
+              />
+            )}
+            {!pending && !agreement.locked && (
+              <Alert type="info" showIcon message="约定已结束" />
+            )}
+
+            <Space wrap>
+              {pending && actions.includes('confirm') && (
+                <Button type="primary" size="small" loading={acceptMut.isPending} onClick={() => acceptMut.mutate()}>
+                  确认约定
+                </Button>
+              )}
+              {pending && actions.includes('edit') && (
+                <Button size="small" onClick={onEdit}>
+                  修改约定
+                </Button>
+              )}
+              {pending && actions.includes('reject') && (
+                <Button size="small" danger loading={rejectMut.isPending} onClick={onReject}>
+                  拒绝
+                </Button>
+              )}
+              {pending && actions.includes('withdraw') && (
+                <Button size="small" danger loading={withdrawMut.isPending} onClick={onWithdraw}>
+                  撤回
+                </Button>
+              )}
+              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => navigate(`/orders/${agreement.id}`)}>
+                查看订单 →
+              </Button>
+            </Space>
+          </>
+        )}
       </Space>
       {reasonModal.node}
     </Card>
