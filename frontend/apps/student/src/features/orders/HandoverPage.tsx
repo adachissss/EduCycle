@@ -10,7 +10,6 @@ import {
   Modal,
   Popconfirm,
   Radio,
-  Segmented,
   Space,
   Tag,
   Typography,
@@ -123,6 +122,8 @@ export function HandoverPage() {
   const [refundYuan, setRefundYuan] = useState<number | null>(null);
   const [deductYuan, setDeductYuan] = useState<number | null>(0);
   const [deductReason, setDeductReason] = useState('');
+  const [showValidation, setShowValidation] = useState(false);
+  const settlementRef = useRef<HTMLDivElement>(null);
   const aiTimerRef = useRef<number | null>(null);
 
   /** RETURN 且押金>0：需填写押金处理明细。 */
@@ -245,12 +246,12 @@ export function HandoverPage() {
     };
   };
   const settlementValid =
-    !needsDeposit ||
-    (offlineSettled &&
-      refundYuan != null &&
-      deductYuan != null &&
-      Math.abs((refundYuan + deductYuan) * 100 - depositCents) < 1 &&
-      (!deductYuan || deductYuan === 0 || deductReason.trim().length > 0));
+    offlineSettled &&
+    (!needsDeposit ||
+      (refundYuan != null &&
+        deductYuan != null &&
+        Math.abs((refundYuan + deductYuan) * 100 - depositCents) < 1 &&
+        (!deductYuan || deductYuan === 0 || deductReason.trim().length > 0)));
 
   const submitMut = useMutation({
     mutationFn: () =>
@@ -267,6 +268,7 @@ export function HandoverPage() {
     onSuccess: () => {
       message.success('交接单已提交，已自动确认');
       setEditing(false);
+      setShowValidation(false);
       refresh();
     },
     onError: (err) => {
@@ -314,7 +316,6 @@ export function HandoverPage() {
     ...fixedItems.map((label) => ({ label, ai: false })),
     ...aiItems.map((label) => ({ label, ai: true })),
   ];
-  const missingFixed = fixedItems.filter((label) => rows[label]?.result == null);
   const iAmSubmitter = detail ? detail.submittedBy === myId : false;
   const iConfirmed = detail ? (detail.confirmedBy ?? []).includes(myId ?? '') : false;
   const bothConfirmed =
@@ -333,16 +334,13 @@ export function HandoverPage() {
       }));
 
   const doSubmit = () => {
-    if (missingFixed.length > 0) {
-      message.warning(`还有 ${missingFixed.length} 项固定检查项未选择结果`);
-      return;
-    }
+    setShowValidation(true);
     if (k === 'RETURN' && iAmOwner && !itemState) {
-      message.warning('请选择归还后物品状态');
+      message.warning({ key: 'handover-validation', content: '请选择归还后物品状态' });
       return;
     }
     if (!settlementValid) {
-      message.warning('请完成线下结算声明（押金退还+扣减需与押金金额一致）');
+      settlementRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     submitMut.mutate();
@@ -430,7 +428,7 @@ export function HandoverPage() {
         {/* 检查项 */}
         <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
           <Space style={{ width: '100%', justifyContent: 'space-between', marginBottom: 10 }}>
-            <Typography.Text strong>检查项</Typography.Text>
+            <Typography.Text strong>检查项（选填）</Typography.Text>
             {!readOnly && canSubmit && (
               <Button
                 size="small"
@@ -442,6 +440,11 @@ export function HandoverPage() {
               </Button>
             )}
           </Space>
+          {!readOnly && (
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
+              按实际情况记录，未选择的项目表示未检查，不影响提交。
+            </Typography.Paragraph>
+          )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {allItems.map((item) => {
               // 只读态直接取已提交内容（detail.checklist），编辑/新建态取表单状态
@@ -466,20 +469,41 @@ export function HandoverPage() {
                     <Space size={6}>
                       <span style={{ fontSize: 13 }}>{item.label}</span>
                       {item.ai && <span style={{ color: '#722ed1', fontSize: 12 }}>AI 建议</span>}
+                      {!readOnly && row.result == null && (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>未检查</Typography.Text>
+                      )}
                     </Space>
                     {!readOnly && (
-                      <Segmented
-                        size="small"
-                        options={RESULT_OPTIONS}
-                        value={row.result ?? undefined}
-                        onChange={(v) =>
-                          setRows((p) => ({ ...p, [item.label]: { ...row, result: v as 'OK' | 'BAD' | 'NA' } }))
-                        }
-                      />
+                      <div
+                        role="radiogroup"
+                        aria-label={item.label}
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}
+                      >
+                        <Radio.Group
+                          size="small"
+                          optionType="button"
+                          buttonStyle="solid"
+                          options={RESULT_OPTIONS}
+                          value={row.result}
+                          onChange={(e) =>
+                            setRows((p) => ({ ...p, [item.label]: { ...row, result: e.target.value } }))
+                          }
+                        />
+                        {row.result != null && (
+                          <Button
+                            type="text"
+                            size="small"
+                            aria-label={`清除${item.label}的结果`}
+                            onClick={() => setRows((p) => ({ ...p, [item.label]: { ...row, result: null } }))}
+                          >
+                            清除
+                          </Button>
+                        )}
+                      </div>
                     )}
-                    {readOnly && row.result != null && (
-                      <span style={{ fontSize: 12, color: row.result === 'BAD' ? '#cf1322' : '#389e0d' }}>
-                        {{ OK: '无异常', BAD: '有异常', NA: '不适用' }[row.result]}
+                    {readOnly && (
+                      <span style={{ fontSize: 12, color: row.result == null ? '#8c8c8c' : row.result === 'BAD' ? '#cf1322' : '#389e0d' }}>
+                        {row.result == null ? '未检查' : { OK: '无异常', BAD: '有异常', NA: '不适用' }[row.result]}
                       </span>
                     )}
                   </div>
@@ -571,60 +595,67 @@ export function HandoverPage() {
                 </div>
               </div>
             )}
-            {needsDeposit && (
-              <div>
-                <Typography.Text strong style={{ fontSize: 13 }}>
-                  线下结算
-                </Typography.Text>
-                {!readOnly ? (
-                  <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <Checkbox checked={offlineSettled} onChange={(e) => setOfflineSettled(e.target.checked)}>
-                      确认款项已线下处理
-                    </Checkbox>
-                    {offlineSettled && (
-                      <>
-                        <Space size={8} wrap>
-                          <span style={{ fontSize: 13, color: '#6b7280' }}>退还押金（元）</span>
-                          <InputNumber
-                            min={0}
-                            max={depositCents / 100}
-                            step={1}
-                            precision={2}
-                            value={refundYuan}
-                            onChange={setRefundYuan}
-                            style={{ width: 130 }}
-                          />
-                          <span style={{ fontSize: 13, color: '#6b7280' }}>扣减押金（元）</span>
-                          <InputNumber
-                            min={0}
-                            max={Math.max(0, depositCents / 100 - (refundYuan ?? 0))}
-                            step={1}
-                            precision={2}
-                            value={deductYuan}
-                            onChange={setDeductYuan}
-                            style={{ width: 130 }}
-                          />
-                        </Space>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          押金合计 {formatCentsYuan(depositCents)}，退还+扣减需与之一致。
-                        </Typography.Text>
-                        {(deductYuan ?? 0) > 0 && (
-                          <Input
-                            value={deductReason}
-                            onChange={(e) => setDeductReason(e.target.value)}
-                            placeholder="扣减原因（必填，≤200 字）"
-                            maxLength={200}
-                            size="small"
-                          />
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : detail?.settlementSummary ? (
-                  <div style={{ marginTop: 6 }}>{settlementReadout(detail.settlementSummary)}</div>
-                ) : null}
-              </div>
-            )}
+            <div ref={settlementRef}>
+              <Typography.Text strong style={{ fontSize: 13 }}>
+                线下款项处理（必填）
+              </Typography.Text>
+              {!readOnly ? (
+                <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <Checkbox checked={offlineSettled} onChange={(e) => setOfflineSettled(e.target.checked)}>
+                    确认款项已线下处理
+                  </Checkbox>
+                  {showValidation && !settlementValid && (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      message={!offlineSettled
+                        ? '请勾选“确认款项已线下处理”'
+                        : '请核对押金明细：退还与扣减之和须等于押金，扣减时需填写原因'}
+                    />
+                  )}
+                  {needsDeposit && offlineSettled && (
+                    <>
+                      <Space size={8} wrap>
+                        <span style={{ fontSize: 13, color: '#6b7280' }}>退还押金（元）</span>
+                        <InputNumber
+                          min={0}
+                          max={depositCents / 100}
+                          step={1}
+                          precision={2}
+                          value={refundYuan}
+                          onChange={setRefundYuan}
+                          style={{ width: 130 }}
+                        />
+                        <span style={{ fontSize: 13, color: '#6b7280' }}>扣减押金（元）</span>
+                        <InputNumber
+                          min={0}
+                          max={Math.max(0, depositCents / 100 - (refundYuan ?? 0))}
+                          step={1}
+                          precision={2}
+                          value={deductYuan}
+                          onChange={setDeductYuan}
+                          style={{ width: 130 }}
+                        />
+                      </Space>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        押金合计 {formatCentsYuan(depositCents)}，退还+扣减需与之一致。
+                      </Typography.Text>
+                      {(deductYuan ?? 0) > 0 && (
+                        <Input
+                          value={deductReason}
+                          onChange={(e) => setDeductReason(e.target.value)}
+                          placeholder="扣减原因（必填，≤200 字）"
+                          maxLength={200}
+                          size="small"
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
+              ) : detail?.settlementSummary ? (
+                <div style={{ marginTop: 6 }}>{settlementReadout(detail.settlementSummary)}</div>
+              ) : null}
+            </div>
             <div>
               <Typography.Text strong style={{ fontSize: 13 }}>
                 备注
@@ -654,7 +685,7 @@ export function HandoverPage() {
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <div>
               <Typography.Text strong style={{ fontSize: 13 }}>
-                照片（≤9 张，单张 ≤5MB）
+                照片（选填，≤9 张，单张 ≤5MB）
               </Typography.Text>
               <div style={{ marginTop: 8 }}>
                 {!readOnly ? (
@@ -665,6 +696,7 @@ export function HandoverPage() {
                     maxCount={9}
                     maxMB={5}
                     image
+                    tip="可不上传，不影响提交。"
                   />
                 ) : (
                   <PhotoGrid fileIds={detail?.photoFileIds ?? []} />
@@ -674,7 +706,7 @@ export function HandoverPage() {
             <Divider style={{ margin: 0 }} />
             <div>
               <Typography.Text strong style={{ fontSize: 13 }}>
-                视频（≤2 个，单个 ≤50MB，mp4/mov/webm）
+                视频（选填，≤2 个，单个 ≤50MB，mp4/mov/webm）
               </Typography.Text>
               <div style={{ marginTop: 8 }}>
                 {!readOnly ? (
@@ -686,6 +718,7 @@ export function HandoverPage() {
                     maxMB={50}
                     accept="video/mp4,video/quicktime,video/webm"
                     image={false}
+                    tip="可不上传，不影响提交。"
                   />
                 ) : (
                   <VideoList fileIds={detail?.videoFileIds ?? []} />
