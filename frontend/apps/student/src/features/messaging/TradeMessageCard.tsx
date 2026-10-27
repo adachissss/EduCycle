@@ -242,7 +242,17 @@ export function TradeMessageCard({
                 size="small"
                 type="primary"
                 ghost
-                onClick={() => navigate(`/orders/${card.orderId}/handover`)}
+                onClick={() =>
+                  navigate(
+                    `/orders/${card.orderId}/handover/${
+                      card.stage === 'AWAITING_HANDOVER'
+                        ? card.orderType === 'RENTAL'
+                          ? 'RENT_OUT'
+                          : 'SALE'
+                        : 'RETURN'
+                    }`,
+                  )
+                }
               >
                 提交交接
               </Button>
