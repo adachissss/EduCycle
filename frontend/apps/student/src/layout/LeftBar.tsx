@@ -74,14 +74,31 @@ export function LeftBar({ collapsed, onCollapse, disabled, onLogout, onClose }: 
     return {
       key: m.key,
       icon: isChat && collapsed && chatCount > 0 ? <Badge dot offset={[2, 2]}>{m.icon}</Badge> : m.icon,
-      label: isChat ? (
-        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span>{m.label}</span>
-          <Badge count={chatCount} size="small" overflowCount={99} offset={[4, 0]} />
-        </span>
-      ) : (
-        m.label
-      ),
+      label: m.label,
+      // 右侧未读角标用 Menu 原生 extra 槽（行内右对齐、垂直居中、正常文档流）。
+      // 不用独立 <Badge>：其 count 为绝对定位锚点，会被菜单项 overflow:hidden 裁掉右半。
+      extra:
+        isChat && chatCount > 0 ? (
+          <span
+            style={{
+              height: 16,
+              minWidth: 16,
+              padding: '0 5px',
+              borderRadius: 8,
+              background: '#ff4d4f',
+              color: '#fff',
+              fontSize: 12,
+              lineHeight: 1,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {chatCount > 99 ? '99+' : chatCount}
+          </span>
+        ) : undefined,
       disabled: disabled && !m.readOnly,
       title: disabled && !m.readOnly ? '账号已停用' : undefined,
     };
