@@ -117,14 +117,25 @@ start_postgres() {
 
 start_backend() {
   local java_bin
-  if port_open 8080 && curl -s --max-time 2 http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
-    log "后端已在运行（8080）"
-    return 0
-  fi
   java_bin="$(find_java)" || die "未找到 Java 21+（可用 JAVA_HOME 指定），当前 jar 按 Java 21 编译"
 
-  # jar 缺失或落后于源码 → 重新打包
+  # jar 缺失或落后于源码 → 需要重新打包
+  local need_pack=0
   if [ ! -f "$BACKEND_JAR" ] || [ -n "$(find "$ROOT/backend/src" -type f \( -name '*.java' -o -name '*.yml' -o -name '*.sql' \) -newer "$BACKEND_JAR" -print -quit 2>/dev/null)" ]; then
+    need_pack=1
+  fi
+
+  if port_open 8080 && curl -s --max-time 2 http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+    if [ "$need_pack" = 1 ]; then
+      warn "后端在运行但 jar 落后于源码，重启以生效新构建…"
+      stop_port 8080 "后端"
+    else
+      log "后端已在运行（8080）"
+      return 0
+    fi
+  fi
+
+  if [ "$need_pack" = 1 ]; then
     warn "jar 缺失/落后于源码，重新打包（./gradlew bootJar）…"
     (cd "$ROOT/backend" && JAVA_HOME="$(dirname "$(dirname "$java_bin")")" ./gradlew bootJar -q)
   fi
