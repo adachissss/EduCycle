@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// 管理端 SPA：部署路径 /admin/，dev 端口 5174，/api 反代后端 8080。
+// 管理端 SPA：部署路径 /admin/，dev 端口 5184，/api 反代后端 8080。
 export default defineConfig({
   base: '/admin/',
   plugins: [
@@ -25,7 +25,7 @@ export default defineConfig({
   ],
   server: {
     host: true,
-    port: 5174,
+    port: 5184,
     // 局域网访问：放行所有 Host（IPv6/主机名访问不放行时 Vite 会返回 403）
     allowedHosts: true,
     proxy: {

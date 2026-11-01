@@ -45,8 +45,8 @@ const get = (name, dflt) => {
 const has = (name) => args.includes(name);
 
 const APPS = {
-  student: { origin: 'http://127.0.0.1:5173', base: '', sessionKey: 'educycle.student.session', defaultUser: 'stu_smoke' },
-  admin: { origin: 'http://127.0.0.1:5174', base: '/admin', sessionKey: 'educycle.admin.session', defaultUser: 'admin' },
+  student: { origin: 'http://127.0.0.1:5183', base: '', sessionKey: 'educycle.student.session', defaultUser: 'stu_smoke' },
+  admin: { origin: 'http://127.0.0.1:5184', base: '/admin', sessionKey: 'educycle.admin.session', defaultUser: 'admin' },
 };
 
 const app = APPS[get('--app', '')];

@@ -2,14 +2,14 @@
 # EduCycle 一键启动脚本（开发环境）
 #
 # 用法：
-#   ./deploy/start.sh            # 启动全部：PostgreSQL → 后端(8080) → 学生端(5173) → 管理端(5174)
+#   ./deploy/start.sh            # 启动全部：PostgreSQL → 后端(8080) → 学生端(5183) → 管理端(5184)
 #   ./deploy/start.sh status     # 查看各服务状态
 #   ./deploy/start.sh stop       # 停止前端与后端（PostgreSQL 保留数据、不停容器）
 #   ./deploy/start.sh stop-all   # 停止全部（含 PostgreSQL 容器）
 #
 # 说明：
 # - 幂等：已在运行的服务自动跳过；后端 jar 落后于源码时自动重新打包。
-# - 日志：deploy/logs/{backend,student,admin}.log；stop 按监听端口找进程（不依赖 PID 文件）。
+# - 日志：deploy/logs/{backend,student,admin}.log；按端口与进程工作目录识别本项目服务。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -57,6 +57,14 @@ find_java() {
 }
 
 port_open() { curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1"; }
+port_listening() { [ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]; }
+
+# 端口存在响应不代表属于本项目，启动、停止和状态查询均校验进程目录。
+port_owned_by() { # $1=端口 $2=预期工作目录
+  local pid
+  pid="$(pid_on_port "$1")"
+  [ -n "$pid" ] && [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$2" ]
+}
 
 wait_http() { # $1=port $2=名称 $3=秒
   local i
@@ -74,11 +82,19 @@ pid_on_port() {
   }'
 }
 
-stop_port() { # $1=端口 $2=名称
+stop_port() { # $1=端口 $2=名称 $3=预期工作目录
   local name="$2" pid
   pid="$(pid_on_port "$1")"
   if [ -z "$pid" ]; then
-    log "$name 未在运行（端口 $1 空闲）"
+    if port_listening "$1"; then
+      warn "$name 端口 $1 被其他程序占用，跳过停止"
+    else
+      log "$name 未在运行（端口 $1 空闲）"
+    fi
+    return 0
+  fi
+  if ! port_owned_by "$1" "$3"; then
+    warn "$name 端口 $1 被其他程序占用，跳过停止（pid $pid）"
     return 0
   fi
   kill "$pid" 2>/dev/null || true
@@ -118,6 +134,9 @@ start_postgres() {
 start_backend() {
   local java_bin
   java_bin="$(find_java)" || die "未找到 Java 21+（可用 JAVA_HOME 指定），当前 jar 按 Java 21 编译"
+  if port_listening 8080 && ! port_owned_by 8080 "$ROOT/backend"; then
+    die "后端端口 8080 被其他程序占用，请释放端口后重试"
+  fi
 
   # jar 缺失或落后于源码 → 需要重新打包
   local need_pack=0
@@ -128,7 +147,7 @@ start_backend() {
   if port_open 8080 && curl -s --max-time 2 http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
     if [ "$need_pack" = 1 ]; then
       warn "后端在运行但 jar 落后于源码，重启以生效新构建…"
-      stop_port 8080 "后端"
+      stop_port 8080 "后端" "$ROOT/backend"
     else
       log "后端已在运行（8080）"
       return 0
@@ -141,13 +160,16 @@ start_backend() {
   fi
 
   log "启动后端（$java_bin）…"
-  (cd "$ROOT/backend" && exec nohup "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1) &
+  (cd "$ROOT/backend" && exec setsid "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
   wait_http 8080 "backend" 60 || die "后端 60s 内未就绪，查看日志: $LOGS/backend.log"
   log "后端就绪（http://localhost:8080，日志 $LOGS/backend.log）"
 }
 
 start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
   local app="$1" port="$2" name="$3" path="$4"
+  if port_listening "$port" && ! port_owned_by "$port" "$app"; then
+    die "$name 端口 $port 被其他程序占用，请释放端口后重试"
+  fi
   if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${port}${path}"; then
     log "$name 已在运行（$port）"
     return 0
@@ -168,21 +190,21 @@ cmd_start() {
   log "=== EduCycle 启动开始（$(date '+%F %T')）==="
   start_postgres
   start_backend
-  start_frontend "$STUDENT_APP" 5173 "student" "/"
-  start_frontend "$ADMIN_APP"  5174 "admin"  "/admin/"
+  start_frontend "$STUDENT_APP" 5183 "student" "/"
+  start_frontend "$ADMIN_APP"  5184 "admin"  "/admin/"
   local lan_ip
   lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
   cat <<EOF
   ─────────────────────────────────────────────
-   本机    学生端 http://localhost:5173/
-           管理端 http://localhost:5174/admin/
+   本机    学生端 http://localhost:5183/
+           管理端 http://localhost:5184/admin/
            后端   http://localhost:8080 （健康检查 /actuator/health）
 
    局域网（同一 Wi-Fi 的手机/电脑，用本机 IP ${lan_ip:-?}）
-           学生端 http://${lan_ip:-<本机IP>}:5173/
-           管理端 http://${lan_ip:-<本机IP>}:5174/admin/
+           学生端 http://${lan_ip:-<本机IP>}:5183/
+           管理端 http://${lan_ip:-<本机IP>}:5184/admin/
            （前端经 /api 同源反代到 8080，局域网无需额外配置；
-             系统防火墙需放行 5173/5174/8080，当前防火墙未启用）
+             系统防火墙需放行 5183/5184/8080，当前防火墙未启用）
 
    测试账号（密码统一 Test123456）：
      admin      管理员（管理端）
@@ -202,14 +224,19 @@ cmd_status() {
   else
     printf '%-10s %-9s %s\n' "postgres" "5432" "未运行"
   fi
-  if curl -s --max-time 2 http://127.0.0.1:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
+  if port_listening 8080 && ! port_owned_by 8080 "$ROOT/backend"; then
+    printf '%-10s %-9s %s\n' "backend" "8080" "端口被其他程序占用"
+  elif curl -s --max-time 2 http://127.0.0.1:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
     printf '%-10s %-9s %s\n' "backend" "8080" "运行中"
   else
     printf '%-10s %-9s %s\n' "backend" "8080" "未运行"
   fi
-  for pair in "student|5173|/" "admin|5174|/admin/"; do
-    local name="${pair%%|*}"; local rest="${pair#*|}"; local port="${rest%%|*}"; local path="${rest#*|}"
-    if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${port}${path}"; then
+  for pair in "student|5183|/|$STUDENT_APP" "admin|5184|/admin/|$ADMIN_APP"; do
+    local name port path app
+    IFS='|' read -r name port path app <<< "$pair"
+    if port_listening "$port" && ! port_owned_by "$port" "$app"; then
+      printf '%-10s %-9s %s\n' "$name" "$port" "端口被其他程序占用"
+    elif curl -s -o /dev/null --max-time 2 "http://127.0.0.1:${port}${path}"; then
       printf '%-10s %-9s %s\n' "$name" "$port" "运行中"
     else
       printf '%-10s %-9s %s\n' "$name" "$port" "未运行"
@@ -218,9 +245,9 @@ cmd_status() {
 }
 
 cmd_stop() { # $1=all 时含 postgres
-  stop_port 5174 "管理端"
-  stop_port 5173 "学生端"
-  stop_port 8080 "后端"
+  stop_port 5184 "管理端" "$ADMIN_APP"
+  stop_port 5183 "学生端" "$STUDENT_APP"
+  stop_port 8080 "后端" "$ROOT/backend"
   if [ "${1:-}" = "all" ]; then
     docker stop "$PG_CONTAINER" >/dev/null 2>&1 && log "PostgreSQL 容器已停止" || log "PostgreSQL 容器未在运行"
   fi

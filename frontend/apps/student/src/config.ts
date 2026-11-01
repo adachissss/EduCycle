@@ -6,5 +6,5 @@ export const SESSION_KEY = 'educycle.student.session';
 
 /** 管理端入口：开发为独立 dev server，生产为同源 /admin/。 */
 const adminDevUrl = new URL('/admin/', window.location.href);
-adminDevUrl.port = '5174';
+adminDevUrl.port = '5184';
 export const ADMIN_URL = import.meta.env.DEV ? adminDevUrl.href : '/admin/';
