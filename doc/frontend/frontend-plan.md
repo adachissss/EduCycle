@@ -488,9 +488,9 @@
 ```text
 frontend/
 ├── apps/
-│   ├── student/                 # /，学生端 SPA（dev 5173）
+│   ├── student/                 # /，学生端 SPA（dev 5183）
 │   │   └── src/{layout,features,store,config}
-│   └── admin/                   # /admin/，管理端 SPA（dev 5174）
+│   └── admin/                   # /admin/，管理端 SPA（dev 5184）
 │       └── src/{layout,features,store,config}
 ├── packages/
 │   ├── api/                     # Axios 客户端（Bearer/刷新/错误归一）、接口函数、请求/响应类型

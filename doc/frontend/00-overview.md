@@ -59,7 +59,7 @@ frontend/
 ├── package.json                 # workspace 根（scripts：dev / build / preview）
 ├── pnpm-workspace.yaml
 ├── apps/
-│   ├── student/                 # 学生端 SPA，部署 /，dev 端口 5173
+│   ├── student/                 # 学生端 SPA，部署 /，dev 端口 5183
 │   │   ├── vite.config.ts       # base: /，proxy /api → :8080
 │   │   └── src/
 │   │       ├── main.tsx
@@ -69,7 +69,7 @@ frontend/
 │   │       │   └── <domain>/    #   queries.ts mutations.ts schema.ts 页面与局部组件
 │   │       ├── store/           # session（zustand）
 │   │       └── config/
-│   └── admin/                   # 管理端 SPA，部署 /admin/，dev 端口 5174
+│   └── admin/                   # 管理端 SPA，部署 /admin/，dev 端口 5184
 │       ├── vite.config.ts       # base: /admin/，proxy /api → :8080
 │       └── src/
 │           ├── layout/          # AppShell、分组 LeftBar、TopBar
@@ -212,7 +212,7 @@ frontend/
 
 ### 6.1 实例与请求
 
-- `baseURL = '/api/v1'`：开发环境由 Vite proxy 转发到 `http://localhost:8080`（两端 dev 端口 5173/5174，后端 CORS 已放行）；生产同源 `/api/`。
+- `baseURL = '/api/v1'`：开发环境由 Vite proxy 转发到 `http://localhost:8080`（两端 dev 端口 5183/5184，后端 CORS 已放行）；生产同源 `/api/`。
 - 请求拦截器：注入 `Authorization: Bearer <accessToken>` 与 `Content-Type: application/json`；文件上传用 `multipart/form-data`，文件读取响应类型 `blob`。
 - 响应拦截器保留业务错误体 `{code, message, traceId}`，归一为 `ApiError {code, message, traceId, status}`；不把业务错误转成普通字符串。
 
