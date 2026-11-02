@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Layout, Space, Tooltip, Typography } from 'antd';
-import { BellOutlined, MenuOutlined, MessageOutlined } from '@ant-design/icons';
+import { Badge, Layout, Popover, Space, Switch, Tooltip, Typography } from 'antd';
+import { BellOutlined, MenuOutlined, MessageOutlined, SettingOutlined } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getUnreadCount } from '@educycle/api';
 import { AvatarImage } from '@educycle/shared';
 import { useSession } from '../store/session';
 import { useChatUnread } from './useChatUnread';
+import { useChatReminder } from './useChatReminder';
 
 const TITLES: Array<[string, string]> = [
   ['/home', '首页'],
@@ -50,6 +51,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void }) {
   });
   // 聊天未读：15s 轮询（可见时），与侧栏/移动抽屉共享缓存（05 §5.3）
   const chatUnread = useChatUnread();
+  // 聊天新消息提醒（04 §2.3）：站内弹窗 + 标题闪烁；设置入口在本栏
+  const { settings: reminder, setSettings: setReminder } = useChatReminder();
 
   return (
     <Layout.Header
@@ -83,6 +86,39 @@ export function TopBar({ onOpenMenu }: { onOpenMenu?: () => void }) {
             <BellOutlined style={{ fontSize: 18, cursor: 'pointer' }} onClick={() => navigate('/notifications')} />
           </Badge>
         </Tooltip>
+        <Popover
+          trigger="click"
+          placement="bottomRight"
+          title="新消息提醒"
+          content={
+            <Space direction="vertical" size={10} style={{ minWidth: 180 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
+                <span style={{ fontSize: 13 }}>站内弹窗</span>
+                <Switch
+                  size="small"
+                  checked={reminder.popup}
+                  onChange={(v) => setReminder({ popup: v })}
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
+                <span style={{ fontSize: 13, color: reminder.popup ? undefined : '#bfbfbf' }}>提示音</span>
+                <Switch
+                  size="small"
+                  checked={reminder.sound}
+                  disabled={!reminder.popup}
+                  onChange={(v) => setReminder({ sound: v })}
+                />
+              </div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                仅提醒聊天新消息；默认弹窗开、声音关。
+              </Typography.Text>
+            </Space>
+          }
+        >
+          <Tooltip title="提醒设置">
+            <SettingOutlined style={{ fontSize: 18, cursor: 'pointer' }} />
+          </Tooltip>
+        </Popover>
         <span
           style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
           onClick={() => navigate('/profile')}
