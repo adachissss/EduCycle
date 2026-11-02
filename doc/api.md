@@ -68,7 +68,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 ### 2.1 认证
 
 - 登录成功后，私有接口一律携带 `Authorization: Bearer <accessToken>`（access TTL 2h）。
-- access 过期：`POST /api/v1/auth/refresh` 换新令牌对（refresh TTL 30d，每次刷新轮换，旧 refresh 立即吊销）。
+- access 过期：`POST /api/v1/auth/refresh` 换新令牌对（refresh TTL 30d；首次轮换后有固定 60 秒多标签页宽限，重复刷新不延长；强制撤销立即生效）。
 - 公开接口（无需令牌）：`/api/v1/auth/register`、`/api/v1/auth/login`、`/api/v1/auth/captcha`、`/api/v1/auth/refresh`、`/api/v1/auth/recovery/apply`、`/actuator/health`。
 - 其余 `/api/v1/**` 均需登录；`/api/v1/admin/**` 需 `ADMIN` 或 `REVIEWER` 角色（学生请求返回 403）。
 - 未登录/令牌无效 → `401 UNAUTHENTICATED`；未通过校园认证发布/发送约定 → `403 VERIFICATION_REQUIRED`；处罚限制操作 → `403 SANCTION_BLOCKED`。
@@ -139,8 +139,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | POST | /api/v1/auth/captcha | — | 获取数字图片验证码 `{scene: REGISTER\|LOGIN, username?}`（登录场景须带 username）→ `{captchaId, imageDataUrl, expiresAt}`（默认 120s，答案仅存服务端） |
 | POST | /api/v1/auth/register | — | `{username, password, nickname, captchaId, captchaAnswer}` → 201 `{id, username, nickname, authStatus}`；验证码开启时必填 |
 | POST | /api/v1/auth/login | — | `{username, password, captchaId?, captchaAnswer?}` → `{user, accessToken, refreshToken, accessExpiresAt}`；账号连续 3 次密码失败后要求验证码（15 分钟无失败/成功登录清除；第 3 次失败响应 `details.captchaRequired=true`，此后缺验证码 `CAPTCHA_REQUIRED`） |
-| POST | /api/v1/auth/refresh | — | `{refreshToken}` → 新令牌对（旧 refresh 吊销；重用已吊销令牌会吊销该用户全部 refresh） |
-| POST | /api/v1/auth/logout | 登录 | 吊销当前 refresh 令牌 |
+| POST | /api/v1/auth/refresh | — | `{refreshToken}` → 新令牌对；首次轮换后固定宽限 60 秒，强制撤销无宽限；重用失效令牌会撤销该用户全部 refresh |
+| POST | /api/v1/auth/logout | 登录 | 立即撤销该用户全部 refresh 令牌 |
 | POST | /api/v1/auth/recovery/apply | — | `{credential, newPassword}`：凭后台签发的恢复凭证自助改密 |
 | GET | /api/v1/me | 登录 | `{id, username, nickname, avatarFileId, authStatus, accountStatus, role, verification, activeSanctions}` |
 | PATCH | /api/v1/me | 登录 | `{nickname≤32?, avatarFileId?}`（头像需先上传，purpose=`avatar`） |

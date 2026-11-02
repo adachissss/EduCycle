@@ -78,6 +78,12 @@ class AuthFlowIntegrationTest {
     AppUserRepository userRepository;
 
     @Autowired
+    com.educycle.account.repository.RefreshTokenRepository refreshTokenRepository;
+
+    @Autowired
+    com.educycle.account.service.AuthService authService;
+
+    @Autowired
     com.educycle.infrastructure.file.FileAttachmentRepository attachmentRepository;
 
     /** 宽松错误处理：4xx/5xx 不抛异常，由测试断言状态码。 */
@@ -213,16 +219,64 @@ class AuthFlowIntegrationTest {
         String newRefresh = (String) refreshed.get("refreshToken");
         assertNotEquals(pair.refreshToken(), newRefresh);
 
-        // 重用旧令牌 → 401，且轮换后的新令牌也随之失效
+        var rotated = refreshTokenRepository.findByTokenHash(
+                com.educycle.account.service.JwtService.sha256Hex(pair.refreshToken())).orElseThrow();
+        var firstRotation = rotated.getRotatedAt();
+        assertTrue(firstRotation != null);
+        // 其他标签页在固定宽限内仍可刷新，首次轮换时间保持不变。
         org.springframework.http.ResponseEntity<Map> reuse = rest.exchange(url("/api/v1/auth/refresh"),
                 HttpMethod.POST, new HttpEntity<>(Map.of("refreshToken", pair.refreshToken()), jsonHeaders(null)),
                 Map.class);
-        assertEquals(401, reuse.getStatusCode().value());
+        assertEquals(200, reuse.getStatusCode().value());
+        rotated = refreshTokenRepository.findById(rotated.getId()).orElseThrow();
+        assertEquals(firstRotation, rotated.getRotatedAt());
 
-        org.springframework.http.ResponseEntity<Map> afterReuse = rest.exchange(url("/api/v1/auth/refresh"),
-                HttpMethod.POST, new HttpEntity<>(Map.of("refreshToken", newRefresh), jsonHeaders(null)),
-                Map.class);
-        assertEquals(401, afterReuse.getStatusCode().value());
+        // 直接设置宽限起点，无需等待；超出宽限重用会撤销全部后继令牌。
+        rotated.setRotatedAt(java.time.Instant.now().minusSeconds(61));
+        refreshTokenRepository.save(rotated);
+        assertEquals(401, refreshStatus(pair.refreshToken()));
+        assertEquals(401, refreshStatus(newRefresh));
+        assertEquals(401, refreshStatus((String) reuse.getBody().get("refreshToken")));
+    }
+
+    private int refreshStatus(String token) {
+        return rest.exchange(url("/api/v1/auth/refresh"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("refreshToken", token), jsonHeaders(null)), Map.class)
+                .getStatusCode().value();
+    }
+
+    @Test
+    @Order(13)
+    void logoutRevokesCurrentAndRotatedTokensImmediately() {
+        registerStudent("logout_user");
+        TokenPair pair = login("logout_user", "password123");
+        Map<String, Object> refreshed = postJson("/api/v1/auth/refresh",
+                Map.of("refreshToken", pair.refreshToken()), null);
+        assertEquals(204, rest.exchange(url("/api/v1/auth/logout"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("refreshToken", refreshed.get("refreshToken")),
+                        jsonHeaders((String) refreshed.get("accessToken"))), String.class)
+                .getStatusCode().value());
+        assertEquals(401, refreshStatus((String) refreshed.get("refreshToken")));
+        assertEquals(401, refreshStatus(pair.refreshToken()));
+    }
+
+    @Test
+    @Order(14)
+    void passwordRecoveryRevokesCurrentAndRotatedTokensImmediately() {
+        registerStudent("recovery_user");
+        TokenPair pair = login("recovery_user", "password123");
+        Map<String, Object> refreshed = postJson("/api/v1/auth/refresh",
+                Map.of("refreshToken", pair.refreshToken()), null);
+        long userId = userRepository.findByUsername("recovery_user").orElseThrow().getId();
+        createAdmin("admin_recovery");
+        var credential = authService.issueRecovery(userId,
+                userRepository.findByUsername("admin_recovery").orElseThrow().getId());
+        assertEquals(204, rest.exchange(url("/api/v1/auth/recovery/apply"), HttpMethod.POST,
+                new HttpEntity<>(Map.of("credential", credential.credential(), "newPassword", "newPassword123"),
+                        jsonHeaders(null)), String.class).getStatusCode().value());
+        assertEquals(401, refreshStatus(pair.refreshToken()));
+        assertEquals(401, refreshStatus((String) refreshed.get("refreshToken")));
+        assertTrue(login("recovery_user", "newPassword123").accessToken() != null);
     }
 
     @Test

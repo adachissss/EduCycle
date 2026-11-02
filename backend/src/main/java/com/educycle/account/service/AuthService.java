@@ -154,12 +154,12 @@ public class AuthService {
         return buildLoginResponse(user);
     }
 
-    /** 多标签页轮换宽限：最近 60s 内被轮换的令牌仍可再刷新一次（不触发全撤）。 */
+    /** 多标签页轮换宽限：首次轮换后 60 秒内可刷新，强制撤销的令牌无宽限。 */
     private static final java.time.Duration REFRESH_GRACE = java.time.Duration.ofSeconds(60);
 
     /**
-     * 刷新令牌：轮换；已吊销/过期令牌被再次使用 → 吊销该用户全部 refresh 令牌。
-     * 宽限窗口：宽限内被轮换（另一标签页抢先刷新）的令牌允许再次轮换，避免多标签页互踢。
+     * 刷新令牌：首次使用标记 rotatedAt；轮换宽限从首次使用起固定计算。
+     * 已强制撤销、过期或超出轮换宽限的令牌再次使用 → 撤销该用户全部 refresh。
      * 重用检测分支先执行 revokeAll 再抛异常：BizException 不触发回滚，保证吊销持久化。
      */
     @Transactional(noRollbackFor = BizException.class)
@@ -168,14 +168,14 @@ public class AuthService {
             throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌无效");
         }
         String hash = JwtService.sha256Hex(refreshTokenValue);
-        RefreshToken stored = refreshTokenRepository.findByTokenHash(hash)
+        RefreshToken stored = refreshTokenRepository.lockByTokenHash(hash)
                 .orElseThrow(() -> new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌无效"));
         Instant now = Instant.now();
-        boolean expired = stored.getExpiresAt().isBefore(now);
+        boolean expired = !stored.getExpiresAt().isAfter(now);
         boolean revoked = stored.getRevokedAt() != null;
-        boolean inGrace = revoked
-                && java.time.Duration.between(stored.getRevokedAt(), now).compareTo(REFRESH_GRACE) <= 0;
-        if (expired || (revoked && !inGrace)) {
+        boolean rotationExpired = stored.getRotatedAt() != null
+                && !now.isBefore(stored.getRotatedAt().plus(REFRESH_GRACE));
+        if (expired || revoked || rotationExpired) {
             refreshTokenRepository.revokeAll(stored.getUserId(), now);
             throw new BizException(ErrorCode.REFRESH_TOKEN_INVALID, "refresh 令牌已失效，请重新登录");
         }
@@ -184,8 +184,10 @@ public class AuthService {
         if (user.getAccountStatus() == AccountStatus.DISABLED) {
             throw new BizException(ErrorCode.FORBIDDEN, "账号已停用");
         }
-        stored.setRevokedAt(now);
-        refreshTokenRepository.save(stored);
+        if (stored.getRotatedAt() == null) {
+            stored.setRotatedAt(now);
+            refreshTokenRepository.save(stored);
+        }
         return buildTokenPair(user);
     }
 

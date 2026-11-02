@@ -97,11 +97,13 @@ create table if not exists refresh_token (
     user_id    bigint not null references app_user(id) on delete cascade,
     token_hash varchar(64) not null,
     expires_at timestamptz not null,
+    rotated_at timestamptz,
     revoked_at timestamptz,
     created_at timestamptz not null default now(),
     constraint uk_refresh_token_hash unique (token_hash)
 );
 create index if not exists idx_refresh_token_user on refresh_token (user_id);
+alter table refresh_token add column if not exists rotated_at timestamptz;
 
 create table if not exists account_recovery (
     id              bigint generated always as identity primary key,

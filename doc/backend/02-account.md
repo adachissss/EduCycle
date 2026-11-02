@@ -33,6 +33,7 @@ create table refresh_token (
     user_id    bigint not null references app_user(id) on delete cascade,
     token_hash varchar(64) not null,
     expires_at timestamptz not null,
+    rotated_at timestamptz,
     revoked_at timestamptz,
     created_at timestamptz not null default now(),
     constraint uk_refresh_token_hash unique (token_hash)
@@ -110,7 +111,7 @@ create unique index uk_campus_verification_approved
 
 #### POST /api/v1/auth/refresh — 刷新令牌
 - 请求 `{refreshToken}` → 响应 `{accessToken, refreshToken, accessExpiresAt}`
-- 规则：旧 refresh 吊销、签发新 refresh（轮换）。多标签页宽限：最近 60 秒内被轮换（另一标签页抢先刷新）的令牌允许再次轮换，不触发全撤；超出宽限或已过期的已吊销令牌再次使用 → 吊销该用户全部 refresh 令牌并返回 `REFRESH_TOKEN_INVALID`。
+- 规则：首次使用记录 `rotated_at` 并签发新 refresh。多标签页宽限从首次轮换起固定为 60 秒，重复刷新不延长；`revoked_at` 非空表示强制撤销，不享受宽限。重用强制撤销、过期或超出轮换宽限的令牌，会撤销该用户全部 refresh 并返回 `REFRESH_TOKEN_INVALID`。
 
 #### POST /api/v1/auth/logout — 登出
 - 请求 `{refreshToken}`（需登录态）→ 204；吊销该用户全部 refresh 令牌（登出重放旧令牌时，已轮换出的新令牌一并失效，防会话复活）。

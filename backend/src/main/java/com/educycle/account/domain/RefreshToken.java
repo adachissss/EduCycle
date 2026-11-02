@@ -33,6 +33,11 @@ public class RefreshToken {
     @Column(name = "expires_at", nullable = false)
     private Instant expiresAt;
 
+    /** 首次轮换时间；多标签页宽限从此时起算，重复刷新不延长。 */
+    @Column(name = "rotated_at")
+    private Instant rotatedAt;
+
+    /** 强制撤销时间；退出、改密、停用与重用检测均立即失效。 */
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
