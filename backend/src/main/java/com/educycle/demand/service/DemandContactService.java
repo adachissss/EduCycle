@@ -15,6 +15,7 @@ import com.educycle.demand.repository.DemandContactRepository;
 import com.educycle.demand.repository.RentalDemandRepository;
 import com.educycle.infrastructure.common.AccountStatus;
 import com.educycle.infrastructure.common.AuthStatus;
+import com.educycle.infrastructure.common.DemandContactPort;
 import com.educycle.infrastructure.common.NotificationEvent;
 import com.educycle.infrastructure.common.UserNotifier;
 import com.educycle.infrastructure.error.BizException;
@@ -37,7 +38,7 @@ import java.util.List;
  * 一个（需求, 物主）只有一条联系记录和一个会话；后续约定、订单、交接复用 05 租赁流程。
  */
 @Service
-public class DemandContactService {
+public class DemandContactService implements DemandContactPort {
 
     private final RentalDemandRepository demandRepository;
     private final DemandContactRepository contactRepository;
@@ -81,24 +82,15 @@ public class DemandContactService {
 
         DemandContact existing = contactRepository.findByDemandIdAndOwnerId(demandId, me).orElse(null);
         if (existing != null) {
-            // 先沟通（无商品）后再选择商品：升级为商品会话，后续约定仍可追溯来源需求
-            if (item != null && existing.getItemId() == null) {
-                long oldConversationId = existing.getConversationId();
-                Conversation conv = itemConversation(item, demand, me);
+            // 同一需求同一联系人始终只有一条求租沟通会话；重复联系只更新可选商品
+            if (item != null && !item.getId().equals(existing.getItemId())) {
                 existing.setItemId(item.getId());
-                existing.setConversationId(conv.getId());
                 contactRepository.save(existing);
-                conversationService.sendSystemMessage(oldConversationId,
-                        "已选择商品「" + item.getTitle() + "」，后续交易协商请在商品会话进行。");
-                notifier.notify(new NotificationEvent(demand.getPublisherId(), "DEMAND_CONTACT_ITEM",
-                        "DEMAND_CONTACT_ITEM:" + existing.getId(), "对方选择了商品",
-                        user.getNickname() + " 选择了「" + item.getTitle() + "」与你协商求租，请到商品会话继续。",
-                        "DEMAND", demandId));
             }
             return new ContactResult(toResponse(existing), false);
         }
 
-        Conversation conv = item != null ? itemConversation(item, demand, me) : demandConversation(demand, me);
+        Conversation conv = demandConversation(demand, me);
         DemandContact contact = new DemandContact();
         contact.setDemandId(demandId);
         contact.setOwnerId(me);
@@ -128,40 +120,16 @@ public class DemandContactService {
         return new ContactResult(toResponse(contact), true);
     }
 
-    /** 带商品联系：建/复用商品会话（同一商品同两人唯一），并写入来源需求。 */
-    private Conversation itemConversation(Item item, RentalDemand demand, long me) {
-        long p1 = Math.min(me, demand.getPublisherId());
-        long p2 = Math.max(me, demand.getPublisherId());
-        Conversation conv = conversationRepository
-                .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(Conversation.Kind.ITEM, item.getId(), p1, p2)
-                .orElseGet(() -> {
-                    Conversation c = new Conversation();
-                    c.setKind(Conversation.Kind.ITEM);
-                    c.setItemId(item.getId());
-                    c.setParticipant1Id(p1);
-                    c.setParticipant2Id(p2);
-                    c.setSourceDemandId(demand.getId());
-                    try {
-                        return conversationRepository.saveAndFlush(c);
-                    } catch (DataIntegrityViolationException ex) {
-                        return conversationRepository
-                                .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
-                                        Conversation.Kind.ITEM, item.getId(), p1, p2)
-                                .orElseThrow(() -> ex);
-                    }
-                });
-        // 会话绑定来源需求：为空或原需求已结束（商品归还后再次被联系）时更新为当前需求
-        if (conv.getSourceDemandId() == null || !conv.getSourceDemandId().equals(demand.getId())) {
-            boolean rebind = conv.getSourceDemandId() == null
-                    || demandRepository.findById(conv.getSourceDemandId())
-                    .map(old -> old.getStatus().terminal())
-                    .orElse(true);
-            if (rebind) {
-                conv.setSourceDemandId(demand.getId());
-                conversationRepository.save(conv);
+    /** 05 在求租沟通会话发起约定后回填实际商品（无联系记录时忽略）。 */
+    @Override
+    @Transactional
+    public void bindItem(long demandId, long contactorId, long itemId) {
+        contactRepository.findByDemandIdAndOwnerId(demandId, contactorId).ifPresent(c -> {
+            if (c.getItemId() == null || c.getItemId() != itemId) {
+                c.setItemId(itemId);
+                contactRepository.save(c);
             }
-        }
-        return conv;
+        });
     }
 
     /** 不带商品联系：建/复用求租沟通会话（同一需求同两人唯一，无商品，可先聊）。 */

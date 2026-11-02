@@ -61,7 +61,7 @@ export function AdminConversationDetailPage() {
   const agreementsQ = useQuery({
     queryKey: ['admin', 'agreements', id],
     queryFn: () => listAdminConversationAgreements(id!),
-    enabled: !!id && convQ.data?.kind === 'ITEM',
+    enabled: !!id && (convQ.data?.kind === 'ITEM' || convQ.data?.kind === 'DEMAND'),
     retry: false,
   });
 
@@ -267,7 +267,7 @@ export function AdminConversationDetailPage() {
       </Card>
 
       {/* 交易约定（商品会话；只读排查） */}
-      {conv.kind === 'ITEM' &&
+      {(conv.kind === 'ITEM' || conv.kind === 'DEMAND') &&
         (agreementsQ.data?.currentPending != null || (agreementsQ.data?.records.items.length ?? 0) > 0) && (
           <Card size="small" style={{ marginBottom: 12 }}>
             <Space direction="vertical" size={8} style={{ width: '100%' }}>

@@ -136,7 +136,7 @@ create table if not exists handover_confirmation (
 关键字段说明：
 
 - `order_no`：`OD` + 17 位时间戳 + 3 位随机数字，服务端生成，唯一约束冲突时重试。
-- `source_conversation_id`：发起约定的商品会话；交易卡片消息写回该会话。
+- `source_conversation_id`：发起约定的会话（ITEM 商品会话或 DEMAND 求租沟通会话）；交易卡片消息写回该会话；一笔交易只对应一个会话。
 - `buyer_id` / `owner_id`：`owner_id` 恒为商品物主、`buyer_id` 恒为会话另一方，不随发起人变化。
 - `initiator_id`：约定发起方（物主或买方）。发起方提交条款即确认自己那一份；对方确认同一修订后锁定。
 - `uk_order_idempotency (initiator_id, idempotency_key)`：幂等键归发起方。
@@ -196,16 +196,16 @@ stateDiagram-v2
 
 ## 3. 接口
 
-### 3.1 交易约定（商品会话内发起，出售/租赁统一）
+### 3.1 交易约定（商品会话 / 求租沟通会话内发起，出售/租赁统一）
 
 #### POST /api/v1/conversations/{id}/agreements — 发送约定
-- 请求：`{orderType: SALE|RENTAL, finalPriceCents?（SALE，分）, baseRentCents?（RENTAL，分）, depositCents?（RENTAL）, rentDays?（RENTAL）, startDate?（RENTAL）, meetingPlaceId, meetingTime, returnMeetingPlaceId?（RENTAL，缺省同面交点）, returnMeetingTime?（RENTAL，缺省=面交时刻+租期）, agreementNote?≤200, sourceDemandId?, idempotencyKey}`
-- 发起资格：`ITEM` 会话任一参与者（物主或买方），认证通过、账号未停用；`ORDER` 会话不适用。
-- 订单归属：`owner_id` 恒为商品物主、`buyer_id` 恒为会话另一方；`initiator_id` 记录发起方，`initiatedBy` 为 `OWNER|BUYER`。
+- 请求：`{orderType: SALE|RENTAL, itemId?（DEMAND 必填）, finalPriceCents?（SALE，分）, baseRentCents?（RENTAL，分）, depositCents?（RENTAL）, rentDays?（RENTAL）, startDate?（RENTAL）, meetingPlaceId, meetingTime, returnMeetingPlaceId?（RENTAL，缺省同面交点）, returnMeetingTime?（RENTAL，缺省=面交时刻+租期）, agreementNote?≤200, sourceDemandId?, idempotencyKey}`
+- 发起资格：`ITEM` 会话任一参与者（物主或买方）；`DEMAND` 会话仅联系人物主（必须在请求中 `itemId` 选择自己的在租商品）；`ORDER` 会话不适用。认证通过、账号未停用。
+- 订单归属：`owner_id` 恒为商品物主、`buyer_id` 恒为会话另一方；`initiator_id` 记录发起方，`initiatedBy` 为 `OWNER|BUYER`。`DEMAND` 会话要求 `buyer_id` 为求租需求发布者。
 - 前置（按序）：幂等前置（同 key 同内容返回原约定，不同内容 `DUPLICATE_CLIENT_KEY`）→ 限流（ORDER_CREATE，按发起人计）→ 认证通过/禁新单处罚（`VERIFICATION_REQUIRED` / `SANCTION_BLOCKED`）→ 求租需求可用（如带 `sourceDemandId`，`DEMAND_NOT_ACTIVE`，文案区分已成交/已过期）→ 同会话无其他待确认约定（`AGREEMENT_EXISTS`）。
-- 校验：商品 `APPROVED` 且 `AVAILABLE`（`SOLD` → `ITEM_NOT_AVAILABLE`，其他占用 → `ITEM_OCCUPIED`）；交易方式与商品一致（不可售时发 SALE → `ITEM_NOT_AVAILABLE`）；`finalPriceCents > 0` / `baseRentCents > 0`、`depositCents ≥ 0`；租期校验（`startDate ≥ 今天`、`1 ≤ rentDays ≤ 30`、商品 `minRentDays/maxRentDays`）；面交点有效、交接时间不早于当前。
+- 校验：商品 `APPROVED` 且 `AVAILABLE`（`SOLD` → `ITEM_NOT_AVAILABLE`，其他占用 → `ITEM_OCCUPIED`）；`DEMAND` 会话必须有 `itemId`、商品属于发起人、启用出租、仅支持 RENTAL；`ITEM` 会话交易方式与商品一致（不可售时发 SALE → `ITEM_NOT_AVAILABLE`）；`finalPriceCents > 0` / `baseRentCents > 0`、`depositCents ≥ 0`；租期校验（`startDate ≥ 今天`、`1 ≤ rentDays ≤ 30`、商品 `minRentDays/maxRentDays`）；面交点有效、交接时间不早于当前。
 - 金额两段：`dueAtHandoverCents` = SALE 最终价 / RENTAL 总租金+押金；`dueAtReturnCents` 当前恒为 0（线下处理，平台无服务费代收）。
-- 事务内创建订单：stage = PENDING_RESPONSE、`agreement_revision = 1`、`response_deadline_at = min(now+24h, meetingTime)`、`source_conversation_id` = 会话、`initiator_id` = 发起人、写快照；发起方提交即记录本人确认。**商品不占用**（双方确认才占用）。
+- 事务内创建订单：stage = PENDING_RESPONSE、`agreement_revision = 1`、`response_deadline_at = min(now+24h, meetingTime)`、`source_conversation_id` = 会话、`item_id` = ITEM 会话商品 / DEMAND 请求 `itemId`、`initiator_id` = 发起人、写快照；发起方提交即记录本人确认。**商品不占用**（双方确认才占用）。
 - 同事务：事件 `AGREEMENT_SENT`（含 `initiatorId` / `initiatedBy`）+ 通知对方 + 写交易卡片消息（messaging，见 §4.3）。
 
 #### PATCH /api/v1/conversations/{id}/agreements/{agreementId} — 修改约定
@@ -215,7 +215,7 @@ stateDiagram-v2
 
 #### GET /api/v1/conversations/{id}/agreements — 约定记录
 - 查询参数 `page/size`；参与者。
-- 响应 `{records: Page<Summary>, currentPending: Summary|null}`；`Summary`：`{id, orderNo, orderType, stage, terms{listPriceCents, finalPriceCents, baseRentCents, depositCents, rentDays, startDate, returnDueDate, meetingPlaceId/Time, returnMeetingPlaceId/Time, dueAtHandoverCents, responseDeadlineAt, agreementNote}, agreementRevision, initiatorId, initiatedBy, ownerConfirmed, buyerConfirmed, locked, createdAt, allowedActions}`。
+- 响应 `{records: Page<Summary>, currentPending: Summary|null}`；`Summary`：`{id, orderNo, orderType, stage, terms{listPriceCents, finalPriceCents, baseRentCents, depositCents, rentDays, startDate, returnDueDate, meetingPlaceId/Time, returnMeetingPlaceId/Time, dueAtHandoverCents, responseDeadlineAt, agreementNote}, itemId, itemTitle, agreementRevision, initiatorId, initiatedBy, ownerConfirmed, buyerConfirmed, locked, createdAt, allowedActions}`。
 - `allowedActions`（PENDING_RESPONSE）：发起方 `[withdraw, edit]`（对方修改导致本人确认失效时补 `confirm`），对方 `[confirm, edit, reject]`（已确认则 `[edit]`）；AWAITING_HANDOVER / RENTING / AWAITING_RETURN：双方 `[submitHandover?, proposeCancel]`（submitHandover 仅可提交方）；终态 `[]`。
 - `currentPending` = 该会话当前待双方确认的约定（至多 1 条）。
 
@@ -387,6 +387,7 @@ stateDiagram-v2
 - 押金部分退还、部分扣减：退还+扣减=押金，扣减有原因，写交接单 `settlement_summary`，不产生平台款项行。
 - 租出中不能出售（商品不可再被新约定占用）；售出后不再流转。
 - 买卖任一方在商品会话发起约定：订单物主/买方归属不随发起人变化，`initiatedBy` 正确；对同一幂等键重复提交返回原约定，同 key 不同内容 `DUPLICATE_CLIENT_KEY`。
+- 求租沟通会话内发起约定：必须选择自己的在租商品，订单 `source_conversation_id` 为该 DEMAND 会话，商品记录在 `item_id`；同一需求同一联系人的沟通/约定/订单始终一个会话。
 - 发起方撤回成功、非发起方拒绝成功；拒绝/撤回后任一方可重新发起；同会话至多一个待确认约定（`AGREEMENT_EXISTS`）。
 - 修改约定后旧确认失效，双方确认同一修订后锁定。
 - 异常关闭后物品去向、资金说明可查；有争议或去向不明的商品保持下架。

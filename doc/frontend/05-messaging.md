@@ -22,7 +22,7 @@
 |---|---|
 | `GET /api/v1/conversations?page&size` | 会话列表 |
 | `GET /api/v1/conversations/{id}` | 详情头部（对方/关联对象/最近一条） |
-| `POST /api/v1/conversations`（kind=ITEM/ORDER，幂等） | 商品详情“联系物主”、订单详情“联系对方” |
+| `POST /api/v1/conversations`（kind=ITEM/ORDER，幂等） | 商品详情“联系物主”；订单详情“联系对方”优先来源会话，仅历史订单才建 ORDER |
 | `GET /api/v1/conversations/{id}/messages?beforeId\|afterId&limit` | 消息加载 / 拉新 / 翻历史 |
 | `POST /api/v1/conversations/{id}/messages` | 发送（text 或 fileId，`clientMsgId`） |
 | `POST /api/v1/conversations/{id}/read` | 已读（上报最大已展示消息 id） |
@@ -38,7 +38,7 @@
 |---|---|
 | `GET /api/v1/admin/conversations?kind&participantId&page&size` | 监管列表 |
 | `GET /api/v1/admin/conversations/{id}` | 监管详情头部（双方/关联对象/最近一条） |
-| `GET /api/v1/admin/conversations/{id}/agreements` | 商品会话的交易约定记录（只读排查） |
+| `GET /api/v1/admin/conversations/{id}/agreements` | 商品/求租沟通会话的交易约定记录（只读排查） |
 | `GET /api/v1/admin/conversations/{id}/messages?beforeId&limit` | 全量消息（含 HIDDEN 原文） |
 | `POST /api/v1/admin/messages/{id}/hide` | 隐藏（原因必填） |
 | `POST /api/v1/admin/messages/{id}/show` | 恢复 |
@@ -48,7 +48,7 @@
 ### 3.1 会话列表 `/conversations`
 
 - 数据：`GET /conversations`（服务端按最近消息时间倒序）。
-- 行：对方头像 + 昵称；会话标题（ITEM：商品标题 + 首图缩略；ORDER：订单号 + 商品标题）；最近一条消息摘要（TEXT 显示文本、IMAGE 显示“[图片]”、被隐藏显示“[已隐藏消息]”）；未读数角标（`unreadCount`）；时间。
+- 行：对方头像 + 昵称；会话标题（ITEM：商品标题 + 首图缩略；DEMAND：求租 + 需求标题；ORDER：订单号 + 商品标题）；最近一条消息摘要（TEXT 显示文本、IMAGE 显示“[图片]”、被隐藏显示“[已隐藏消息]”）；未读数角标（`unreadCount`）；时间。
 - 点击 → `/conversations/:id`；进入时不立即清零未读（以详情页已读为准）。
 - 会话创建入口（幂等，不产生重复会话）：
   - 商品详情“联系物主”：`POST /conversations {kind: ITEM, itemId}` → 成功直接跳详情页；
@@ -64,19 +64,19 @@
 **会话类型**
 
 - `ITEM` 商品咨询（关联商品）、`ORDER` 订单会话（历史）、`DEMAND` 求租沟通（关联来源需求、无商品）。
-- `DEMAND` 会话：任何认证用户联系求租者时未选商品即进入此会话，可正常聊天；选定商品后由联系人在店内「选择商品协商」升级为 `ITEM` 会话，后续约定/订单在商品会话完成。
+- `DEMAND` 会话：任何认证用户联系求租者时统一进入此会话，可正常聊天；联系人物主在会话内「发起交易约定」时选择自己的在租商品，约定/订单都留在这个会话，不再新建 `ITEM` 会话。
 - 会话列表：`DEMAND` 行展示“求租 + 需求标题”；`ITEM` 行展示商品；`ORDER` 行展示订单号。
 
-**交易约定入口与卡片（商品会话）**
+**交易约定入口与卡片（ITEM / DEMAND 会话）**
 
 - 头部“发起交易约定”：`ITEM` 会话任一参与者可见（物主与买方均可发起）；已存在待确认约定时改由约定卡片操作。
-- `DEMAND` 会话：联系人在头部看到“选择商品协商”（选择自己的在租可用商品后跳转商品会话）；求租者看到提示“对方可在本会话选择在租商品发起交易约定”。需求结束后不再显示入口。
+- `DEMAND` 会话：联系人物主在头部看到“发起交易约定”，抽屉内先选择自己的在租商品（不要求同品类）再填写租赁条款；求租者看到提示“对方可在本会话选择在租商品发起交易约定”。需求结束后不再显示入口。
 - 约定抽屉（`TradeAgreementDrawer`）：发起/修改共用表单；金额以元填写、提交转分；提交携带幂等键；修改携带当前 `revision` 并提示“修订号 +1，双方需重新确认”。
 - 待确认约定卡片（`TradeAgreementCard`）：抬头“你发起/对方发起”+ 修订版；按 `allowedActions` 渲染确认/修改/拒绝/撤回（发起方 withdraw/edit、对方 confirm/reject/edit），查看订单入口。
 - 聊天交易卡片（`TradeMessageCard`）：同样显示“你发起/对方发起”；内容随订单最新态刷新，历史卡为冻结记录。
-- 窄屏头部：返回/头像/昵称一行；商品与来源求租单独一行（商品标题最多两行、超出省略）；“发起交易约定”独占一行全宽；约定卡片头部的标签与发起时间允许换行，避免横向溢出与标题被挤压。
-- 来源求租（09 §3.6）：头部追加“来自求租：XXX”（→ `/demands/:id`）；需求结束（`sourceDemand.status` 非 ACTIVE 且本会话无已完成订单）时隐藏“发起交易约定”/“选择商品协商”并显示横幅：`RESOLVED` → “该求租已通过其他物主完成交易（交易已完成），本会话已结束（仍可聊天）”；`CLOSED/EXPIRED` → “该求租已关闭或过期，本会话已结束（仍可聊天）”；成交会话不显示横幅。
-- 系统消息：订单因求租成交被自动取消时，会话内出现系统通知消息（种子账号发送的 TEXT）说明原因。
+- 窄屏头部：返回/头像/昵称一行；商品与来源求租单独一行（商品标题最多两行、超出省略）；“发起交易约定”独占一行全宽；约定卡片头部的标签与发起时间允许换行，避免横向溢出与标题被挤压；`DEMAND` 会话的约定卡片显示所选商品。
+- 来源求租（09 §3.6）：头部追加“来自求租：XXX”（→ `/demands/:id`）；需求结束（`sourceDemand.status` 非 ACTIVE 且本会话无已完成订单）时隐藏“发起交易约定”并显示横幅：`RESOLVED` → “该求租已通过其他物主完成交易（交易已完成），本会话已结束（仍可聊天）”；`CLOSED/EXPIRED` → “该求租已关闭或过期，本会话已结束（仍可聊天）”；成交会话不显示横幅。
+- 系统消息：订单因求租成交被自动取消时，会话内出现系统通知消息（系统通知账号发送的 TEXT）说明原因。
 
 **消息加载与同步**
 
@@ -159,7 +159,7 @@
 ### 3.5 管理端消息详情 `/admin/conversations/:id`
 
 - 头部：`GET /admin/conversations/{id}`（双方 + 关联对象入口：商品 → `/admin/items/:id`；订单 → `/admin/orders/:id`）。
-- 交易约定区块（仅商品会话、有约定时显示，只读排查）：`GET /admin/conversations/{id}/agreements`；`currentPending` 置顶（阶段标签 + 订单号 + 修订版 + 租期/应还或最终价 + 总租金·押金·面交时应付 + 待确认截止时间），其后历史记录列表（与 `currentPending` 同 ID 去重）；行内“查看订单” → `/admin/orders/:id`。
+- 交易约定区块（商品/求租沟通会话、有约定时显示，只读排查）：`GET /admin/conversations/{id}/agreements`；`currentPending` 置顶（阶段标签 + 订单号 + 修订版 + 租期/应还或最终价 + 总租金·押金·面交时应付 + 待确认截止时间），其后历史记录列表（与 `currentPending` 同 ID 去重）；行内“查看订单” → `/admin/orders/:id`。
 - 数据：`GET /admin/conversations/{id}/messages`（游标翻页，含 HIDDEN 原文，上翻累积加载）。
 - 消息行：发送人、时间、类型、内容（TEXT 原文 / IMAGE 预览）、状态（VISIBLE / HIDDEN 标签）。
 - 行操作：

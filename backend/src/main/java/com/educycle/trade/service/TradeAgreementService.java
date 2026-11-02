@@ -6,6 +6,7 @@ import com.educycle.catalog.domain.Item;
 import com.educycle.catalog.domain.ReviewStatus;
 import com.educycle.catalog.repository.ItemRepository;
 import com.educycle.governance.service.UserCapabilityService;
+import com.educycle.infrastructure.common.DemandContactPort;
 import com.educycle.infrastructure.common.DemandQueryPort;
 import com.educycle.infrastructure.common.TradeCardMessagePort;
 import com.educycle.infrastructure.config.EduCycleProperties;
@@ -55,6 +56,7 @@ public class TradeAgreementService {
     private final RateLimiter rateLimiter;
     private final EduCycleProperties props;
     private final DemandQueryPort demandQueryPort;
+    private final DemandContactPort demandContactPort;
     private final TradeCardMessagePort cardMessagePort;
 
     public TradeAgreementService(ConversationRepository conversationRepository,
@@ -65,6 +67,7 @@ public class TradeAgreementService {
                                  RateLimiter rateLimiter,
                                  EduCycleProperties props,
                                  DemandQueryPort demandQueryPort,
+                                 DemandContactPort demandContactPort,
                                  TradeCardMessagePort cardMessagePort) {
         this.conversationRepository = conversationRepository;
         this.orderService = orderService;
@@ -74,24 +77,66 @@ public class TradeAgreementService {
         this.rateLimiter = rateLimiter;
         this.props = props;
         this.demandQueryPort = demandQueryPort;
+        this.demandContactPort = demandContactPort;
         this.cardMessagePort = cardMessagePort;
     }
 
-    /** 发送交易约定：ITEM 会话任一参与者均可发起，订单物主/买方按商品与会话席位推导。 */
+    /**
+     * 发送交易约定：
+     * - ITEM 商品会话：任一参与者发起，商品取会话商品，订单物主/买方按会话席位推导；
+     * - DEMAND 求租沟通会话：由联系人物主发起，必须在请求中选择自己的在租商品，订单仍归属该物主与求租者。
+     */
     @Transactional
     public TradeAgreementDto.Summary send(long actorId, long conversationId, TradeAgreementDto.SendRequest req) {
         requireText(req.idempotencyKey(), "idempotencyKey 必填");
         Conversation conv = requireConversation(conversationId, actorId);
-        Item item = requireTradeableItem(conv);
         AppUser actor = orderService.requireUser(actorId);
-        long ownerId = item.getOwnerId();
-        if (!conv.isParticipant(ownerId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "商品物主不在该会话");
-        }
-        long buyerId = otherParticipant(conv, ownerId);
         capabilityService.requireCanPerform(actor);
         capabilityService.requireCanCreateOrder(actor);
-        OrderType type = parseType(req.orderType(), item);
+
+        Item item;
+        long ownerId;
+        long buyerId;
+        Long demandId;
+        OrderType type;
+        if (conv.getKind() == Conversation.Kind.DEMAND) {
+            if (req.itemId() == null) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "发起求租约定需选择商品");
+            }
+            item = requireTradeableItem(req.itemId());
+            if (!item.getOwnerId().equals(actorId)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "只能使用自己的商品发起约定");
+            }
+            if (!Boolean.TRUE.equals(item.getForRent())) {
+                throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品不支持出租");
+            }
+            if (req.orderType() != null && !req.orderType().isBlank()
+                    && !OrderType.RENTAL.name().equalsIgnoreCase(req.orderType().trim())) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "求租沟通只能发起租赁约定");
+            }
+            type = OrderType.RENTAL;
+            ownerId = actorId;
+            buyerId = otherParticipant(conv, actorId);
+            demandId = conv.getSourceDemandId();
+            if (demandId == null) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "求租沟通会话缺少来源需求");
+            }
+            DemandQueryPort.DemandRef demand = demandQueryPort.findDemand(demandId)
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"));
+            if (demand.publisherId() != buyerId) {
+                throw new BizException(ErrorCode.FORBIDDEN, "发起方必须是商品物主");
+            }
+        } else {
+            item = requireTradeableItem(conv.getItemId());
+            ownerId = item.getOwnerId();
+            if (!conv.isParticipant(ownerId)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "商品物主不在该会话");
+            }
+            buyerId = otherParticipant(conv, ownerId);
+            type = parseType(req.orderType(), item);
+            demandId = conv.getSourceDemandId() != null ? conv.getSourceDemandId() : req.sourceDemandId();
+        }
+
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),
                 req.rentDays(), req.startDate(), req.meetingPlaceId(), req.meetingTime(),
                 req.returnMeetingPlaceId(), req.returnMeetingTime(), req.agreementNote());
@@ -101,15 +146,14 @@ public class TradeAgreementService {
         // 幂等前置：同 key 同内容返回原约定（幂等键归属发起方）
         Optional<TradeOrder> existing = orderRepository.findByInitiatorIdAndIdempotencyKey(actorId, req.idempotencyKey());
         if (existing.isPresent()) {
-            if (sameContent(existing.get(), conversationId, type, t, req.agreementNote())) {
+            if (sameContent(existing.get(), conversationId, type, item.getId(), t, req.agreementNote())) {
                 return toSummary(existing.get(), actorId);
             }
             throw new BizException(ErrorCode.DUPLICATE_CLIENT_KEY, "幂等键已用于不同内容的约定");
         }
 
         rateLimiter.check(RateLimitScenario.ORDER_CREATE, String.valueOf(actorId));
-        // 来源求租：会话已绑定需求时以其为准；需求结束（成交/过期）后禁止再发起
-        Long demandId = conv.getSourceDemandId() != null ? conv.getSourceDemandId() : req.sourceDemandId();
+        // 来源求租：需求结束（成交/过期）后禁止再发起
         if (demandId != null && !demandQueryPort.isOrderableDemand(demandId, buyerId)) {
             throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, demandQueryPort.unavailableReason(demandId));
         }
@@ -145,6 +189,10 @@ public class TradeAgreementService {
                 throw new BizException(ErrorCode.AGREEMENT_EXISTS, "该会话已存在待确认约定，请撤回后重新发起");
             }
             throw ex;
+        }
+        // 求租联系人回应列表回填实际商品（无联系记录时忽略）
+        if (demandId != null) {
+            demandContactPort.bindItem(demandId, ownerId, item.getId());
         }
 
         Map<String, Object> details = new LinkedHashMap<>();
@@ -261,15 +309,21 @@ public class TradeAgreementService {
         if (me != 0L && !conv.isParticipant(me)) {
             throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");
         }
+        if (conv.getKind() == Conversation.Kind.DEMAND) {
+            if (conv.getSourceDemandId() == null) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "求租沟通会话缺少来源需求");
+            }
+            return conv;
+        }
         if (conv.getKind() != Conversation.Kind.ITEM || conv.getItemId() == null) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "交易约定只能在商品会话中发起");
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "交易约定只能在商品会话或求租沟通会话中发起");
         }
         return conv;
     }
 
     /** 商品可交易：APPROVED 且 AVAILABLE（发起资格由会话参与者判定）。 */
-    private Item requireTradeableItem(Conversation conv) {
-        Item item = itemRepository.findById(conv.getItemId())
+    private Item requireTradeableItem(Long itemId) {
+        Item item = itemRepository.findById(itemId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
         if (item.getReviewStatus() != ReviewStatus.APPROVED) {
             throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
@@ -427,9 +481,10 @@ public class TradeAgreementService {
     }
 
     /** 幂等重放内容比较（按解析后的条件）。 */
-    private boolean sameContent(TradeOrder e, long conversationId, OrderType type, Terms t, String note) {
+    private boolean sameContent(TradeOrder e, long conversationId, OrderType type, long itemId,
+                                Terms t, String note) {
         if (e.getSourceConversationId() == null || e.getSourceConversationId() != conversationId
-                || e.getOrderType() != type) {
+                || e.getOrderType() != type || e.getItemId() == null || e.getItemId() != itemId) {
             return false;
         }
         if (type == OrderType.SALE) {
@@ -495,7 +550,7 @@ public class TradeAgreementService {
         boolean locked = o.getStage() != OrderStage.PENDING_RESPONSE;
         return new TradeAgreementDto.Summary(
                 String.valueOf(o.getId()), o.getOrderNo(), o.getOrderType().name(), o.getStage().name(),
-                terms, o.getAgreementRevision(),
+                terms, o.getItemId(), orderService.titleOf(o), o.getAgreementRevision(),
                 o.getInitiatorId(), o.initiatedBy(),
                 o.getOwnerConfirmedAt() != null, o.getBuyerConfirmedAt() != null, locked,
                 o.getCreatedAt(), allowedActions(o, viewerId));

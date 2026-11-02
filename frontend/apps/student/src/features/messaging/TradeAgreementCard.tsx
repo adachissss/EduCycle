@@ -223,6 +223,12 @@ export function TradeAgreementCard({
           </Space>
         </div>
 
+        {agreement.itemTitle && (
+          <Typography.Text type="secondary" ellipsis style={{ fontSize: 12, display: 'block' }}>
+            商品：{agreement.itemTitle}
+          </Typography.Text>
+        )}
+
         {collapsed ? (
           <Space size={6} wrap>
             {progressTags}

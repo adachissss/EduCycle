@@ -194,7 +194,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | GET | /api/v1/demands/mine | 登录 | 我的需求（含驳回原因），`status?` |
 | GET | /api/v1/demands/{id} | 登录 | 详情 |
 | GET | /api/v1/demands/{id}/matches | 登录 | 规则匹配候选：`{candidates:[{itemId, title, images, dailyRentCents, depositCents, matchReasons, unmet}], count}`（硬条件过滤 + 未满足项提示） |
-| POST | /api/v1/demands/{id}/contact | 登录 | 任何认证用户联系求租者 `{itemId?, message?}` → 201 新建 / 200 已有联系记录 `{conversationId, contactId}`；不带 itemId 建求租沟通会话（DEMAND），带 itemId 建商品会话；已有无商品联系时带 itemId 可升级 |
+| POST | /api/v1/demands/{id}/contact | 登录 | 任何认证用户联系求租者 `{itemId?, message?}` → 201 新建 / 200 已有联系记录 `{conversationId, contactId}`；统一建立求租沟通会话（DEMAND），itemId 仅记录联系意向，不改变会话类型 |
 | GET | /api/v1/demands/{id}/contacts | 登录/后台 | 需求回应列表（发布者或后台）：`[{id, owner, item{id,title,image,dailyRentCents}|null, conversationId, status, orderId, createdAt}]`（先沟通未带商品时 item 为 null） |
 | PATCH | /api/v1/demands/{id} | 登录 | 修改（DRAFT 保持草稿；ACTIVE 回 PENDING 重审） |
 | POST | /api/v1/demands/{id}/submit | 登录 | 草稿提交审核 |
@@ -233,12 +233,12 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/conversations/{id}/agreements | 登录 | 会话参与者（物主或买方）发送约定 `{orderType: SALE\|RENTAL, finalPriceCents?（出售缺省取标价）, baseRentCents?（租赁缺省取参考日租×租期）, depositCents?（缺省取商品押金）, rentDays?（1–30，租赁必填）, startDate?（租赁必填）, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}` → 约定记录（含 `terms`、`initiatorId`/`initiatedBy`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
+| POST | /api/v1/conversations/{id}/agreements | 登录 | ITEM 会话参与者（物主或买方）发送约定；DEMAND 会话仅联系人物主可发起且必须带 `itemId`（自己的在租商品、仅 RENTAL）：`{orderType: SALE\|RENTAL, itemId?, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}` → 约定记录（含 `terms`、`itemId`/`itemTitle`、`initiatorId`/`initiatedBy`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
 | PATCH | /api/v1/conversations/{id}/agreements/{agreementId} | 登录 | 参与者修改协商字段：`{revision, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?}`；修订号过期 → `QUOTE_CHANGED`；成功后 revision+1、清空双方确认并记录修改方确认 |
 | GET | /api/v1/conversations/{id}/agreements | 登录 | 约定记录（标准分页）`records` + `currentPending`（当前待双方确认的约定，含 `allowedActions`：发起方 withdraw/edit，对方 confirm/reject/edit） |
 | GET | /api/v1/admin/conversations/{id}/agreements | 后台 | 会话交易约定记录查询（全量状态） |
 
-约定即订单（发送时创建 `PENDING_RESPONSE` 订单，`owner_id` 恒为物主、`buyer_id` 恒为会话另一方、`initiator_id` 记录发起方，`responseDeadlineAt` = min(当前+响应超时配置, 面交时间)）。约定后的订单动作复用 §3.5：双方 `accept {revision}`（发起方发送/修改时已自动确认，通常由对方确认后锁定并占用商品）/ 非发起方 `reject {reason}` / 发起方 `withdraw`。
+约定即订单（发送时创建 `PENDING_RESPONSE` 订单，`owner_id` 恒为物主、`buyer_id` 恒为会话另一方、`initiator_id` 记录发起方，`responseDeadlineAt` = min(当前+响应超时配置, 面交时间)）。求租沟通会话（DEMAND）的订单 `source_conversation_id` 指向该会话，商品由发送请求的 `itemId` 落单；同一需求同一联系人的沟通、约定、订单只用一个会话。约定后的订单动作复用 §3.5：双方 `accept {revision}`（发起方发送/修改时已自动确认，通常由对方确认后锁定并占用商品）/ 非发起方 `reject {reason}` / 发起方 `withdraw`。
 
 ### 3.6 会话与通知（04）
 

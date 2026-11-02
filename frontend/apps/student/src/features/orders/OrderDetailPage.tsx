@@ -327,10 +327,11 @@ export function OrderDetailPage() {
   });
 
   // —— 联系对方 / 发起纠纷 ——
-  // 确认后已有订单会话则直接进入；无则创建订单会话（幂等）
+  // 一笔交易一个会话：优先进入来源会话（商品/求租沟通）；仅历史订单无来源会话时才建 ORDER 会话
   const goContact = () => {
-    if (order?.orderConversationId) {
-      navigate(`/conversations/${order.orderConversationId}`);
+    const target = order?.sourceConversationId ?? order?.orderConversationId;
+    if (target) {
+      navigate(`/conversations/${target}`);
       return;
     }
     contactMut.mutate();

@@ -765,8 +765,10 @@ export interface OrderAgreement {
 
 /** 发送交易约定：ITEM 会话任一参与者（物主或买方）可发起。 */
 export interface TradeAgreementSendRequest {
-  /** SALE | RENTAL；仅售/仅租商品固定，租售商品由发起方选择。 */
+  /** 求租沟通会话固定 RENTAL；ITEM 会话按商品可选。 */
   orderType: 'SALE' | 'RENTAL';
+  /** 求租沟通会话必填：本次约定使用的商品（须为发起方所有）；ITEM 会话忽略。 */
+  itemId?: string;
   /** 出售最终价（分，> 0），缺省取商品标价。 */
   finalPriceCents?: number | string;
   /** 租赁总租金（分，> 0），缺省取参考日租×租期。 */
@@ -835,6 +837,9 @@ export interface TradeAgreementSummary {
   orderType: 'SALE' | 'RENTAL';
   stage: OrderStage;
   terms: TradeAgreementTerms;
+  /** 约定商品（求租沟通会话由发起时选择）。 */
+  itemId: string;
+  itemTitle: string;
   agreementRevision: number;
   /** 发起方用户 ID 与角色（OWNER|BUYER）。 */
   initiatorId: string;

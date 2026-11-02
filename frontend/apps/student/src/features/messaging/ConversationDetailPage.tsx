@@ -34,7 +34,6 @@ import type { NewCasePreset } from '../governance/NewCaseModal';
 import { TradeAgreementCard } from './TradeAgreementCard';
 import { TradeMessageCard } from './TradeMessageCard';
 import { TradeAgreementDrawer } from './TradeAgreementDrawer';
-import { DemandDealDrawer } from '../demands/DemandDealDrawer';
 
 /** 本地待发消息（发送中/失败；重发复用同一 clientMsgId）。 */
 interface PendingMessage {
@@ -106,14 +105,14 @@ export function ConversationDetailPage() {
   const demandIdParam = searchParams.get('demand') ?? undefined;
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [editingAgreement, setEditingAgreement] = useState<TradeAgreementSummary | null>(null);
-  const [dealOpen, setDealOpen] = useState(false);
 
   const isItemConv = convQ.data?.kind === 'ITEM' && !!convQ.data.item;
   const isDemandConv = convQ.data?.kind === 'DEMAND' && !!convQ.data.sourceDemand;
+  const isTradeConv = isItemConv || isDemandConv;
   const agreementsQ = useQuery({
     queryKey: ['agreements', id],
     queryFn: () => listTradeAgreements(id!),
-    enabled: !!id && isItemConv,
+    enabled: !!id && isTradeConv,
   });
   const currentPending = agreementsQ.data?.currentPending ?? null;
   const refreshAgreements = useCallback(
@@ -490,15 +489,15 @@ export function ConversationDetailPage() {
   const completedInThisConv = (agreementsQ.data?.records.items ?? []).some((r) => r.stage === 'COMPLETED');
   const showDemandEndedBanner = demandEnded && !completedInThisConv;
   const agreementEntry = isDemandConv ? (
-    !iAmDemandPublisher && !demandEnded ? (
+    !iAmDemandPublisher && !demandEnded && !currentPending ? (
       <Button
         type="primary"
         ghost
         size={isMobile ? 'middle' : 'small'}
         block={isMobile}
-        onClick={() => setDealOpen(true)}
+        onClick={openSendDrawer}
       >
-        选择商品协商
+        发起交易约定
       </Button>
     ) : null
   ) : isItemConv && itemRef && !currentPending && !demandEnded ? (
@@ -583,7 +582,7 @@ export function ConversationDetailPage() {
       )}
 
       {/* 待确认交易约定卡片（会话内展示；默认折叠，头部点击展开；确认/修改/拒绝/撤回动作与订单入口） */}
-      {isItemConv && itemRef && currentPending && (
+      {isTradeConv && currentPending && (
         <div style={{ flexShrink: 0 }}>
           <TradeAgreementCard
             key={`${currentPending.id}:${currentPending.agreementRevision}`}
@@ -746,22 +745,14 @@ export function ConversationDetailPage() {
       {/* 08 举报此消息 */}
       <NewCaseModal open={!!casePreset} preset={casePreset} onClose={() => setCasePreset(null)} />
 
-      {/* 求租沟通会话：选择商品后转商品会话 */}
-      {isDemandConv && sourceDemand && (
-        <DemandDealDrawer
-          open={dealOpen}
-          demand={{ id: sourceDemand.id, title: sourceDemand.title }}
-          onClose={() => setDealOpen(false)}
-        />
-      )}
-
-      {/* 交易约定抽屉（商品会话，买卖任一方发起、双方修改约定条件） */}
-      {isItemConv && itemRef && (
+      {/* 交易约定抽屉：ITEM 商品会话 / DEMAND 求租沟通会话（抽屉内选商品） */}
+      {isTradeConv && (
         <TradeAgreementDrawer
           open={agreementOpen}
           onClose={() => setAgreementOpen(false)}
           conversationId={id!}
-          item={{ id: itemRef.id, title: itemRef.title }}
+          conversationKind={isDemandConv ? 'DEMAND' : 'ITEM'}
+          item={isItemConv && itemRef ? { id: itemRef.id, title: itemRef.title } : null}
           editing={editingAgreement}
           sourceDemandId={demandIdParam ?? sourceDemand?.id}
           onChanged={onTradeChanged}

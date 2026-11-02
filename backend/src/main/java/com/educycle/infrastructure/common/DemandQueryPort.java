@@ -20,6 +20,6 @@ public interface DemandQueryPort {
         return Optional.empty();
     }
 
-    record DemandRef(long id, String title, String status) {
+    record DemandRef(long id, String title, String status, long publisherId) {
     }
 }

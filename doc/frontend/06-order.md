@@ -31,7 +31,7 @@
 | `GET /api/v1/meeting-places` | 变更提议摘要的面交点名称解析 |
 | `GET /api/v1/orders/{id}/reviews` / `POST /api/v1/orders/{id}/reviews` | 详情评价区 |
 | `POST /api/v1/cases`（DISPUTE，targetType=ORDER） | 详情“发起纠纷”（08 的 NewCaseModal） |
-| `POST /api/v1/conversations`（kind=ORDER） | 详情“联系对方”（已有 `orderConversationId` 时直接进入） |
+| `GET /conversations/:id`（来源会话） | 详情“联系对方”：优先进入 `sourceConversationId`（商品/求租沟通会话）；仅历史订单无来源会话时才使用/创建 ORDER 会话 |
 
 管理端：
 
@@ -93,7 +93,7 @@
 | `proposeCancel` | 申请取消（Modal：原因必填；“取消需对方同意；已确认的交接/归还不受影响，商品占用将在取消后释放。”） |
 | `submitHandover` + `AWAITING_HANDOVER` | 填写交接单 → `/orders/:id/handover/SALE` 或 `/RENT_OUT` |
 | `RENTING`/`AWAITING_RETURN` | 填写归还交接单 → `/orders/:id/handover/RETURN` |
-| 始终 | 联系对方（已有 `orderConversationId` 直接进入；否则创建 ORDER 会话，幂等）/ 查看协商记录（有 `sourceConversationId`）/ 发起纠纷（NewCaseModal，DISPUTE） |
+| 始终 | 联系对方（优先 `sourceConversationId`；无来源的历史订单才回退 `orderConversationId`/创建 ORDER 会话）/ 发起纠纷（NewCaseModal，DISPUTE） |
 
 - PENDING_RESPONSE 横幅：“等待双方确认同一修订，商品尚未锁定”+ 超时时间（“届时自动取消；修改约定会清空双方确认”）。
 
@@ -132,7 +132,7 @@
   2. 交接单：各 kind 全部修订（含 SUPERSEDED）+ 附件预览（照片/视频鉴权 blob）+ 确认方名单；
   3. 变更历史（全部状态）；
   4. 关联案件：`caseIds` → 链接 `/admin/cases/:id`。
-- 商品与金额卡：面交处理金额（出售=最终价；租赁=租金+押金）+ 押金（0 不显示）+ 开始/应还日期；`PENDING_RESPONSE` 显示 `responseDeadlineAt`（待确认约定）；会话链接：协商会话（来源商品会话 → `/admin/conversations/{sourceConversationId}`，含交易约定记录区块）与订单会话（双方确认后生成 → `/admin/conversations/{orderConversationId}`）。
+- 商品与金额卡：面交处理金额（出售=最终价；租赁=租金+押金）+ 押金（0 不显示）+ 开始/应还日期；`PENDING_RESPONSE` 显示 `responseDeadlineAt`（待确认约定）；会话链接：来源会话（商品/求租沟通会话 → `/admin/conversations/{sourceConversationId}`，含交易约定记录区块）；`orderConversationId` 仅历史订单兼容。
 - 异常关单（任一非终态可见）：Modal 表单：
 
 | 字段 | 规则 |

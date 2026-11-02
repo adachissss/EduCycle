@@ -15,8 +15,10 @@ public final class TradeAgreementDto {
 
     /** 发送交易约定：ITEM 会话任一参与者（物主或买方）可发起。 */
     public record SendRequest(
-            /** SALE | RENTAL；仅售/仅租商品固定，租售商品由发起方选择。 */
+            /** SALE | RENTAL；求租沟通会话固定 RENTAL。 */
             @jakarta.validation.constraints.NotBlank String orderType,
+            /** 求租沟通会话必填：本次约定使用的商品（须为发起方所有）。ITEM 会话忽略。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long itemId,
             /** 出售最终价（分，> 0），缺省取商品标价。 */
             @JsonSerialize(using = ToStringSerializer.class) Long finalPriceCents,
             /** 租赁总租金（分，> 0），缺省取参考日租×租期。 */
@@ -94,6 +96,9 @@ public final class TradeAgreementDto {
             String orderType,
             String stage,
             Terms terms,
+            /** 约定商品（求租沟通会话由发起时选择；ITEM 会话为会话商品）。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long itemId,
+            String itemTitle,
             int agreementRevision,
             /** 发起方用户 ID 与角色（OWNER|BUYER）。 */
             @JsonSerialize(using = ToStringSerializer.class) Long initiatorId,

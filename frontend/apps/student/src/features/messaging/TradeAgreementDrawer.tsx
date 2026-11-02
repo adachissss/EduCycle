@@ -15,15 +15,17 @@ import {
   Typography,
 } from 'antd';
 import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
 import { formatCentsYuan, newId } from '@educycle/shared';
 import {
   editTradeAgreement,
   errorCode,
   getItem,
   listMeetingPlaces,
+  listMyItems,
   sendTradeAgreement,
 } from '@educycle/api';
-import type { ItemDetail, TradeAgreementSummary } from '@educycle/api';
+import type { ItemDetail, MyItem, TradeAgreementSummary } from '@educycle/api';
 
 function AmountRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
@@ -42,15 +44,16 @@ const toYuan = (cents: number | string | null | undefined): number | null =>
   cents == null || cents === '' ? null : Math.round((Number(cents) / 100) * 100) / 100;
 
 /**
- * 交易约定抽屉（05 §3.5）：商品会话内由卖家发起（可发送/修改）；
- * 修改清空双方确认、修订号 +1。金额以元填写（提交转分），线下处理。
- * - 仅售/仅租商品类型固定；租售商品由卖家选择；
- * - 提交携带幂等键（打开期间复用，重试不换键）。
+ * 交易约定抽屉（05 §3.5）：
+ * - ITEM 商品会话：买卖任一方发起，商品取会话商品；
+ * - DEMAND 求租沟通会话：联系人物主发起，必须在抽屉内选择自己的在租商品，且仅支持租赁。
+ * 修改清空双方确认、修订号 +1；金额以元填写（提交转分），线下处理；提交携带幂等键。
  */
 export function TradeAgreementDrawer({
   open,
   onClose,
   conversationId,
+  conversationKind = 'ITEM',
   item,
   editing,
   sourceDemandId,
@@ -59,27 +62,46 @@ export function TradeAgreementDrawer({
   open: boolean;
   onClose: () => void;
   conversationId: string;
-  /** 会话关联商品（id + 标题）；抽屉内取详情补全类型/参考价。 */
-  item: { id: string; title: string };
+  /** ITEM：商品会话；DEMAND：求租沟通会话（需选商品）。 */
+  conversationKind?: 'ITEM' | 'DEMAND';
+  /** ITEM 会话关联商品；DEMAND 新约定时为空。 */
+  item?: { id: string; title: string } | null;
   /** 非空 = 修改当前修订（预填其 terms）。 */
   editing: TradeAgreementSummary | null;
-  /** 从求租需求匹配进入时携带的来源需求。 */
+  /** 来源求租（固化到会话；提交时仍带上）。 */
   sourceDemandId?: string;
   /** 提交成功后回调（页面刷新约定/订单/商品/通知）。 */
   onChanged: () => void;
 }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const isDemand = conversationKind === 'DEMAND';
+  const [selectedItemId, setSelectedItemId] = useState<string | undefined>(item?.id);
+  const initializedItemRef = useRef<string | null>(null);
+
+  const myItemsQ = useQuery({
+    queryKey: ['my-items', 'all', 100],
+    queryFn: () => listMyItems('all', 0, 100),
+    enabled: open && isDemand && !editing,
+  });
+  const eligibleItems: MyItem[] = useMemo(
+    () =>
+      (myItemsQ.data?.items ?? []).filter(
+        (i) => i.forRent && i.reviewStatus === 'APPROVED' && i.availability === 'AVAILABLE',
+      ),
+    [myItemsQ.data],
+  );
 
   const itemQ = useQuery({
-    queryKey: ['items', 'detail', item.id],
-    queryFn: () => getItem(item.id),
-    enabled: open,
+    queryKey: ['items', 'detail', selectedItemId],
+    queryFn: () => getItem(selectedItemId!),
+    enabled: open && !!selectedItemId,
   });
   const detail: ItemDetail | undefined = itemQ.data;
 
   // 类型：修改时固定；否则按商品可售/可租决定（租售商品可选）
-  const [orderType, setOrderType] = useState<'SALE' | 'RENTAL'>('SALE');
+  const [orderType, setOrderType] = useState<'SALE' | 'RENTAL'>(isDemand ? 'RENTAL' : 'SALE');
   const [finalYuan, setFinalYuan] = useState<number | null>(null);
   const [startDate, setStartDate] = useState<dayjs.Dayjs | null>(null);
   const [rentDays, setRentDays] = useState<number | null>(null);
@@ -93,10 +115,13 @@ export function TradeAgreementDrawer({
 
   const idempotencyRef = useRef('');
 
+  // 打开/切换编辑目标：重置幂等键与商品选择；编辑时商品固定
   useEffect(() => {
     if (!open) return;
     idempotencyRef.current = newId();
+    initializedItemRef.current = null;
     if (editing) {
+      setSelectedItemId(editing.itemId ?? item?.id);
       const t = editing.terms;
       setOrderType(editing.orderType);
       setFinalYuan(toYuan(t.finalPriceCents));
@@ -109,26 +134,34 @@ export function TradeAgreementDrawer({
       setReturnPlaceId(t.returnMeetingPlaceId ?? t.meetingPlaceId ?? undefined);
       setReturnTime(t.returnMeetingTime ? dayjs(t.returnMeetingTime) : null);
       setNote(t.agreementNote ?? '');
-    } else if (detail) {
-      const type: 'SALE' | 'RENTAL' = detail.forSale ? 'SALE' : 'RENTAL';
-      setOrderType(type);
-      setFinalYuan(toYuan(detail.salePriceCents));
-      setStartDate(null);
-      setRentDays(detail.minRentDays ?? null);
-      setRentYuan(
-        type === 'RENTAL'
-          ? toYuan((detail.dailyRentCents ?? 0) * (detail.minRentDays ?? 1))
-          : null,
-      );
-      setDepositYuan(toYuan(detail.depositCents) ?? 0);
-      setMeetingPlaceId(undefined);
-      setMeetingTime(null);
-      setReturnPlaceId(undefined);
-      setReturnTime(null);
-      setNote('');
+    } else {
+      setSelectedItemId(item?.id);
+      if (isDemand) setOrderType('RENTAL');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, item.id, editing?.id]);
+  }, [open, editing?.id, item?.id, isDemand]);
+
+  // 选定商品后按商品默认值初始化（每个商品只初始化一次，避免覆盖用户已填内容）
+  useEffect(() => {
+    if (!open || editing || !detail) return;
+    if (initializedItemRef.current === detail.id) return;
+    initializedItemRef.current = detail.id;
+    const type: 'SALE' | 'RENTAL' = isDemand ? 'RENTAL' : detail.forSale ? 'SALE' : 'RENTAL';
+    setOrderType(type);
+    setFinalYuan(toYuan(detail.salePriceCents));
+    setStartDate(null);
+    setRentDays(detail.minRentDays ?? null);
+    setRentYuan(
+      type === 'RENTAL' ? toYuan((detail.dailyRentCents ?? 0) * (detail.minRentDays ?? 1)) : null,
+    );
+    setDepositYuan(toYuan(detail.depositCents) ?? 0);
+    setMeetingPlaceId(undefined);
+    setMeetingTime(null);
+    setReturnPlaceId(undefined);
+    setReturnTime(null);
+    setNote('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editing, detail, isDemand]);
 
   const placesQ = useQuery({
     queryKey: ['meeting-places'],
@@ -152,6 +185,7 @@ export function TradeAgreementDrawer({
   const rentCents = toCents(rentYuan);
   const depositCents = toCents(depositYuan);
   const valid =
+    (!isDemand || !!selectedItemId) &&
     Boolean(meetingPlaceId) &&
     Boolean(meetingTime) &&
     (sale
@@ -199,7 +233,8 @@ export function TradeAgreementDrawer({
         });
       }
       return sendTradeAgreement(conversationId, {
-        orderType,
+        orderType: isDemand ? 'RENTAL' : orderType,
+        ...(isDemand && selectedItemId ? { itemId: selectedItemId } : {}),
         ...(sale
           ? { finalPriceCents: finalCents! }
           : {
@@ -245,7 +280,9 @@ export function TradeAgreementDrawer({
 
   const title = editing
     ? `修改${editing.orderType === 'SALE' ? '出售' : '租赁'}约定（第 ${editing.agreementRevision} 版）`
-    : '发送交易约定';
+    : isDemand
+      ? '发起求租租赁约定'
+      : '发送交易约定';
 
   return (
     <Drawer
@@ -268,24 +305,64 @@ export function TradeAgreementDrawer({
       }
     >
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        {/* 商品信息 */}
-        <div>
-          <Typography.Text strong ellipsis style={{ display: 'block' }}>
-            {item.title}
+        {/* 商品选择 / 商品信息 */}
+        {isDemand && !editing ? (
+          <div>
+            <Typography.Text strong>约定商品</Typography.Text>
+            <Select
+              style={{ width: '100%', marginTop: 6 }}
+              placeholder="选择一件你在租的商品"
+              value={selectedItemId}
+              onChange={setSelectedItemId}
+              loading={myItemsQ.isLoading}
+              options={eligibleItems.map((i) => ({
+                value: i.id,
+                label: `${i.title} · ${formatCentsYuan(i.dailyRentCents ?? 0)}/天`,
+              }))}
+              notFoundContent={myItemsQ.isLoading ? '加载中…' : '暂无可出租商品'}
+            />
+            {!myItemsQ.isLoading && eligibleItems.length === 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginTop: 8 }}
+                message="你还没有可出租商品"
+                description="需审核通过、启用出租且当前可租；也可以先关闭抽屉继续聊天。"
+                action={
+                  <Button size="small" onClick={() => navigate('/my/items')}>
+                    去我的商品
+                  </Button>
+                }
+              />
+            )}
+          </div>
+        ) : (
+          <div>
+            {(!isDemand || editing) && (
+              <Typography.Text strong ellipsis style={{ display: 'block' }}>
+                {detail?.title ?? editing?.itemTitle ?? item?.title ?? '商品'}
+              </Typography.Text>
+            )}
+            {itemQ.isLoading ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                商品加载中…
+              </Typography.Text>
+            ) : detail ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {detail.forSale && `出售 ${formatCentsYuan(detail.salePriceCents ?? 0)}`}
+                {detail.forSale && detail.forRent && ' · '}
+                {detail.forRent &&
+                  `日租 ${formatCentsYuan(detail.dailyRentCents ?? 0)} · 押金 ${formatCentsYuan(detail.depositCents)}`}
+              </Typography.Text>
+            ) : null}
+          </div>
+        )}
+
+        {isDemand && detail && (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            求租沟通仅支持租赁；双方确认同一修订后锁定商品。
           </Typography.Text>
-          {itemQ.isLoading ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              商品加载中…
-            </Typography.Text>
-          ) : detail ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {detail.forSale && `出售 ${formatCentsYuan(detail.salePriceCents ?? 0)}`}
-              {detail.forSale && detail.forRent && ' · '}
-              {detail.forRent &&
-                `日租 ${formatCentsYuan(detail.dailyRentCents ?? 0)} · 押金 ${formatCentsYuan(detail.depositCents)}`}
-            </Typography.Text>
-          ) : null}
-        </div>
+        )}
 
         <Alert
           type="info"
@@ -293,8 +370,8 @@ export function TradeAgreementDrawer({
           message="金额与押金在面交时线下处理，平台不经手；双方确认同一修订后商品锁定。"
         />
 
-        {/* 类型（租售商品可选） */}
-        {!editing && detail?.forSale && detail?.forRent && (
+        {/* 类型（仅 ITEM 会话可选；求租沟通固定租赁） */}
+        {!editing && !isDemand && detail?.forSale && detail?.forRent && (
           <Segmented
             block
             value={orderType}

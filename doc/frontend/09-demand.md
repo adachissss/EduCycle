@@ -29,7 +29,7 @@
 | `POST /api/v1/demands/{id}/submit` | 草稿提交审核 |
 | `POST /api/v1/demands/{id}/close` | 关闭 / 解决 |
 | `GET /api/v1/demands/{id}/matches` | 匹配页规则候选 |
-| `POST /api/v1/demands/{id}/contact` | 求租墙「联系」/详情页「联系 TA」（任何认证用户可直接沟通，或选带商品建立会话） |
+| `POST /api/v1/demands/{id}/contact` | 求租墙「联系」/详情页「联系 TA」（任何认证用户可直接沟通，无需商品） |
 | `GET /api/v1/demands/{id}/contacts` | 详情页“联系你的人”（发布者） |
 | `POST /api/v1/ai/tasks`（DEMAND_MATCHING） | AI 重排（12 §3.4） |
 | `GET /api/v1/categories` / `GET /api/v1/meeting-places` | 表单数据源 |
@@ -121,14 +121,12 @@
 ### 3.6 联系抽屉（求租墙 / 详情页共用）
 
 - 权限：任何认证用户（自己发布的需求不显示入口）。
-- 数据：`GET /items/mine`（可选商品，不做品类限制；仅 `forRent`、`reviewStatus=APPROVED`、`availability=AVAILABLE` 可带）。
-- 表单：商品 Select（选填，标题 + 日租 + 品类）、招呼语（选填，≤500，写入会话首条消息）。
-- 无可用商品时：提示“可以先联系沟通；达成交易前再准备商品”，仍可提交联系（不阻塞）。
-- 提交：`POST /demands/{id}/contact {itemId?, message?}`：
-  - 不带商品 → 建立 `DEMAND` 求租沟通会话，跳 `/conversations/:id`；
-  - 带商品 → 建立 `ITEM` 商品会话；
-  - 已存在联系记录返回原会话（不重复创建）；原记录未带商品时再带商品会升级为商品会话（原沟通会话收到系统消息，求租者收到“对方选择了商品”通知）。
-- 错误：`VERIFICATION_REQUIRED` → 认证入口；`DEMAND_NOT_ACTIVE` → “该求租已结束”；`ITEM_OCCUPIED`/`ITEM_NOT_AVAILABLE` → 刷新在租商品列表。
+- 表单：仅招呼语（选填，≤500，写入会话首条消息）；不要求也不选择商品。
+- 提交：`POST /demands/{id}/contact {message?}`：
+  - 统一建立 `DEMAND` 求租沟通会话，跳 `/conversations/:id`；
+  - 已存在联系记录返回原会话（不重复创建）。
+  - 达成一致后，联系人物主在会话内“发起交易约定”时选择在租商品；发起成功后回应列表回填该商品。
+- 错误：`VERIFICATION_REQUIRED` → 认证入口；`DEMAND_NOT_ACTIVE` → “该求租已结束”。
 
 ### 3.7 管理端求租审核 `/admin/demands`
 
@@ -153,7 +151,7 @@
 - 规则候选全部满足硬性条件（出租启用、可交易、日租 ≤ 预算、租期在 min/max 内、requiredAttrs 逐项满足）；缺失属性不进入候选；无匹配时明确空态，不放宽条件。
 - 软条件（押金超预算、面交点不一致）只出现在 `unmet` 提示，不拦截。
 - AI 重排只在规则候选集内；AI 失败/未配置时无感降级为规则排序。
-- 任何认证用户在求租墙/详情点「联系」→ 可直接沟通或带商品 → 会话建立、求租者收到通知；重复点击返回原会话。
+- 任何认证用户在求租墙/详情点「联系」→ 直接沟通（无需商品）→ 建立求租沟通会话、求租者收到通知；重复点击返回原会话。
 - 非本人商品、不可租商品、非 ACTIVE 需求、自己的需求 → 明确报错；未认证先提示认证。
 - 由候选进入会话发送约定携带 `sourceDemandId`；反向联系建立的会话在头部显示“来自求租”，需求结束后显示结束横幅并禁用发起约定（仍可聊天）。
 - 任一来源求租的订单完成 → 需求 RESOLVED，其他联系人会话中的订单自动取消并收到通知；发布者详情页“联系你的人”显示已成交/已结束。

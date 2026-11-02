@@ -33,7 +33,7 @@ public class DemandQueryAdapter implements DemandQueryPort {
     @Transactional(readOnly = true)
     public Optional<DemandRef> findDemand(long demandId) {
         return demandRepository.findById(demandId)
-                .map(d -> new DemandRef(d.getId(), d.getTitle(), d.getStatus().name()));
+                .map(d -> new DemandRef(d.getId(), d.getTitle(), d.getStatus().name(), d.getPublisherId()));
     }
 
     @Override
