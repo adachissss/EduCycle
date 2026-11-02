@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@10.14.0",
   "scripts": {
+    "check:session": "node scripts/check-session.mjs",
     "dev": "pnpm -r dev",
     "build": "pnpm -r build",
     "preview": "pnpm -r preview"

@@ -8,7 +8,7 @@ interface SessionState {
   user: MeResponse | null;
   tokens: TokenPair | null;
   status: SessionStatus;
-  /** 会话存活：登录成功/启动恢复后为 true，reset 后为 false（桥 isLive 读取）。 */
+  /** 会话存活：存在待恢复令牌或已登录时为 true，reset 后为 false。 */
   live: boolean;
   setTokens: (tokens: TokenPair | null) => void;
   setUser: (user: MeResponse) => void;
@@ -31,11 +31,13 @@ function persist(tokens: TokenPair | null): void {
   else localStorage.removeItem(SESSION_KEY);
 }
 
+const initialTokens = readStored();
+
 export const useSession = create<SessionState>((set, get) => ({
   user: null,
-  tokens: readStored(),
+  tokens: initialTokens,
   status: 'loading',
-  live: false,
+  live: initialTokens != null,
 
   setTokens: (tokens) => {
     persist(tokens);
@@ -57,6 +59,7 @@ export const useSession = create<SessionState>((set, get) => ({
     }
     try {
       const me = await getMe();
+      if (!get().live || get().tokens == null) return;
       set({ user: me, status: 'authenticated', live: true });
     } catch {
       // 刷新失败时 onSessionExpired 已清会话（tokens 为 null）→ 匿名

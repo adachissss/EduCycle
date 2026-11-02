@@ -38,7 +38,7 @@ export interface SessionBridge {
   /** 刷新失败：应用清会话与查询缓存并回登录页。 */
   onSessionExpired(): void;
   /**
-   * 会话是否仍“活着”（登录成功/启动恢复后为 true，reset 后为 false）。
+   * 会话是否仍“活着”（存在待恢复令牌或已登录时为 true，reset 后为 false）。
    * 迟到的刷新响应仅在会话存活时写回令牌，避免登出后会话复活。
    */
   isLive?(): boolean;
