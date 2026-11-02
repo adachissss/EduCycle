@@ -167,9 +167,9 @@ flowchart TD
 | `orderType` | SALE 或 RENTAL，必须符合商品支持类型。 |
 | `finalPriceCents` | 出售最终总价或租赁总租金；不含押金，协商时双方均可修改。 |
 | `depositCents` | 租赁押金，可为 0；出售固定为 0。 |
-| `meetingPlaceId`、`meetingTime` | 有效面交点、未来的交接时间。 |
+| `meetingPlaceId` / `meetingPlaceText`、`meetingTime` | 面交地点（平台有效面交点 id 或自定义地点 ≤40 字，二选一，id 优先）与未来的交接时间。 |
 | `startDate`、`rentDays` | 租赁必填，满足商品租期范围；服务端按上海时区计算应归还日期。 |
-| `returnMeetingPlaceId`、`returnMeetingTime` | 租赁归还安排，时间与约定租期一致。 |
+| `returnMeetingPlaceId` / `returnMeetingPlaceText`、`returnMeetingTime` | 租赁归还安排，地点二选一（缺省同面交点），时间与约定租期一致。 |
 | `agreementNote`、`sourceDemandId` | 可选补充说明、承租方有效求租需求。 |
 | `idempotencyKey` | 创建约定时的请求键；网络重试复用。 |
 | `revision` | 编辑、确认时携带本人看到的当前修订号。 |

@@ -191,7 +191,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | /api/v1/demands | 登录 | 生效中需求列表 |
-| POST | /api/v1/demands | 登录 | 发布/存草稿 `{title≤80, purpose≤500?, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs?, depositBudgetCents?, meetingPlaceId?, submit}` |
+| POST | /api/v1/demands | 登录 | 发布/存草稿 `{title≤80, purpose≤500?, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs?, depositBudgetCents?, meetingPlaceId?, meetingPlaceText?≤40, submit}`（面交点偏好：平台 id 与自定义文本二选一，id 优先） |
 | GET | /api/v1/demands/mine | 登录 | 我的需求（含驳回原因），`status?` |
 | GET | /api/v1/demands/{id} | 登录 | 详情 |
 | GET | /api/v1/demands/{id}/matches | 登录 | 规则匹配候选：`{candidates:[{itemId, title, images, dailyRentCents, depositCents, matchReasons, unmet}], count}`（硬条件过滤 + 未满足项提示） |
@@ -215,7 +215,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | POST | /api/v1/orders/{id}/accept | 登录 | 确认约定 `{revision}`：买卖双方均可；修订号过期 → `QUOTE_CHANGED`；双方确认同一修订后锁定并占用商品（超时 `ORDER_RESPONSE_EXPIRED`） |
 | POST | /api/v1/orders/{id}/reject | 登录 | 拒绝约定 `{reason}`（仅非发起方，仅 PENDING_RESPONSE） |
 | POST | /api/v1/orders/{id}/withdraw | 登录 | 撤回约定（仅发起方，仅 PENDING_RESPONSE，双方确认前） |
-| POST | /api/v1/orders/changes | 登录 | 发起变更 `{orderId, changeType: "CANCEL"\|"RETURN_SCHEDULE", proposal}`：CANCEL `{reason?}`；RETURN_SCHEDULE（仅 RENTING 租赁）`{returnDate, returnMeetingTime, returnMeetingPlaceId, rentAdjustmentCents, note?}`（提前 ≤0 / 延期 ≥0；同一订单仅一条 PENDING） |
+| POST | /api/v1/orders/changes | 登录 | 发起变更 `{orderId, changeType: "CANCEL"\|"RETURN_SCHEDULE", proposal}`：CANCEL `{reason?}`；RETURN_SCHEDULE（仅 RENTING 租赁）`{returnDate, returnMeetingTime, returnMeetingPlaceId? | returnMeetingPlaceText?≤40, rentAdjustmentCents, note?}`（地点二选一，id 优先）（提前 ≤0 / 延期 ≥0；同一订单仅一条 PENDING） |
 | POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受：CANCEL 取消订单；RETURN_SCHEDULE 更新订单生效归还时间/地点 |
 | POST | /api/v1/orders/changes/{id}/reject | 登录 | 对方拒绝 `{reason?}` |
 | POST | /api/v1/orders/changes/{id}/withdraw | 登录 | 发起方撤回 |
@@ -234,8 +234,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/conversations/{id}/agreements | 登录 | ITEM 会话参与者（物主或买方）发送约定；DEMAND 会话仅联系人物主可发起且必须带 `itemId`（自己的在租商品、仅 RENTAL）：`{orderType: SALE\|RENTAL, itemId?, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}` → 约定记录（含 `terms`、`itemId`/`itemTitle`、`initiatorId`/`initiatedBy`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
-| PATCH | /api/v1/conversations/{id}/agreements/{agreementId} | 登录 | 参与者修改协商字段：`{revision, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?}`；修订号过期 → `QUOTE_CHANGED`；成功后 revision+1、清空双方确认并记录修改方确认 |
+| POST | /api/v1/conversations/{id}/agreements | 登录 | ITEM 会话参与者（物主或买方）发送约定；DEMAND 会话仅联系人物主可发起且必须带 `itemId`（自己的在租商品、仅 RENTAL）：`{orderType: SALE\|RENTAL, itemId?, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId?, meetingPlaceText?≤40, meetingTime, returnMeetingPlaceId?, returnMeetingPlaceText?≤40, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}`（地点平台 id 与自定义文本二选一，id 优先；归还地点缺省同面交点） → 约定记录（含 `terms`、`itemId`/`itemTitle`、`initiatorId`/`initiatedBy`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
+| PATCH | /api/v1/conversations/{id}/agreements/{agreementId} | 登录 | 参与者修改协商字段：`{revision, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId?, meetingPlaceText?≤40, meetingTime, returnMeetingPlaceId?, returnMeetingPlaceText?≤40, returnMeetingTime?, agreementNote?}`；修订号过期 → `QUOTE_CHANGED`；成功后 revision+1、清空双方确认并记录修改方确认 |
 | GET | /api/v1/conversations/{id}/agreements | 登录 | 约定记录（标准分页）`records` + `currentPending`（当前待双方确认的约定，含 `allowedActions`：发起方 withdraw/edit，对方 confirm/reject/edit） |
 | GET | /api/v1/admin/conversations/{id}/agreements | 后台 | 会话交易约定记录查询（全量状态） |
 

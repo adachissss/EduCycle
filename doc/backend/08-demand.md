@@ -76,7 +76,7 @@ create index idx_contact_demand on demand_contact (demand_id, status);
 - 响应：`{items:[{id, title, categoryId, categoryName, startDate, returnDate, maxDailyRentCents, requiredAttrs, publisher:{id,nickname, avatarFileId}}], ...}`
 
 #### POST /api/v1/demands — 发布需求
-- 请求：`{title, purpose, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs, depositBudgetCents?, meetingPlaceId?, submit?}`
+- 请求：`{title, purpose, categoryId, startDate, returnDate, maxDailyRentCents, requiredAttrs, depositBudgetCents?, meetingPlaceId?, meetingPlaceText?≤40, submit?}`（面交点偏好二选一，id 优先）
 - 响应：201 `{id, status}`
 - 规则：需认证通过且账号未被暂停（发布能力，见 [06 §3.1](06-governance.md)）；`return_date > start_date` 且 `start_date ≥ 今天`；`requiredAttrs` 的 key 必须属于品类属性定义；限流 DEMAND_CREATE（用户键，默认 0=不限）；`submit=true` 进入 PENDING，否则 DRAFT。
 
@@ -85,7 +85,7 @@ create index idx_contact_demand on demand_contact (demand_id, status);
 - 响应：列表 + `reviewReason`。
 
 #### GET /api/v1/demands/{id} — 需求详情
-- 响应：列表字段 + `purpose`、`meetingPlace`、`depositBudgetCents`、`expiresAt`、`status`。
+- 响应：列表字段 + `purpose`、`meetingPlaceId`、`meetingPlaceText`、`meetingPlaceName`（展示值：自定义文本优先，否则平台面交点名称）、`depositBudgetCents`、`expiresAt`、`status`。
 
 #### PATCH /api/v1/demands/{id} — 修改需求（发布者）
 - 发布者身份 + 发布能力（认证通过且未暂停）；仅 DRAFT（含被驳回退回的）/ ACTIVE 可修改；修改 ACTIVE 需求回到 PENDING 重新审核（内容变化可能影响匹配）；修改 DRAFT 保持 DRAFT，由提交接口进入审核。

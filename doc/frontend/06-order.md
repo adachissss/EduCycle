@@ -90,7 +90,7 @@
 | PENDING_RESPONSE + `confirm`（买卖双方均可） | 确认约定（Popconfirm“双方确认同一修订后商品锁定，请按约定时间完成面交”）→ `accept {revision}`（取 `agreement.revision` 当前值） |
 | PENDING_RESPONSE + `reject`（非发起方） | 拒绝约定（`ReasonModal` 必填；“拒绝后约定不成立，对方可修改条件重新发起”） |
 | PENDING_RESPONSE + `withdraw`（发起方） | 撤回约定（Popconfirm；撤回后商品不锁定，可修改条件重新发起） |
-| `requestReturnChange` | 调整归还时间（租赁 RENTING 双方可见，存在待确认变更时隐藏；Modal：新归还时间、面交点、租金调整、备注） |
+| `requestReturnChange` | 调整归还时间（租赁 RENTING 双方可见，存在待确认变更时隐藏；Modal：新归还时间、归还地点（可输入可选的 AutoComplete，候选来自 `/meeting-places`）、租金调整、备注） |
 | `proposeCancel` | 申请取消（Modal：原因必填；“取消需对方同意；已确认的交接/归还不受影响，商品占用将在取消后释放。”） |
 | `submitHandover` + `AWAITING_HANDOVER` | 填写交接单 → `/orders/:id/handover/SALE` 或 `/RENT_OUT` |
 | `RENTING`/`AWAITING_RETURN` | 填写归还交接单 → `/orders/:id/handover/RETURN` |

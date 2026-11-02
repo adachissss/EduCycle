@@ -72,7 +72,7 @@
 | `maxDailyRentCents` | 金额（元） | 必填，>0 |
 | `depositBudgetCents` | 金额（元） | 可选，≥0（押金预算，软条件） |
 | `requiredAttrs` | 按品类 schema 动态渲染（text→Input，select→Select） | key 必须来自品类 `attributeSchema`；未填项不参与匹配要求 |
-| `meetingPlaceId` | Select（`GET /meeting-places`） | 可选（面交点偏好，软条件） |
+| `meetingPlace` | 可输入可选的 AutoComplete（候选来自 `GET /meeting-places`） | 可选（面交点偏好，软条件）；可选平台面交点，也可直接输入自定义地点（≤40 字）；提交时与候选同名按 `meetingPlaceId`、否则按 `meetingPlaceText` |
 
 - 操作栏：保存草稿（`submit=false`）/ 提交审核（`submit=true`）。
 - 错误分支：`VERIFICATION_REQUIRED` → 认证入口；限流 DEMAND_CREATE（默认 0=不限，`RATE_LIMITED`）；`VALIDATION_ERROR`（日期、属性 key）字段定位。

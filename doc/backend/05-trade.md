@@ -28,11 +28,14 @@ create table if not exists trade_order (
     start_date            date,
     return_due_date       date,
     meeting_place_id      bigint references meeting_place(id),
+    meeting_place_text    varchar(40),
     meeting_time          timestamptz,
     return_meeting_place_id bigint references meeting_place(id),
+    return_meeting_place_text varchar(40),
     return_meeting_time   timestamptz,
     effective_return_at   timestamptz,
     effective_return_place_id bigint references meeting_place(id),
+    effective_return_place_text varchar(40),
     snapshot              jsonb not null,
     idempotency_key       varchar(64) not null,
     response_deadline_at  timestamptz not null,
@@ -144,8 +147,8 @@ create table if not exists handover_confirmation (
 - `initiator_id`：约定发起方（物主或买方）。发起方提交条款即确认自己那一份；对方确认同一修订后锁定。
 - `uk_order_idempotency (initiator_id, idempotency_key)`：幂等键归发起方。
 - `agreement_revision` / `owner_confirmed_at` / `buyer_confirmed_at`：约定修订号与双方确认时间；修改约定时修订号 +1 并清空两个确认时间。双方确认**同一修订**才锁定。
-- `snapshot`（约定快照，不被后续商品编辑覆盖）：商品与价格快照 + `snapshot.agreement`（约定条件：listPriceCents、finalPriceCents、baseRentCents、depositCents、rentDays、startDate、returnDueDate、meetingPlaceId/Time、returnMeetingPlaceId/Time、dueAtHandoverCents、dueAtReturnCents、agreementNote）。出售订单 `unit_price_cents` = 最终价；租赁订单 `unit_price_cents` 为空。
-- `order_change.proposal`：CANCEL `{reason}`；RETURN_SCHEDULE `{direction, returnDate, returnMeetingTime, returnMeetingPlaceId, rentAdjustmentCents, note?}`。
+- `snapshot`（约定快照，不被后续商品编辑覆盖）：商品与价格快照 + `snapshot.agreement`（约定条件：listPriceCents、finalPriceCents、baseRentCents、depositCents、rentDays、startDate、returnDueDate、meetingPlaceId/meetingPlaceText/Time、returnMeetingPlaceId/returnMeetingPlaceText/Time、dueAtHandoverCents、dueAtReturnCents、agreementNote）。出售订单 `unit_price_cents` = 最终价；租赁订单 `unit_price_cents` 为空。
+- `order_change.proposal`：CANCEL `{reason}`；RETURN_SCHEDULE `{direction, returnDate, returnMeetingTime, returnMeetingPlaceId|returnMeetingPlaceText, rentAdjustmentCents, note?}`。
 - `handover_record.checklist`：`[{label, result: OK|BAD|NA, note?}]`；照片/短视频经 `file_attachment`（`handover_photo` / `handover_video`，`business_id` 为交接单 ID）。
 - `handover_record.settlement_summary`：线下款项处理声明 `{offlineSettled: boolean, depositRefundCents?, depositDeductionCents?, deductionReason?}`。RETURN 且押金 > 0 时物主必填退还/扣减明细，且 `depositRefundCents + depositDeductionCents == deposit_cents`、扣减 > 0 时 `deductionReason` 必填。
 - 历史表 `fund_record` / `fund_confirmation` 保留（台账服务费的取数与历史数据），订单流程不再产生订单款项行。
@@ -202,11 +205,11 @@ stateDiagram-v2
 ### 3.1 交易约定（商品会话 / 求租沟通会话内发起，出售/租赁统一）
 
 #### POST /api/v1/conversations/{id}/agreements — 发送约定
-- 请求：`{orderType: SALE|RENTAL, itemId?（DEMAND 必填）, finalPriceCents?（SALE，分）, baseRentCents?（RENTAL，分）, depositCents?（RENTAL）, rentDays?（RENTAL）, startDate?（RENTAL）, meetingPlaceId, meetingTime, returnMeetingPlaceId?（RENTAL，缺省同面交点）, returnMeetingTime?（RENTAL，缺省=面交时刻+租期）, agreementNote?≤200, sourceDemandId?, idempotencyKey}`
+- 请求：`{orderType: SALE|RENTAL, itemId?（DEMAND 必填）, finalPriceCents?（SALE，分）, baseRentCents?（RENTAL，分）, depositCents?（RENTAL）, rentDays?（RENTAL）, startDate?（RENTAL）, meetingPlaceId? / meetingPlaceText?≤40（平台面交点或自定义地点，二选一必填其一，id 优先）, meetingTime, returnMeetingPlaceId? / returnMeetingPlaceText?≤40（RENTAL，缺省同面交点）, returnMeetingTime?（RENTAL，缺省=面交时刻+租期）, agreementNote?≤200, sourceDemandId?, idempotencyKey}`
 - 发起资格：`ITEM` 会话任一参与者（物主或买方）；`DEMAND` 会话仅联系人物主（必须在请求中 `itemId` 选择自己的在租商品）；`ORDER` 会话不适用。认证通过、账号未停用。
 - 订单归属：`owner_id` 恒为商品物主、`buyer_id` 恒为会话另一方；`initiator_id` 记录发起方，`initiatedBy` 为 `OWNER|BUYER`。`DEMAND` 会话要求 `buyer_id` 为求租需求发布者。
 - 前置（按序）：幂等前置（同 key 同内容返回原约定，不同内容 `DUPLICATE_CLIENT_KEY`）→ 限流（ORDER_CREATE，按发起人计）→ 认证通过/禁新单处罚（`VERIFICATION_REQUIRED` / `SANCTION_BLOCKED`）→ 求租需求可用（如带 `sourceDemandId`，`DEMAND_NOT_ACTIVE`，文案区分已成交/已过期）→ 同会话无其他待确认约定（`AGREEMENT_EXISTS`）。
-- 校验：商品 `APPROVED` 且 `AVAILABLE`（`SOLD` → `ITEM_NOT_AVAILABLE`，其他占用 → `ITEM_OCCUPIED`）；`DEMAND` 会话必须有 `itemId`、商品属于发起人、启用出租、仅支持 RENTAL；`ITEM` 会话交易方式与商品一致（不可售时发 SALE → `ITEM_NOT_AVAILABLE`）；`finalPriceCents > 0` / `baseRentCents > 0`、`depositCents ≥ 0`；租期校验（`startDate ≥ 今天`、`1 ≤ rentDays ≤ 30`、商品 `minRentDays/maxRentDays`）；面交点有效、交接时间不早于当前。
+- 校验：商品 `APPROVED` 且 `AVAILABLE`（`SOLD` → `ITEM_NOT_AVAILABLE`，其他占用 → `ITEM_OCCUPIED`）；`DEMAND` 会话必须有 `itemId`、商品属于发起人、启用出租、仅支持 RENTAL；`ITEM` 会话交易方式与商品一致（不可售时发 SALE → `ITEM_NOT_AVAILABLE`）；`finalPriceCents > 0` / `baseRentCents > 0`、`depositCents ≥ 0`；租期校验（`startDate ≥ 今天`、`1 ≤ rentDays ≤ 30`、商品 `minRentDays/maxRentDays`）；面交点有效（传 id 时校验启用）或自定义地点 1–40 字、交接时间不早于当前。
 - 金额两段：`dueAtHandoverCents` = SALE 最终价 / RENTAL 总租金+押金；`dueAtReturnCents` 当前恒为 0（线下处理，平台无服务费代收）。
 - 事务内创建订单：stage = PENDING_RESPONSE、`agreement_revision = 1`、`response_deadline_at = min(now+24h, meetingTime)`、`source_conversation_id` = 会话、`item_id` = ITEM 会话商品 / DEMAND 请求 `itemId`、`initiator_id` = 发起人、写快照；发起方提交即记录本人确认。**商品不占用**（双方确认才占用）。
 - 同事务：事件 `AGREEMENT_SENT`（含 `initiatorId` / `initiatedBy`）+ 通知对方 + 写交易卡片消息（messaging，见 §4.3）。
@@ -290,7 +293,7 @@ stateDiagram-v2
 #### POST /api/v1/orders/changes — 提出变更
 - 请求：`{orderId, changeType: "CANCEL"|"RETURN_SCHEDULE", proposal}`
 - `CANCEL`：`proposal:{reason?}`；阶段 AWAITING_HANDOVER / RENTING / AWAITING_RETURN；不存在已确认交接单（否则 `ORDER_STATE_CONFLICT`）。
-- `RETURN_SCHEDULE`（提前/延期归还）：仅 RENTING、租赁订单；`proposal:{returnDate:"YYYY-MM-DD", returnMeetingTime:ISO, returnMeetingPlaceId, rentAdjustmentCents, note?}`。
+- `RETURN_SCHEDULE`（提前/延期归还）：仅 RENTING、租赁订单；`proposal:{returnDate:"YYYY-MM-DD", returnMeetingTime:ISO, returnMeetingPlaceId|returnMeetingPlaceText, rentAdjustmentCents, note?}`（地点二选一，id 优先，文本 ≤40）。
   - 新归还时间必须晚于当前时间且不同于当前生效归还时间；早于当前生效时间为提前归还，`rentAdjustmentCents ≤ 0`；晚于为延期归还，`rentAdjustmentCents ≥ 0`（分，负数=退还，正数=补收，线下处理）。
   - 归还面交点必须启用；备注 ≤200。
 - 同一订单同时只允许一条 PENDING 变更（任意类型）；重复提议 `ORDER_STATE_CONFLICT`。
@@ -299,7 +302,7 @@ stateDiagram-v2
 #### POST /api/v1/orders/changes/{id}/accept — 对方接受
 - 仅对方（非提议人）。
 - `CANCEL`：订单 CANCELLED + 释放占用 + 商品恢复 AVAILABLE（审核状态非 APPROVED 时保持原展示规则）+ 事件 + 通知。
-- `RETURN_SCHEDULE`：重查仍为 RENTING；写 `trade_order.effective_return_at` / `effective_return_place_id`；原约定快照不变；事件 `CHANGE_ACCEPTED` + 通知 + 会话系统消息。
+- `RETURN_SCHEDULE`：重查仍为 RENTING；写 `trade_order.effective_return_at` / `effective_return_place_id` / `effective_return_place_text`；原约定快照不变；事件 `CHANGE_ACCEPTED` + 通知 + 会话系统消息。
 - 新归还时间已过 → `VALIDATION_ERROR`，需重新申请。
 
 #### POST /api/v1/orders/changes/{id}/reject — 对方拒绝
@@ -309,7 +312,7 @@ stateDiagram-v2
 - 仅 PENDING；status → WITHDRAWN + 事件 + 通知。
 
 #### 生效归还时间
-- `effective_return_at` / `effective_return_place_id` 为空时使用约定快照的 `return_meeting_time` / `return_meeting_place_id`；确认归还变更后改用生效值。
+- `effective_return_at` / `effective_return_place_id`+`effective_return_place_text` 为空时使用约定快照的 `return_meeting_time` / `return_meeting_place_id`+`return_meeting_place_text`；确认归还变更后改用生效值（id 与文本成对生效，不混用旧值）。
 - 订单详情 `schedule.returnDueDate/returnMeetingTime/returnMeetingPlace/returnMeetingPlaceId` 返回生效值；交接页、下一步提示均按生效时间展示。
 
 ### 3.5 交接
