@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
+        "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-ai-guard",
         "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.ai.base-url=http://127.0.0.1:1",

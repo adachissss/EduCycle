@@ -408,12 +408,25 @@ class TradeFlowIntegrationTest {
         assertEquals(403, uvResp.getStatusCode().value());
         assertEquals("VERIFICATION_REQUIRED", uvResp.getBody().get("code"));
 
-        // 买家（非物主）不能发起
+        // 买家（会话参与者）也可以发起：自动确认本人一份，卖家可确认/拒绝/修改
         Map<String, Object> byBuyer = baseSendBody(place, "bb-" + System.nanoTime());
         byBuyer.put("finalPriceCents", 9000L);
-        Map<String, Object> forbid = postExpect("/api/v1/conversations/" + convId + "/agreements",
-                byBuyer, buyer.accessToken(), 403);
-        assertEquals("FORBIDDEN", forbid.get("code"));
+        byBuyer.put("meetingTime", "2027-01-01T10:00:00Z");
+        Map<String, Object> buyerSent = postJson("/api/v1/conversations/" + convId + "/agreements",
+                byBuyer, buyer.accessToken());
+        long buyerOrderId = asLong(buyerSent.get("id"));
+        assertEquals("BUYER", buyerSent.get("initiatedBy"));
+        assertEquals(Boolean.TRUE, buyerSent.get("buyerConfirmed"));
+        assertEquals(Boolean.FALSE, buyerSent.get("ownerConfirmed"));
+        @SuppressWarnings("unchecked")
+        List<String> buyerActions = (List<String>) buyerSent.get("allowedActions");
+        assertTrue(buyerActions.contains("withdraw") && buyerActions.contains("edit"));
+        assertFalse(buyerActions.contains("confirm"));
+        @SuppressWarnings("unchecked")
+        List<String> ownerActions = (List<String>) currentAgreement(seller.accessToken(), convId).get("allowedActions");
+        assertTrue(ownerActions.contains("confirm") && ownerActions.contains("reject"));
+        // 收回买家约定，继续校验物主发起
+        assertEquals(200, postStatus("/api/v1/orders/" + buyerOrderId + "/withdraw", Map.of(), buyer.accessToken()));
 
         // 卖家发起（指定成交价 9000）
         Map<String, Object> sendBody = baseSendBody(place, "send-1-" + System.nanoTime());
@@ -427,9 +440,13 @@ class TradeFlowIntegrationTest {
         Map<String, Object> terms = (Map<String, Object>) sent.get("terms");
         assertEquals(9000L, asLong(terms.get("finalPriceCents")));
         assertEquals(9000L, asLong(terms.get("dueAtHandoverCents")));
+        assertEquals("OWNER", sent.get("initiatedBy"));
+        assertTrue(Boolean.TRUE.equals(sent.get("ownerConfirmed")));
+        assertFalse(Boolean.TRUE.equals(sent.get("buyerConfirmed")));
         @SuppressWarnings("unchecked")
         List<String> actions = (List<String>) sent.get("allowedActions");
-        assertTrue(actions.contains("confirm") && actions.contains("withdraw"));
+        assertTrue(actions.contains("withdraw") && actions.contains("edit"));
+        assertFalse(actions.contains("confirm"));
         assertFalse(Boolean.TRUE.equals(sent.get("locked")));
 
         // 待确认约定不占用商品
@@ -496,74 +513,62 @@ class TradeFlowIntegrationTest {
         assertEquals(1, (int) asLong(sentAgreement.get("revision")));
         assertTrue(((List<?>) sentCard.get("allowedActions")).contains("confirm"));
 
-        // 2) 买家确认（revision 1）→ 卡片 +1；重复确认幂等（不新增卡片/事件）
-        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 1));
-        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 1));
-        cards = tradeCards(buyer.accessToken(), convId);
-        assertEquals(2, cards.size());
-        assertEquals("AGREEMENT_CONFIRMED", cards.get(1).get("eventType"));
-        assertEquals("PENDING_RESPONSE", cards.get(1).get("stage"));
-        assertEquals(Boolean.FALSE, cards.get(0).get("live"));
-        assertTrue(((List<?>) cards.get(0).get("allowedActions")).isEmpty());
-
-        // 买家已确认 → 其动作不再含 confirm；卖家仍可 confirm
-        Map<String, Object> buyerPending = currentAgreement(buyer.accessToken(), convId);
-        assertTrue(!((List<?>) buyerPending.get("allowedActions")).contains("confirm"));
-        Map<String, Object> sellerPending = currentAgreement(seller.accessToken(), convId);
-        assertTrue(((List<?>) sellerPending.get("allowedActions")).contains("confirm"));
-
-        // 3) 卖家修改价格 9500（rev1→2），双方确认清空
+        // 2) 买家修改价格 9500（rev1→2）：修改方自动确认新修订，物主此前的确认失效
         Map<String, Object> editBody = new HashMap<>(sendBody);
         editBody.put("revision", 1);
         editBody.remove("idempotencyKey");
         editBody.put("finalPriceCents", 9500L);
         Map<String, Object> edited = patchJson("/api/v1/conversations/" + convId + "/agreements/" + orderId,
-                editBody, seller.accessToken());
+                editBody, buyer.accessToken());
         assertEquals(2, ((Number) edited.get("agreementRevision")).intValue());
+        assertTrue(Boolean.TRUE.equals(edited.get("buyerConfirmed")));
         assertFalse(Boolean.TRUE.equals(edited.get("ownerConfirmed")));
-        assertFalse(Boolean.TRUE.equals(edited.get("buyerConfirmed")));
 
         cards = tradeCards(buyer.accessToken(), convId);
-        assertEquals(3, cards.size());
-        assertEquals("AGREEMENT_UPDATED", cards.get(2).get("eventType"));
+        assertEquals(2, cards.size());
+        assertEquals("AGREEMENT_UPDATED", cards.get(1).get("eventType"));
         assertEquals(Boolean.FALSE, cards.get(0).get("live"));
-        // 修订卡是最新事件卡：live 且买家可重新确认
-        assertEquals(Boolean.TRUE, cards.get(2).get("live"));
-        assertTrue(((List<?>) cards.get(2).get("allowedActions")).contains("confirm"));
+        assertEquals(Boolean.TRUE, cards.get(1).get("live"));
+        // 买家（修改方）已确认 → 无 confirm；物主作为发起人未确认 → 可确认
+        Map<String, Object> buyerPending = currentAgreement(buyer.accessToken(), convId);
+        assertTrue(!((List<?>) buyerPending.get("allowedActions")).contains("confirm"));
+        Map<String, Object> sellerPending = currentAgreement(seller.accessToken(), convId);
+        assertTrue(((List<?>) sellerPending.get("allowedActions")).contains("confirm"));
         // 卡片历史态：发送卡保留事件时刻的 9000，修订卡为 9500
         @SuppressWarnings("unchecked")
         Map<String, Object> sentAgreement2 = (Map<String, Object>) cards.get(0).get("agreement");
         assertEquals(9000L, asLong(sentAgreement2.get("finalPriceCents")));
         @SuppressWarnings("unchecked")
-        Map<String, Object> editAgreement = (Map<String, Object>) cards.get(2).get("agreement");
+        Map<String, Object> editAgreement = (Map<String, Object>) cards.get(1).get("agreement");
         assertEquals(9500L, asLong(editAgreement.get("finalPriceCents")));
         assertEquals(2, (int) asLong(editAgreement.get("revision")));
 
         // 旧修订号确认 → QUOTE_CHANGED
         Map<String, Object> stale = postExpect("/api/v1/orders/" + orderId + "/accept",
-                Map.of("revision", 1), buyer.accessToken(), 409);
+                Map.of("revision", 1), seller.accessToken(), 409);
         assertEquals("QUOTE_CHANGED", stale.get("code"));
 
-        // 4) 双方确认 rev2 → 锁定 AWAITING_HANDOVER + 占用商品
-        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 2));
+        // 3) 物主确认 rev2 → 修改方已自动确认，双方齐全直接锁定 AWAITING_HANDOVER + 占用商品
         assertEquals(200, acceptOrder(seller.accessToken(), orderId, 2));
+        // 已锁定后再确认（网络重试）幂等：不新增卡片
+        assertEquals(200, acceptOrder(buyer.accessToken(), orderId, 2));
         assertEquals("AWAITING_HANDOVER", orderStage(orderId));
         assertEquals("OCCUPIED", itemAvailability(itemId));
 
         cards = tradeCards(buyer.accessToken(), convId);
-        assertEquals(5, cards.size());
-        assertEquals("AGREEMENT_LOCKED", cards.get(4).get("eventType"));
-        assertEquals("AWAITING_HANDOVER", cards.get(4).get("stage"));
-        // 历史卡冻结：前 4 张保持事件时刻阶段（PENDING_RESPONSE），仅最新卡 live
-        for (int i = 0; i < 4; i++) {
+        assertEquals(3, cards.size());
+        assertEquals("AGREEMENT_LOCKED", cards.get(2).get("eventType"));
+        assertEquals("AWAITING_HANDOVER", cards.get(2).get("stage"));
+        // 历史卡冻结：前 2 张保持事件时刻阶段（PENDING_RESPONSE），仅最新卡 live
+        for (int i = 0; i < 2; i++) {
             assertEquals("PENDING_RESPONSE", cards.get(i).get("stage"));
             assertEquals(Boolean.FALSE, cards.get(i).get("live"));
             assertTrue(((List<?>) cards.get(i).get("allowedActions")).isEmpty());
         }
-        assertEquals(Boolean.TRUE, cards.get(4).get("live"));
-        assertTrue(((List<?>) cards.get(4).get("allowedActions")).contains("proposeCancel"));
+        assertEquals(Boolean.TRUE, cards.get(2).get("live"));
+        assertTrue(((List<?>) cards.get(2).get("allowedActions")).contains("proposeCancel"));
         @SuppressWarnings("unchecked")
-        Map<String, Object> lockAgreement = (Map<String, Object>) cards.get(4).get("agreement");
+        Map<String, Object> lockAgreement = (Map<String, Object>) cards.get(2).get("agreement");
         assertEquals(9500L, asLong(lockAgreement.get("finalPriceCents")));
 
         // 5) 出售交接（线下款项声明）→ 买家确认 → COMPLETED + SOLD
@@ -580,11 +585,11 @@ class TradeFlowIntegrationTest {
 
         // 完成后：不新增卡片（交接/完成事件仅通知），live 卡跟随当前态 COMPLETED 且无动作，历史卡阶段不变
         cards = tradeCards(buyer.accessToken(), convId);
-        assertEquals(5, cards.size());
-        assertEquals("AGREEMENT_LOCKED", cards.get(4).get("eventType"));
-        assertEquals("COMPLETED", cards.get(4).get("stage"));
-        assertEquals(Boolean.TRUE, cards.get(4).get("live"));
-        assertTrue(((List<?>) cards.get(4).get("allowedActions")).isEmpty());
+        assertEquals(3, cards.size());
+        assertEquals("AGREEMENT_LOCKED", cards.get(2).get("eventType"));
+        assertEquals("COMPLETED", cards.get(2).get("stage"));
+        assertEquals(Boolean.TRUE, cards.get(2).get("live"));
+        assertTrue(((List<?>) cards.get(2).get("allowedActions")).isEmpty());
         assertEquals("PENDING_RESPONSE", cards.get(0).get("stage"));
 
         // 已售出商品不能发起新约定（原会话仍可访问）

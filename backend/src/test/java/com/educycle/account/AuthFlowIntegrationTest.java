@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
+        "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files",
         "spring.jpa.hibernate.ddl-auto=validate",
         // 单进程内多次登录，放宽限流避免测试互相干扰

@@ -10,7 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /** 令牌桶限流行为（00-overview §5.3）。 */
 class RateLimiterTest {
 
-    private final RateLimiter limiter = new RateLimiter(new EduCycleProperties());
+    private final RateLimiter limiter;
+
+    RateLimiterTest() {
+        EduCycleProperties props = new EduCycleProperties();
+        props.getRateLimit().setRegisterPerHour(3);
+        limiter = new RateLimiter(props);
+    }
 
     @Test
     void allowsUpToCapacityThenRejects() {

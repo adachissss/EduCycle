@@ -157,6 +157,12 @@ public class TradeOrderService {
                 && Instant.now().isAfter(pre.getResponseDeadlineAt());
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
+            // 幂等：已锁定且本人已确认当前修订（如网络重试）→ 直接成功
+            if (order.getStage() == OrderStage.AWAITING_HANDOVER
+                    && revision != null && revision == order.getAgreementRevision()
+                    && meConfirmed(order, actorId)) {
+                return;
+            }
             if (expired) {
                 throw new BizException(ErrorCode.ORDER_RESPONSE_EXPIRED, "约定响应已超时，已自动取消");
             }
@@ -235,6 +241,13 @@ public class TradeOrderService {
 
     private static long otherParty(TradeOrder order, long selfId) {
         return order.getBuyerId().equals(selfId) ? order.getOwnerId() : order.getBuyerId();
+    }
+
+    /** 本人是否已确认当前修订。 */
+    private static boolean meConfirmed(TradeOrder order, long actorId) {
+        return order.getOwnerId().equals(actorId)
+                ? order.getOwnerConfirmedAt() != null
+                : order.getBuyerConfirmedAt() != null;
     }
 
     /** 写交易卡片消息（同事务；源会话为空的历史订单不写）。 */

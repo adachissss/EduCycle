@@ -52,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
+        "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-demand",
         "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=200",

@@ -71,6 +71,7 @@ public class ConversationService {
     private final AuditService auditService;
     private final UserCapabilityService capabilityService;
     private final TradeCardPort tradeCardPort;
+    private final SystemUserService systemUserService;
 
     public ConversationService(ConversationRepository conversationRepository,
                                ChatMessageRepository chatMessageRepository,
@@ -81,7 +82,8 @@ public class ConversationService {
                                FileService fileService, OrderViewPort orderViewPort,
                                RateLimiter rateLimiter, AuditService auditService,
                                UserCapabilityService capabilityService,
-                               TradeCardPort tradeCardPort) {
+                               TradeCardPort tradeCardPort,
+                               SystemUserService systemUserService) {
         this.conversationRepository = conversationRepository;
         this.chatMessageRepository = chatMessageRepository;
         this.conversationReadRepository = conversationReadRepository;
@@ -96,6 +98,7 @@ public class ConversationService {
         this.auditService = auditService;
         this.capabilityService = capabilityService;
         this.tradeCardPort = tradeCardPort;
+        this.systemUserService = systemUserService;
     }
 
     // ---------- 学生端（04 §2.1） ----------
@@ -348,9 +351,9 @@ public class ConversationService {
         if (text == null || text.isBlank()) {
             return;
         }
-        AppUser system = userRepository.findByUsername("system").orElse(null);
+        AppUser system = systemUserService.ensure();
         if (system == null) {
-            return; // 未种子系统账号时跳过，不阻塞业务事务
+            return; // 系统账号创建失败时跳过，不阻塞业务事务
         }
         ChatMessage m = new ChatMessage();
         m.setConversationId(conversationId);
