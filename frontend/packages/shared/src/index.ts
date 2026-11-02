@@ -12,6 +12,7 @@ export * from './components/EvidenceList';
 export * from './components/FileUpload';
 export * from './components/ReasonModal';
 export * from './components/PageHeader';
+export * from './components/PlaceInput';
 export * from './components/AiTask';
 export * from './components/CaptchaField';
 export * from './hooks/useErrorHandler';

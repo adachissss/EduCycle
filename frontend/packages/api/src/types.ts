@@ -490,6 +490,11 @@ export interface Demand {
   requiredAttrs: Record<string, string>;
   /** 软条件，仅提示不拦截。 */
   depositBudgetCents: number | null;
+  /** 平台面交点 id（未选平台面交点时为 null）。 */
+  meetingPlaceId: string | null;
+  /** 自定义面交点偏好（与 meetingPlaceId 二选一）。 */
+  meetingPlaceText: string | null;
+  /** 展示用：平台面交点名称或自定义地点。 */
   meetingPlaceName: string | null;
   /** 有效期 = 归还日期 + 7 天。 */
   expiresAt: string;
@@ -512,7 +517,10 @@ export interface DemandCreateRequest {
   maxDailyRentCents: number;
   requiredAttrs?: Record<string, string>;
   depositBudgetCents?: number;
+  /** 平台面交点 id；与 meetingPlaceText 二选一，id 优先。 */
   meetingPlaceId?: string;
+  /** 自定义面交点偏好（≤ 40 字）。 */
+  meetingPlaceText?: string;
   /** true=提交审核（PENDING），false=保存草稿（DRAFT）。 */
   submit?: boolean;
 }
@@ -787,10 +795,15 @@ export interface TradeAgreementSendRequest {
   rentDays?: number;
   /** 起租日期 YYYY-MM-DD，租赁必填。 */
   startDate?: string;
-  meetingPlaceId: string;
+  /** 平台面交点 id；与 meetingPlaceText 二选一，id 优先。 */
+  meetingPlaceId?: string;
+  /** 自定义面交地点（≤ 40 字）。 */
+  meetingPlaceText?: string;
   meetingTime: string;
   /** 归还地点，租赁可空（默认取面交地点）。 */
   returnMeetingPlaceId?: string;
+  /** 自定义归还地点（≤ 40 字），留空则同面交地点。 */
+  returnMeetingPlaceText?: string;
   /** 归还时间，租赁可空。 */
   returnMeetingTime?: string;
   agreementNote?: string;
@@ -808,9 +821,11 @@ export interface TradeAgreementEditRequest {
   depositCents?: number | string;
   rentDays?: number;
   startDate?: string;
-  meetingPlaceId: string;
+  meetingPlaceId?: string;
+  meetingPlaceText?: string;
   meetingTime: string;
   returnMeetingPlaceId?: string;
+  returnMeetingPlaceText?: string;
   returnMeetingTime?: string;
   agreementNote?: string;
 }
