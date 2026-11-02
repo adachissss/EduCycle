@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Rate, Space, Spin, Tag, Typography } from 'antd';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { errorCode, getUserProfile, listUserReviews } from '@educycle/api';
 import { AvatarImage, EmptyState, ErrorState, LoadingBlock, ORDER_TYPE_META, formatDateTime } from '@educycle/shared';
 
@@ -15,6 +15,7 @@ const is404 = (e: unknown) => errorCode(e) === 'NOT_FOUND';
  */
 export function UserReviewsPage() {
   const { id = '' } = useParams();
+  const navigate = useNavigate();
   const [size, setSize] = useState(PAGE_SIZE);
 
   const profileQ = useQuery({
@@ -58,7 +59,13 @@ export function UserReviewsPage() {
         <Space align="center" size={14}>
           <AvatarImage fileId={profile.avatarFileId} size={48} />
           <div>
-            <div style={{ fontWeight: 600, fontSize: 15 }}>{profile.nickname}</div>
+            <Space size={8} wrap>
+              <span style={{ fontWeight: 600, fontSize: 15 }}>{profile.nickname}</span>
+              {profile.verified && <Tag color="success">已认证</Tag>}
+              <Typography.Link style={{ fontSize: 12 }} onClick={() => navigate(`/users/${id}`)}>
+                查看主页
+              </Typography.Link>
+            </Space>
             <Space size={6} align="center" style={{ marginTop: 4 }}>
               <Rate disabled allowHalf value={reviews.avgScore} style={{ fontSize: 13 }} />
               <Typography.Text strong style={{ color: '#faad14' }}>

@@ -97,6 +97,9 @@ create index idx_contact_demand on demand_contact (demand_id, status);
 #### POST /api/v1/demands/{id}/close — 关闭需求（发布者）
 - ACTIVE/PENDING → CLOSED；`RESOLVED` 使用同接口的 `{resolved: true}` 参数表达“已满足并解决”。
 
+#### GET /api/v1/users/{id}/demands — 公开用户主页求租
+- 查询参数 `page/size`；返回该发布者 `ACTIVE` 且未过期的求租分页（`ListItem` 同求租墙）。
+
 #### GET /api/v1/demands/{id}/matches — 候选商品（规则匹配）
 - 响应：
 

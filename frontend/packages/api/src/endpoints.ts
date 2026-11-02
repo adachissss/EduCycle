@@ -551,6 +551,14 @@ export const showAdminMessage = (messageId: string) =>
 /** 用户公开资料（评价页头部；404 = 用户不存在）。 */
 export const getUserProfile = (userId: string) => api.get<UserProfile>(`/users/${userId}`);
 
+/** 公开主页：该用户的在售/在租商品（APPROVED + AVAILABLE）。 */
+export const listUserItems = (userId: string, page = 0, size = 6) =>
+  api.get<Page<ItemSummary>>(`/users/${userId}/items`, { params: { page, size } });
+
+/** 公开主页：该用户 ACTIVE 且未过期的求租。 */
+export const listUserDemands = (userId: string, page = 0, size = 6) =>
+  api.get<Page<DemandSummary>>(`/users/${userId}/demands`, { params: { page, size } });
+
 /** 用户公开评价（仅 VISIBLE；404 = 用户不存在）。 */
 export const listUserReviews = (userId: string, page = 0, size = 10) =>
   api.get<PublicReviewPage>(`/users/${userId}/reviews`, { params: { page, size } });

@@ -8,11 +8,11 @@ import { AvatarImage } from './FileImage';
  */
 export function UserCard({
   owner,
-  onViewReviews,
+  onViewProfile,
   onReport,
 }: {
   owner: ItemOwner;
-  onViewReviews?: (ownerId: string) => void;
+  onViewProfile?: (ownerId: string) => void;
   onReport?: (ownerId: string) => void;
 }) {
   const rating = owner.rating;
@@ -35,9 +35,9 @@ export function UserCard({
           </div>
         </Space>
         <Space size={12}>
-          {rating && onViewReviews && (
-            <Typography.Link onClick={() => onViewReviews(owner.id)}>
-              查看评价
+          {onViewProfile && (
+            <Typography.Link onClick={() => onViewProfile(owner.id)}>
+              查看主页
             </Typography.Link>
           )}
           {onReport && (

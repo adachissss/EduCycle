@@ -27,6 +27,7 @@ import jakarta.persistence.PersistenceContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -108,6 +109,14 @@ public class DemandService {
             }
         }
         return PageResponse.of(items, ids.getNumber(), ids.getSize(), ids.getTotalElements());
+    }
+
+    /** 公开主页：某发布者的 ACTIVE 求租列表。 */
+    @Transactional(readOnly = true)
+    public PageResponse<DemandDto.ListItem> publicByPublisher(long publisherId, Pageable pageable) {
+        Page<RentalDemand> page = demandRepository.publicByPublisher(publisherId, java.time.Instant.now(), pageable);
+        List<DemandDto.ListItem> items = page.getContent().stream().map(this::toListItem).toList();
+        return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }
 
     @Transactional

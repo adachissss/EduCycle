@@ -25,6 +25,14 @@ public interface RentalDemandRepository extends JpaRepository<RentalDemand, Long
     Page<Long> listPage(@Param("categoryId") Long categoryId, @Param("keyword") String keyword,
                         Pageable pageable);
 
+    /** 公开主页：某发布者 ACTIVE 且未过期的求租。 */
+    @Query("select d from RentalDemand d where d.publisherId = :publisherId "
+            + "and d.status = com.educycle.demand.domain.DemandStatus.ACTIVE "
+            + "and d.expiresAt > :now order by d.createdAt desc, d.id desc")
+    Page<RentalDemand> publicByPublisher(@Param("publisherId") long publisherId,
+                                         @Param("now") Instant now,
+                                         Pageable pageable);
+
     /** 我的需求（08 §2.1）：status 为 null 表示全部。 */
     @Query("select d from RentalDemand d where d.publisherId = :me " +
             "and (:status is null or d.status = :status) " +

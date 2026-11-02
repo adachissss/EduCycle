@@ -28,6 +28,7 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
     String STUDENT_LIST_FILTER =
             "where i.review_status = 'APPROVED' " +
             "and i.availability = any(string_to_array(cast(:availabilitySet as varchar), ',')) " +
+            "and (cast(:ownerId as bigint) is null or i.owner_id = :ownerId) " +
             "and (cast(:keyword as varchar) is null or i.search_text ilike '%' || cast(:keyword as varchar) || '%') " +
             "and (cast(:categoryId as bigint) is null or i.category_id = :categoryId) " +
             "and (cast(:mode as varchar) is null " +
@@ -60,6 +61,7 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
                                  @Param("priceMin") Long priceMin,
                                  @Param("priceMax") Long priceMax,
                                  @Param("availabilitySet") String availabilitySet,
+                                 @Param("ownerId") Long ownerId,
                                  Pageable pageable);
 
     // ---- 后台列表（03 §2.2）：含草稿与驳回 ----

@@ -140,8 +140,8 @@ create unique index uk_campus_verification_approved
 - 规则：avatarFileId 必须是本人上传的 avatar 文件；成功后原头像文件若无其他绑定进入待清理。
 
 #### GET /api/v1/users/{id} — 用户公开资料
-- 响应 `{id, nickname, avatarFileId}`；仅昵称与头像，不含认证/角色/处罚。
-- 用途：用户公开评价页（09-reporting §2.1）头部展示。
+- 响应 `{id, nickname, avatarFileId, verified, createdAt}`；`verified` 为校园认证是否通过，不返回角色/处罚/真实姓名。
+- 用途：公开用户主页与评价页头部展示。
 - 404 `NOT_FOUND`（用户不存在）。
 
 ### 2.3 校园认证（登录）

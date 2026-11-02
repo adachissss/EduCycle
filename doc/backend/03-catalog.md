@@ -153,6 +153,10 @@ create index idx_item_owner on item (owner_id, availability, created_at desc);
 - 下架：仅 `availability = AVAILABLE` 可下架（占用中/租出中/已售出 CONFLICT）→ OFF_SHELF。下架只阻止新交易，不取消已有订单。
 - 上架：需 `reviewStatus = APPROVED` 且当前 OFF_SHELF → AVAILABLE。
 
+#### GET /api/v1/users/{id}/items — 公开用户主页商品
+- 登录用户可访问；只返回该物主 `APPROVED` 且 `AVAILABLE` 的商品（在售/在租），分页 `page/size`。
+- 用于公开用户主页的“在售/在租”Tab。
+
 ### 2.2 管理端（REVIEWER 或 ADMIN）
 
 | 接口 | 说明 |

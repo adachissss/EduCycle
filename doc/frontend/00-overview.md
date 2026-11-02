@@ -177,7 +177,7 @@ frontend/
 | `/demands` `/demands/new` `/demands/:id` `/demands/:id/matches` `/my/demands` | 求租 | 是 |
 | `/orders` `/orders/:id` `/orders/:id/handover/:kind` | 交易 | 是 |
 | `/conversations` `/conversations/:id` `/notifications` | 会话与通知 | 是 |
-| `/profile` `/verification` `/users/:id/reviews` | 资料与认证 | 是 |
+| `/profile` `/verification` `/users/:id` `/users/:id/reviews` | 资料、认证与公开主页 | 是 |
 | `/cases` `/cases/:id` `/sanctions` | 治理 | 是 |
 
 `/` 重定向 `/home`。

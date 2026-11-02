@@ -295,7 +295,9 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 |---|---|---|---|
 | POST | /api/v1/orders/{id}/reviews | 登录 | 订单评价 `{score 1~5, content≤200?}`（COMPLETED 订单，每人每单一次）→ 201 |
 | GET | /api/v1/orders/{id}/reviews | 登录 | 订单评价列表（参与者与后台） |
-| GET | /api/v1/users/{id} | 登录 | 用户公开资料（昵称/头像，评价页头部） |
+| GET | /api/v1/users/{id} | 登录 | 用户公开资料 `{id,nickname,avatarFileId,verified,createdAt}`（公开主页/评价页头部） |
+| GET | /api/v1/users/{id}/items?page&size | 登录 | 公开主页：该用户 APPROVED + AVAILABLE 的在售/在租商品 |
+| GET | /api/v1/users/{id}/demands?page&size | 登录 | 公开主页：该用户 ACTIVE 且未过期的求租 |
 | GET | /api/v1/users/{id}/reviews | 登录 | 用户公开评价页（聚合其被评价，剔除隐藏） |
 | GET | /api/v1/admin/reviews | 后台 | 评价列表（含隐藏筛选） |
 | POST | /api/v1/admin/reviews/{id}/hide | 后台 | 隐藏评价 |

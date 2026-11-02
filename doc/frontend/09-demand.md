@@ -91,7 +91,7 @@
 
 ### 3.4 求租详情 `/demands/:id`
 
-- 内容：标题、状态标签、用途（`purpose`）、品类、起止日期、最高日租、押金预算、关键属性（`requiredAttrs` 全量 label: value）、面交点（`meetingPlace`，如有）、有效期（`expiresAt`：“剩余 X 天”）、发布者卡片（`UserCard`）、发布时间。
+- 内容：标题、状态标签、用途（`purpose`）、品类、起止日期、最高日租、押金预算、关键属性（`requiredAttrs` 全量 label: value）、面交点（`meetingPlace`，如有）、有效期（`expiresAt`：“剩余 X 天”）、发布者卡片（昵称可进公开用户主页 `/users/:id`）、发布时间。
 - 本人需求：
   - 编辑（DRAFT/ACTIVE）：切换为表单（同 3.2 回填）→ `PATCH`；
   - 提交审核（DRAFT）；

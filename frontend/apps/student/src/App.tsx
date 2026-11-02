@@ -29,6 +29,7 @@ import { HandoverPage } from './features/orders/HandoverPage';
 import { MyCasesPage } from './features/governance/MyCasesPage';
 import { CaseDetailPage } from './features/governance/CaseDetailPage';
 import { SanctionsPage } from './features/governance/SanctionsPage';
+import { UserHomePage } from './features/users/UserHomePage';
 import { UserReviewsPage } from './features/users/UserReviewsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 
@@ -98,6 +99,7 @@ export default function App() {
         <Route path="/conversations/:id" element={<ConversationDetailPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         {/* 10 评价：用户公开评价页 */}
+        <Route path="/users/:id" element={<UserHomePage />} />
         <Route path="/users/:id/reviews" element={<UserReviewsPage />} />
         <Route path="/*" element={<PlaceholderPage />} />
       </Route>

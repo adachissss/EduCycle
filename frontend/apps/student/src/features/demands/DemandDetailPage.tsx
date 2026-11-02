@@ -365,7 +365,12 @@ export function DemandDetailPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <AvatarImage fileId={d.publisher?.avatarFileId} size={40} />
               <div>
-                <div style={{ fontWeight: 600 }}>{d.publisher?.nickname ?? '—'}</div>
+                <Typography.Link
+                  strong
+                  onClick={() => d.publisher?.id && navigate(`/users/${d.publisher.id}`)}
+                >
+                  {d.publisher?.nickname ?? '—'}
+                </Typography.Link>
                 <div style={{ fontSize: 12, color: '#8c8c8c' }}>
                   发布于 {formatDateTime(d.createdAt)}
                 </div>

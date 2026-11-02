@@ -76,7 +76,7 @@
      - 出租：日租、押金、最短/最长租期、服务费（`serviceFeeCents > 0` 时显示金额 + `serviceFeeNote` 说明文案）；
      - 租售皆可时两行并列。
   4. 描述（多行文本）；瑕疵（`flaws`，无则不显示）；配件（`accessories` 标签列表）；动态属性（`attrs` 按 key 以“label: value”列表展示，label 从品类 schema 解析，未知 key 显示 key 本身）。
-  5. 物主卡片（`UserCard`）：头像、昵称、评价概览（`owner.rating`：`avgScore` 星 + `count`；null 时显示“暂无评价”）、入口“查看评价” → `/users/{owner.id}/reviews`（10 模块）。
+  5. 物主卡片（`UserCard`）：头像、昵称、评价概览（`owner.rating`：`avgScore` 星 + `count`；null 时显示“暂无评价”）、入口“查看主页” → `/users/{owner.id}`（10 模块）。
 - 操作区（学生端底部固定操作栏 / 管理端详情页右上，按身份 + 状态 + `allowedActions` 渲染）：
   - 非物主：
     - 联系卖家（唯一交易入口，出售/租赁通用）：确认弹窗（“将为你与物主建立商品会话（同一商品仅一个会话）。物主会在会话内发送交易约定（价格/押金/租期、交接安排），双方确认同一版本后商品锁定，款项面交时线下处理。未认证账号将无法联系。”）→ `POST /conversations {kind: ITEM, itemId}`（幂等）→ 成功跳 `/conversations/:id`；失败按 code 提示（`VERIFICATION_REQUIRED` 等）。

@@ -39,7 +39,7 @@ create index idx_review_target on review (target_id, status);
 #### GET /api/v1/users/{id}/reviews — 公开评价
 - 查询参数：`page`、`size`
 - 响应：`{items:[{score, content, createdAt, orderType}], avgScore, count}`（仅 VISIBLE）
-- 用途：商品详情页展示物主履约评价。
+- 用途：公开用户主页、商品详情物主卡展示履约评价。
 
 ### 2.2 管理端
 

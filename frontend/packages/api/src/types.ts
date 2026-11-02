@@ -1454,11 +1454,14 @@ export interface NotificationListParams {
 // —— 评价（10） ——
 export type ReviewStatus = 'VISIBLE' | 'HIDDEN';
 
-/** 用户公开资料（评价页头部）。 */
+/** 用户公开资料（用户主页/评价页头部）。 */
 export interface UserProfile {
   id: string;
   nickname: string;
   avatarFileId: string | null;
+  /** 校园认证是否已通过。 */
+  verified: boolean;
+  createdAt: string;
 }
 
 /** 用户公开评价项（仅 VISIBLE）。 */

@@ -100,8 +100,19 @@ public class ItemService {
         }
         Page<ItemRepository.StudentRow> rows =
                 itemRepository.studentPage(blankToNull(keyword), categoryId, m, priceMin, priceMax,
-                        availabilitySet(availability), pageable);
+                        availabilitySet(availability), null, pageable);
+        return toListItems(rows);
+    }
 
+    /** 公开主页：某物主审核通过且当前可租/可售的商品（仅公开字段）。 */
+    @Transactional(readOnly = true)
+    public PageResponse<ItemDto.ListItem> publicByOwner(long ownerId, Pageable pageable) {
+        Page<ItemRepository.StudentRow> rows = itemRepository.studentPage(
+                null, null, null, null, null, "AVAILABLE", ownerId, pageable);
+        return toListItems(rows);
+    }
+
+    private PageResponse<ItemDto.ListItem> toListItems(Page<ItemRepository.StudentRow> rows) {
         // 分页作用于商品行；首 3 图批量富化（按 sort 顺序，每商品至多 3 张）
         Map<Long, List<String>> imagesByItem =
                 firstImages(rows.getContent().stream().map(ItemRepository.StudentRow::getId).toList());
