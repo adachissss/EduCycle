@@ -1,6 +1,6 @@
 import { ChangeEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Alert, Button, Card, Empty, Image, Input, Space, Spin, Typography } from 'antd';
+import { App, Alert, Button, Card, Empty, Image, Input, Spin, Typography } from 'antd';
 import {
   ArrowLeftOutlined,
   ArrowUpOutlined,
@@ -485,6 +485,18 @@ export function ConversationDetailPage() {
   // 本会话是否有已完成订单（成交会话不显示“已由其他物主成交”横幅）
   const completedInThisConv = (agreementsQ.data?.records.items ?? []).some((r) => r.stage === 'COMPLETED');
   const showDemandEndedBanner = demandEnded && !completedInThisConv;
+  const agreementEntry =
+    isItemConv && itemRef && !currentPending && !demandEnded ? (
+      <Button
+        type="primary"
+        ghost
+        size={isMobile ? 'middle' : 'small'}
+        block={isMobile}
+        onClick={openSendDrawer}
+      >
+        发起交易约定
+      </Button>
+    ) : null;
   // SUSPENDED 仅可在已有订单会话内发送（后端裁决，前端保守禁用输入栏）
   const canSend = !suspended || conv.kind === 'ORDER';
 
@@ -492,44 +504,45 @@ export function ConversationDetailPage() {
     // 三段式：头部/输入区固定高度，消息区占满剩余高度（父级 Layout.Content 提供明确高度，
     // 此处 100% 即其内容区高度，不依赖 100vh 估算，页面本身不产生滚动）
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-      {/* 头部：返回 + 对方 + 关联对象入口 + 发起交易约定 */}
-      <Card size="small" style={{ flexShrink: 0, borderRadius: 16 }}>
-        <Space align="center" size={12} style={{ width: '100%' }}>
-          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/conversations')}>
-            返回
-          </Button>
-          <AvatarImage fileId={conv.partner.avatarFileId} size={40} />
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <Space size={8}>
-              <Typography.Text strong>{conv.partner.nickname}</Typography.Text>
-              <StatusTag value={conv.kind} meta={CONVERSATION_KIND_META} />
-            </Space>
-            <div style={{ marginTop: 2, fontSize: 13 }}>
-              {itemRef ? (
-                <Typography.Link onClick={() => navigate(`/items/${itemRef.id}`)}>
-                  查看商品：{itemRef.title}
-                </Typography.Link>
-              ) : orderRef ? (
-                <Typography.Link onClick={() => navigate(`/orders/${orderRef.id}`)}>
-                  查看订单：{orderRef.orderNo || orderRef.id}
-                </Typography.Link>
-              ) : null}
-            </div>
-            {sourceDemand && (
-              <div style={{ marginTop: 2, fontSize: 13 }}>
-                <Typography.Link onClick={() => navigate(`/demands/${sourceDemand.id}`)}>
-                  来自求租：{sourceDemand.title}
-                </Typography.Link>
-              </div>
-            )}
-          </div>
-          {/* 商品会话任一参与者均可发起约定；需求结束或已有待确认约定时不可发起 */}
-          {isItemConv && itemRef && !currentPending && !demandEnded && (
-            <Button type="primary" ghost size="small" onClick={openSendDrawer}>
-              发起交易约定
+      {/* 头部：返回 + 对方 + 关联对象入口 + 发起交易约定（窄屏分行，避免挤压与横向溢出） */}
+      <Card
+        size="small"
+        style={{ flexShrink: 0, borderRadius: 16 }}
+        styles={{ body: { padding: isMobile ? 12 : 16 } }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: isMobile ? 8 : 6, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 12, minWidth: 0 }}>
+            <Button
+              icon={<ArrowLeftOutlined />}
+              size={isMobile ? 'small' : 'middle'}
+              onClick={() => navigate('/conversations')}
+              style={{ flexShrink: 0 }}
+            >
+              返回
             </Button>
+            <AvatarImage fileId={conv.partner.avatarFileId} size={isMobile ? 32 : 40} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <Typography.Text strong ellipsis style={{ minWidth: 0, fontSize: isMobile ? 14 : 16 }}>
+                  {conv.partner.nickname}
+                </Typography.Text>
+                <span style={{ flexShrink: 0 }}>
+                  <StatusTag value={conv.kind} meta={CONVERSATION_KIND_META} />
+                </span>
+              </div>
+              {!isMobile && conversationLinks(itemRef, orderRef, sourceDemand, navigate)}
+            </div>
+            {!isMobile && agreementEntry}
+          </div>
+
+          {/* 窄屏：关联对象单独一行，标题最多两行，超出省略 */}
+          {isMobile && (
+            <div style={{ minWidth: 0 }}>
+              {conversationLinks(itemRef, orderRef, sourceDemand, navigate)}
+            </div>
           )}
-        </Space>
+          {isMobile && agreementEntry}
+        </div>
       </Card>
 
       {showDemandEndedBanner && (
@@ -971,4 +984,50 @@ function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${clockOf(d)}`;
+}
+
+/** 会话头部关联对象入口：商品/订单 + 来源求租；窄屏商品标题最多两行。 */
+function conversationLinks(
+  itemRef: { id: string; title: string } | null,
+  orderRef: { id: string; orderNo: string } | null,
+  sourceDemand: { id: string; title: string } | null,
+  navigate: (path: string) => void,
+) {
+  const clamp2: React.CSSProperties = {
+    display: '-webkit-box',
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: 'vertical',
+    overflow: 'hidden',
+    wordBreak: 'break-word',
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, fontSize: 13 }}>
+      {itemRef ? (
+        <Typography.Link
+          onClick={() => navigate(`/items/${itemRef.id}`)}
+          style={clamp2}
+          title={`查看商品：${itemRef.title}`}
+        >
+          查看商品：{itemRef.title}
+        </Typography.Link>
+      ) : orderRef ? (
+        <Typography.Link
+          onClick={() => navigate(`/orders/${orderRef.id}`)}
+          ellipsis
+          title={`查看订单：${orderRef.orderNo || orderRef.id}`}
+        >
+          查看订单：{orderRef.orderNo || orderRef.id}
+        </Typography.Link>
+      ) : null}
+      {sourceDemand && (
+        <Typography.Link
+          onClick={() => navigate(`/demands/${sourceDemand.id}`)}
+          ellipsis
+          title={`来自求租：${sourceDemand.title}`}
+        >
+          来自求租：{sourceDemand.title}
+        </Typography.Link>
+      )}
+    </div>
+  );
 }

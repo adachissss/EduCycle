@@ -190,9 +190,9 @@ export function TradeAgreementCard({
       <Space direction="vertical" size={10} style={{ width: '100%' }}>
         <div
           onClick={() => setCollapsed((c) => !c)}
-          style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}
+          style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap', cursor: 'pointer', userSelect: 'none' }}
         >
-          <Space size={8} wrap>
+          <Space size={8} wrap style={{ minWidth: 0, flex: '1 1 auto' }}>
             <Typography.Text strong>{typeLabel}</Typography.Text>
             <StatusTag
               value={agreement.stage}
@@ -211,8 +211,8 @@ export function TradeAgreementCard({
               {agreement.initiatorId === meId ? '你发起' : '对方发起'}
             </Tag>
           </Space>
-          <Space size={4}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Space size={4} style={{ flexShrink: 0 }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
               发起于 {formatDateTime(agreement.createdAt)}
             </Typography.Text>
             {collapsed ? (
