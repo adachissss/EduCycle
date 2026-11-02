@@ -39,8 +39,9 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * 聊天交易约定（05 §3.5）：仅卖家（物主）可在商品会话发起出售/租赁约定，买家为会话另一方；
- * 修改使修订号 +1 并清空双方确认；双方确认同一修订后锁定并占用商品。
+ * 聊天交易约定（05 §3.5）：ITEM 会话任一参与者（物主或买方）均可发起出售/租赁约定，
+ * 订单归属恒为物主/买方，initiator_id 记录发起方；发起方提交条款即确认自己那一份，
+ * 修改使修订号 +1 并由修改方重新确认、清空对方确认；双方确认同一修订后锁定并占用商品。
  * 待确认约定不占用商品、不生成款项；每会话至多一份待确认约定。
  */
 @Service
@@ -76,15 +77,19 @@ public class TradeAgreementService {
         this.cardMessagePort = cardMessagePort;
     }
 
-    /** 发送交易约定：卖家发起，买家为会话另一方。 */
+    /** 发送交易约定：ITEM 会话任一参与者均可发起，订单物主/买方按商品与会话席位推导。 */
     @Transactional
-    public TradeAgreementDto.Summary send(long sellerId, long conversationId, TradeAgreementDto.SendRequest req) {
+    public TradeAgreementDto.Summary send(long actorId, long conversationId, TradeAgreementDto.SendRequest req) {
         requireText(req.idempotencyKey(), "idempotencyKey 必填");
-        Conversation conv = requireConversation(conversationId, sellerId);
-        Item item = requireTradeableSellerItem(conv, sellerId);
-        AppUser seller = orderService.requireUser(sellerId);
-        long buyerId = otherParticipant(conv, sellerId);
-        capabilityService.requireCanCreateOrder(seller);
+        Conversation conv = requireConversation(conversationId, actorId);
+        Item item = requireTradeableItem(conv);
+        AppUser actor = orderService.requireUser(actorId);
+        long ownerId = item.getOwnerId();
+        if (!conv.isParticipant(ownerId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "商品物主不在该会话");
+        }
+        long buyerId = otherParticipant(conv, ownerId);
+        capabilityService.requireCanCreateOrder(actor);
         OrderType type = parseType(req.orderType(), item);
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),
                 req.rentDays(), req.startDate(), req.meetingPlaceId(), req.meetingTime(),
@@ -92,19 +97,20 @@ public class TradeAgreementService {
         Instant responseDeadline = deadlineAt(t.meetingTime());
         Map<String, Object> agreement = agreementSnapshot(t, responseDeadline);
 
-        // 幂等前置：同 key 同内容返回原约定
-        Optional<TradeOrder> existing = orderRepository.findByOwnerIdAndIdempotencyKey(sellerId, req.idempotencyKey());
+        // 幂等前置：同 key 同内容返回原约定（幂等键归属发起方）
+        Optional<TradeOrder> existing = orderRepository.findByInitiatorIdAndIdempotencyKey(actorId, req.idempotencyKey());
         if (existing.isPresent()) {
             if (sameContent(existing.get(), conversationId, type, t, req.agreementNote())) {
-                return toSummary(existing.get(), sellerId);
+                return toSummary(existing.get(), actorId);
             }
             throw new BizException(ErrorCode.DUPLICATE_CLIENT_KEY, "幂等键已用于不同内容的约定");
         }
 
-        rateLimiter.check(RateLimitScenario.ORDER_CREATE, String.valueOf(sellerId));
-        if (req.sourceDemandId() != null
-                && !demandQueryPort.isOrderableDemand(req.sourceDemandId(), buyerId)) {
-            throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "求租需求不可用");
+        rateLimiter.check(RateLimitScenario.ORDER_CREATE, String.valueOf(actorId));
+        // 来源求租：由需求匹配进入时携带
+        Long demandId = req.sourceDemandId();
+        if (demandId != null && !demandQueryPort.isOrderableDemand(demandId, buyerId)) {
+            throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, demandQueryPort.unavailableReason(demandId));
         }
         if (orderRepository.existsBySourceConversationIdAndStage(conversationId, OrderStage.PENDING_RESPONSE)) {
             throw new BizException(ErrorCode.AGREEMENT_EXISTS, "该会话已存在待确认约定，请撤回后重新发起");
@@ -113,9 +119,10 @@ public class TradeAgreementService {
         TradeOrder order = new TradeOrder();
         order.setOrderNo(TradeOrderService.generateOrderNo());
         order.setBuyerId(buyerId);
-        order.setOwnerId(sellerId);
+        order.setOwnerId(ownerId);
+        order.setInitiatorId(actorId);
         order.setItemId(item.getId());
-        order.setSourceDemandId(req.sourceDemandId());
+        order.setSourceDemandId(demandId);
         order.setSourceConversationId(conversationId);
         order.setOrderType(type);
         order.setStage(OrderStage.PENDING_RESPONSE);
@@ -124,12 +131,14 @@ public class TradeAgreementService {
         order.setIdempotencyKey(req.idempotencyKey());
         order.setAgreementRevision(1);
         order.setResponseDeadlineAt(responseDeadline);
+        // 发起方提交条款即视为确认自己那一份；对方确认同一修订后锁定
+        confirmSide(order, actorId);
         try {
             order = orderRepository.saveAndFlush(order);
         } catch (DataIntegrityViolationException ex) {
-            Optional<TradeOrder> concurrent = orderRepository.findByOwnerIdAndIdempotencyKey(sellerId, req.idempotencyKey());
+            Optional<TradeOrder> concurrent = orderRepository.findByInitiatorIdAndIdempotencyKey(actorId, req.idempotencyKey());
             if (concurrent.isPresent()) {
-                return toSummary(concurrent.get(), sellerId);
+                return toSummary(concurrent.get(), actorId);
             }
             if (orderRepository.existsBySourceConversationIdAndStage(conversationId, OrderStage.PENDING_RESPONSE)) {
                 throw new BizException(ErrorCode.AGREEMENT_EXISTS, "该会话已存在待确认约定，请撤回后重新发起");
@@ -137,13 +146,18 @@ public class TradeAgreementService {
             throw ex;
         }
 
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("orderType", type.name());
+        details.put("agreementRevision", 1);
+        details.put("agreement", agreement);
+        details.put("initiatorId", actorId);
+        details.put("initiatedBy", order.initiatedBy());
         long eventId = orderService.recordEvent(order, "AGREEMENT_SENT", null,
-                OrderStage.PENDING_RESPONSE.name(), sellerId, null,
-                Map.of("orderType", type.name(), "agreementRevision", 1, "agreement", agreement));
-        orderService.notify(order, buyerId, "AGREEMENT_SENT", "AGREEMENT_SENT:" + eventId,
+                OrderStage.PENDING_RESPONSE.name(), actorId, null, details);
+        orderService.notify(order, otherParticipant(conv, actorId), "AGREEMENT_SENT", "AGREEMENT_SENT:" + eventId,
                 "收到交易约定", cardText(order, "发送了") + "，请查看并确认。", order.getId());
-        sendCard(order, sellerId, "发送了" + kindName(type) + "约定", eventId);
-        return toSummary(order, sellerId);
+        sendCard(order, actorId, "发送了" + kindName(type) + "约定", eventId);
+        return toSummary(order, actorId);
     }
 
     /** 修改约定：参与者均可；修订号 +1，清空双方确认，按最新面交时间重算截止。 */
@@ -176,8 +190,10 @@ public class TradeAgreementService {
         snap.put("agreement", agreement);
         order.setSnapshot(snap);
         order.setAgreementRevision(order.getAgreementRevision() + 1);
+        // 修改方提交新条款即确认新修订，对方此前的确认失效
         order.setOwnerConfirmedAt(null);
         order.setBuyerConfirmedAt(null);
+        confirmSide(order, actorId);
         order.setResponseDeadlineAt(responseDeadline);
         orderService.saveOrder(order);
 
@@ -250,13 +266,10 @@ public class TradeAgreementService {
         return conv;
     }
 
-    /** 商品可交易：会话方为物主，且 APPROVED、AVAILABLE。 */
-    private Item requireTradeableSellerItem(Conversation conv, long sellerId) {
+    /** 商品可交易：APPROVED 且 AVAILABLE（发起资格由会话参与者判定）。 */
+    private Item requireTradeableItem(Conversation conv) {
         Item item = itemRepository.findById(conv.getItemId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
-        if (!item.getOwnerId().equals(sellerId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "交易约定由商品物主发起");
-        }
         if (item.getReviewStatus() != ReviewStatus.APPROVED) {
             throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
         }
@@ -267,6 +280,15 @@ public class TradeAgreementService {
             throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
         }
         return item;
+    }
+
+    /** 记录参与者本人对当前修订的确认（发起/修改方自动确认自己那一份）。 */
+    private static void confirmSide(TradeOrder order, long actorId) {
+        if (order.getOwnerId().equals(actorId)) {
+            order.setOwnerConfirmedAt(Instant.now());
+        } else if (order.getBuyerId().equals(actorId)) {
+            order.setBuyerConfirmedAt(Instant.now());
+        }
     }
 
     /** 约定条件（内部）；缺省值按商品当前价补全。 */
@@ -473,6 +495,7 @@ public class TradeAgreementService {
         return new TradeAgreementDto.Summary(
                 String.valueOf(o.getId()), o.getOrderNo(), o.getOrderType().name(), o.getStage().name(),
                 terms, o.getAgreementRevision(),
+                o.getInitiatorId(), o.initiatedBy(),
                 o.getOwnerConfirmedAt() != null, o.getBuyerConfirmedAt() != null, locked,
                 o.getCreatedAt(), allowedActions(o, viewerId));
     }

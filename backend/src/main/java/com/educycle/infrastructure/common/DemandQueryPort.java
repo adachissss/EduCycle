@@ -1,10 +1,15 @@
 package com.educycle.infrastructure.common;
 
 /**
- * 求租需求查询端口（08 §3；05 下单校验使用）。
- * 需求存在、ACTIVE 且发布者 = userId 时可在其上下文中创建订单。
+ * 求租需求查询端口（08 §3；05 发起约定校验使用）。
+ * 需求存在、ACTIVE 且发布者 = userId 时可在其上下文中发起约定。
  */
 public interface DemandQueryPort {
 
     boolean isOrderableDemand(long demandId, long userId);
+
+    /** 需求不可用原因（报错文案）：已成交 / 已过期 / 其他不可用；默认通用文案。 */
+    default String unavailableReason(long demandId) {
+        return "求租需求不可用";
+    }
 }

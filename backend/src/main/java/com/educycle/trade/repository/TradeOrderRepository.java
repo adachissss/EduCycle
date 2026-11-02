@@ -22,8 +22,8 @@ public interface TradeOrderRepository extends JpaRepository<TradeOrder, Long> {
     @Query("select o from TradeOrder o where o.id = :id")
     Optional<TradeOrder> lockById(@Param("id") long id);
 
-    /** 幂等重放（约定由卖家发起）：(owner_id, idempotency_key) 唯一。 */
-    Optional<TradeOrder> findByOwnerIdAndIdempotencyKey(long ownerId, String idempotencyKey);
+    /** 幂等重放（约定由发起方发起）：(initiator_id, idempotency_key) 唯一。 */
+    Optional<TradeOrder> findByInitiatorIdAndIdempotencyKey(long initiatorId, String idempotencyKey);
 
     boolean existsByItemIdAndStageNotIn(long itemId, List<OrderStage> stages);
 

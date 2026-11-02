@@ -28,6 +28,9 @@ public interface TradeCardPort {
             /** 事件时刻的阶段（最新事件即当前阶段）。 */
             String stage,
             String itemTitle,
+            /** 约定发起方用户 ID 与角色（OWNER|BUYER）。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long initiatorId,
+            String initiatedBy,
             AgreementView agreement,
             HandoverView handover,
             List<String> allowedActions,

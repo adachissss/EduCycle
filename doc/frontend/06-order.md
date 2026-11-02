@@ -2,7 +2,7 @@
 
 阶段 C/D。覆盖范围：订单列表、订单详情（阶段步骤条、商品快照与金额、确认约定/拒绝/撤回、取消协商、交接摘要、线下结算说明、评价入口、发起纠纷）；管理端订单监控（列表/详情/异常关单）。
 
-边界：订单由物主在商品会话内发送交易约定创建（抽屉与约定卡在 [05](05-messaging.md) §3.2）；本模块只消费订单视图（`GET /orders/{id}` 含 `agreement` 快照）。交接单页（`/orders/:id/handover/:kind`）在 [07](07-handover.md)；评价提交在订单详情内完成（数据接口属 10），用户公开评价页在 10；聊天只留痕不改订单。款项全部线下处理，无逐笔款项接口与交互。
+边界：订单由商品会话任一参与者（物主或买方）发送交易约定创建（抽屉与约定卡在 [05](05-messaging.md) §3.2）；本模块只消费订单视图（`GET /orders/{id}` 含 `agreement` 快照与 `initiatorId`/`initiatedBy`）。交接单页（`/orders/:id/handover/:kind`）在 [07](07-handover.md)；评价提交在订单详情内完成（数据接口属 10），用户公开评价页在 10；聊天只留痕不改订单。款项全部线下处理，无逐笔款项接口与交互。
 
 ## 1. 页面与路由
 
@@ -67,15 +67,15 @@
 - 商品（首图 + 标题 + 品类，标题链接到商品详情）；
 - 金额：出售显示“最终价”；租赁显示“约定总租金（N 天）/ 押金（0 显示“无押金”）”；粗体行“面交时支付（租赁为租金+押金）”；
 - 约定行：`约定第 {revision} 版 · 双方已确认/待双方确认 · 线下处理`（按 `agreement.locked`）；
-- 安排：租赁的开始/应还日期、面交点/时间、归还面交点/时间（有则显示）、双方（买方/承租方 · 物主/出租方）。
+- 安排：租赁的开始/应还日期、面交点/时间、归还面交点/时间（有则显示）、双方（买方/承租方 · 物主/出租方）、约定发起方（“我/对方（物主/买方）发起”，按 `initiatorId` 与 `initiatedBy`）。
 
 **③ 动作区**（`stage` 非终态显示；按 `allowedActions` 渲染）：
 
 | 条件 | 动作 |
 |---|---|
 | PENDING_RESPONSE + `confirm`（买卖双方均可） | 确认约定（Popconfirm“双方确认同一修订后商品锁定，请按约定时间完成面交”）→ `accept {revision}`（取 `agreement.revision` 当前值） |
-| PENDING_RESPONSE + `reject`（买方） | 拒绝约定（`ReasonModal` 必填；“拒绝后约定不成立，对方可修改条件重新发起”） |
-| PENDING_RESPONSE + `withdraw`（物主） | 撤回约定（Popconfirm；撤回后商品不锁定，可修改条件重新发起） |
+| PENDING_RESPONSE + `reject`（非发起方） | 拒绝约定（`ReasonModal` 必填；“拒绝后约定不成立，对方可修改条件重新发起”） |
+| PENDING_RESPONSE + `withdraw`（发起方） | 撤回约定（Popconfirm；撤回后商品不锁定，可修改条件重新发起） |
 | `proposeCancel` | 申请取消（Modal：原因必填；“取消需对方同意；已确认的交接/归还不受影响，商品占用将在取消后释放。”） |
 | `submitHandover` + `AWAITING_HANDOVER` | 填写交接单 → `/orders/:id/handover/SALE` 或 `/RENT_OUT` |
 | `RENTING`/`AWAITING_RETURN` | 填写归还交接单 → `/orders/:id/handover/RETURN` |
@@ -134,8 +134,8 @@
 
 ## 4. 验收点
 
-- 待响应订单：双方“确认约定”均调用 `accept {revision}`；任一方修改约定后旧确认清空（`QUOTE_CHANGED` 分支可见提示）；双方确认同一修订后商品 OCCUPIED、订单会话建立。
-- 拒绝必须填原因（仅买方）；撤回仅物主；两者均释放待确认态、商品不占用。
+- 待响应订单：发起方发送/修改即确认自己那一份，对方“确认约定”调用 `accept {revision}`；任一方修改约定后旧确认清空（`QUOTE_CHANGED` 分支可见提示）；双方确认同一修订后商品 OCCUPIED。
+- 拒绝必须填原因（仅非发起方）；撤回仅发起方；两者均释放待确认态、商品不占用，拒绝/撤回后任一方可重新发起。
 - 倒计时纯展示：超时后以接口为准（自动取消可见 `CANCELLED` + 原因“超时”）。
 - 取消协商：仅 CANCEL 类型；同类型仅一个 PENDING；对方拒绝后订单状态不变；接受后订单 `CANCELLED`、占用释放。
 - 争议（`dispute_flag`）期间订单不自动完成：时间线可见“争议开启”，解决后恢复。

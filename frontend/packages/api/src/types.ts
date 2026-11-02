@@ -697,6 +697,9 @@ export interface OrderDetail {
   item: OrderDetailItem;
   buyer: UserBrief;
   owner: UserBrief;
+  /** 约定发起方用户 ID 与角色（OWNER|BUYER）。 */
+  initiatorId: string;
+  initiatedBy: 'OWNER' | 'BUYER';
   amounts: OrderAmounts;
   schedule: OrderSchedule;
   /** 约定成交依据（修订/双方确认/锁定/线下处理金额）。 */
@@ -723,11 +726,11 @@ export interface OrderAgreement {
   agreementNote: string | null;
 }
 
-// —— 交易约定（05 §3.5，商品会话内由卖家发起；金额单位分，双方可修改） ——
+// —— 交易约定（05 §3.5，商品会话内任一参与者可发起；金额单位分，双方可修改） ——
 
-/** 发送交易约定：仅卖家（物主）可发起。 */
+/** 发送交易约定：ITEM 会话任一参与者（物主或买方）可发起。 */
 export interface TradeAgreementSendRequest {
-  /** SALE | RENTAL；仅售/仅租商品固定，租售商品由卖家选择。 */
+  /** SALE | RENTAL；仅售/仅租商品固定，租售商品由发起方选择。 */
   orderType: 'SALE' | 'RENTAL';
   /** 出售最终价（分，> 0），缺省取商品标价。 */
   finalPriceCents?: number | string;
@@ -798,6 +801,9 @@ export interface TradeAgreementSummary {
   stage: OrderStage;
   terms: TradeAgreementTerms;
   agreementRevision: number;
+  /** 发起方用户 ID 与角色（OWNER|BUYER）。 */
+  initiatorId: string;
+  initiatedBy: 'OWNER' | 'BUYER';
   ownerConfirmed: boolean;
   buyerConfirmed: boolean;
   /** 双方已确认同一修订（stage 非 PENDING_RESPONSE）。 */
@@ -857,6 +863,9 @@ export interface TradeCardView {
   /** 事件时刻的阶段（最新事件即当前阶段）。 */
   stage: string;
   itemTitle: string;
+  /** 约定发起方用户 ID 与角色（OWNER|BUYER）。 */
+  initiatorId: string;
+  initiatedBy: 'OWNER' | 'BUYER';
   agreement: TradeCardAgreement | null;
   handover: TradeCardHandover | null;
   allowedActions: string[];

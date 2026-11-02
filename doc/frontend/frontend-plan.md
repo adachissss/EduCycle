@@ -211,9 +211,9 @@
 
 ### 4.6 交易约定与订单
 
-**会话内交易约定（商品会话，物主发起）**
+**会话内交易约定（商品会话，买卖任一方发起）**
 
-- 入口：商品会话工具栏“发送交易约定”（仅物主、无待确认约定时显示）；约定卡“修改约定”（参与者均可）。
+- 入口：商品会话工具栏“发起交易约定”（任一参与者、无待确认约定时显示）；约定卡“修改约定”（参与者均可）与“你发起/对方发起”标识。
 - 输入：交易方式（租售商品可选）、最终价/总租金、押金、租期、面交点、面交时间、归还安排（租赁）、约定说明。
 - 接口：`POST /api/v1/conversations/{id}/agreements`（携带随机 `idempotencyKey`）、`PATCH /api/v1/conversations/{id}/agreements/{agreementId}`（携带当前 `revision`）、`GET /api/v1/conversations/{id}/agreements`（`records` + `currentPending`）。
 - 防重复：抽屉存活期间复用同一幂等键，超时重试不换键；`DUPLICATE_CLIENT_KEY` 提示重新发起；`AGREEMENT_EXISTS` 提示“该会话已存在待确认约定”。

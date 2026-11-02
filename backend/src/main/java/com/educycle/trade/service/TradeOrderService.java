@@ -245,7 +245,7 @@ public class TradeOrderService {
         }
     }
 
-    /** 买家拒绝：PENDING_RESPONSE，仅买家可拒绝，reason 必填。 */
+    /** 拒绝约定：仅非发起方可拒绝（相对发起人），reason 必填。 */
     @Transactional
     public void reject(long actorId, long orderId, String reason) {
         requireText(reason, "拒绝原因必填");
@@ -253,26 +253,26 @@ public class TradeOrderService {
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "约定已锁定或已结束");
         }
-        if (order.getOwnerId().equals(actorId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅买家可拒绝约定");
+        if (order.getInitiatorId().equals(actorId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "发起方不能拒绝自己发起的约定，可撤回");
         }
         long eventId = cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
                 reason, actorId, "AGREEMENT_REJECTED", null);
         sendCard(order, actorId, "拒绝了" + TradeAgreementService.kindName(order.getOrderType()) + "约定（" + reason + "）", eventId);
     }
 
-    /** 卖家撤回：PENDING_RESPONSE，仅卖家（发起方）可撤回。 */
+    /** 撤回约定：PENDING_RESPONSE，仅发起方可撤回。 */
     @Transactional
     public void withdraw(long actorId, long orderId) {
         TradeOrder order = requireTrader(orderId, actorId, true);
         if (order.getStage() != OrderStage.PENDING_RESPONSE) {
             throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "约定已锁定或已结束");
         }
-        if (!order.getOwnerId().equals(actorId)) {
-            throw new BizException(ErrorCode.FORBIDDEN, "仅卖家可撤回约定");
+        if (!order.getInitiatorId().equals(actorId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅发起方可撤回约定");
         }
         long eventId = cancel(order, OrderStage.PENDING_RESPONSE.name(), OrderStage.CANCELLED.name(),
-                "卖家撤回", actorId, "AGREEMENT_WITHDRAWN", null);
+                "发起方撤回", actorId, "AGREEMENT_WITHDRAWN", null);
         sendCard(order, actorId, "撤回了" + TradeAgreementService.kindName(order.getOrderType()) + "约定", eventId);
     }
 
@@ -379,6 +379,7 @@ public class TradeOrderService {
                         (String) snapItem.get("title"), firstImageOf(snap), categoryNameOf(snap)),
                 new OrderDto.UserBrief(buyer.getId(), buyer.getNickname()),
                 new OrderDto.UserBrief(owner.getId(), owner.getNickname()),
+                o.getInitiatorId(), o.initiatedBy(),
                 new OrderDto.Amounts(o.getUnitPriceCents(), o.getRentDays(), o.getBaseRentCents(),
                         o.getDepositCents(), totalCents(o)),
                 new OrderDto.Schedule(o.getStartDate(), o.getReturnDueDate(),
@@ -663,21 +664,28 @@ public class TradeOrderService {
         return items;
     }
 
-    /** 允许动作（05 §3.2）：约定协商/确认、交接、取消；与约定卡片动作一致。 */
+    /** 允许动作（05 §3.2）：按“是否约定发起人”给出；与约定卡片动作一致。 */
     public List<String> allowedActions(TradeOrder o, long viewerId, boolean backend) {
         if (backend || o.getStage().terminal() || !o.isParticipant(viewerId)) {
             return List.of();
         }
         boolean isOwner = o.getOwnerId().equals(viewerId);
+        boolean isInitiator = o.getInitiatorId().equals(viewerId);
         return switch (o.getStage()) {
             case PENDING_RESPONSE -> {
                 // 已确认当前修订（修改会清空）→ 不再重复确认
-                boolean ownerConfirmed = o.getOwnerConfirmedAt() != null;
-                boolean buyerConfirmed = o.getBuyerConfirmedAt() != null;
-                if (isOwner) {
-                    yield ownerConfirmed ? List.of("edit", "withdraw") : List.of("confirm", "edit", "withdraw");
+                boolean meConfirmed = isOwner ? o.getOwnerConfirmedAt() != null : o.getBuyerConfirmedAt() != null;
+                if (isInitiator) {
+                    // 发起方提交条款时已自动确认；对方修改使其失效时仍可补确认
+                    List<String> actions = new ArrayList<>();
+                    if (!meConfirmed) {
+                        actions.add("confirm");
+                    }
+                    actions.add("withdraw");
+                    actions.add("edit");
+                    yield List.copyOf(actions);
                 }
-                yield buyerConfirmed ? List.of("edit") : List.of("confirm", "edit", "reject");
+                yield meConfirmed ? List.of("edit") : List.of("confirm", "edit", "reject");
             }
             case AWAITING_HANDOVER -> isOwner
                     ? List.of("submitHandover", "proposeCancel")

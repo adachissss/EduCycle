@@ -14,6 +14,7 @@ import {
 } from '@educycle/shared';
 import { acceptOrder, errorCode, rejectOrder, withdrawOrder } from '@educycle/api';
 import type { TradeAgreementSummary } from '@educycle/api';
+import { useSession } from '../../store/session';
 
 /**
  * 交易约定卡片（05 §3.2）：商品会话内展示当前待确认/最新约定，
@@ -35,6 +36,7 @@ export function TradeAgreementCard({
   const { message } = App.useApp();
   const qc = useQueryClient();
   const reasonModal = useReasonModal();
+  const meId = useSession((s) => s.user?.id);
 
   const invalidateTrade = () => {
     qc.invalidateQueries({ queryKey: ['conversations'] });
@@ -93,7 +95,7 @@ export function TradeAgreementCard({
     void reasonModal
       .open({
         title: `拒绝${typeLabel}`,
-        content: `拒绝后约定不成立，${sale ? '买家' : '租客'}可修改条件重新发起。`,
+        content: `拒绝后约定不成立，对方可修改条件重新发起。`,
         okText: '确认拒绝',
         danger: true,
       })
@@ -204,6 +206,9 @@ export function TradeAgreementCard({
             />
             <Tag color={agreement.locked ? 'green' : 'default'} style={{ marginInlineEnd: 0 }}>
               第 {agreement.agreementRevision} 版{agreement.locked ? ' · 已锁定' : ''}
+            </Tag>
+            <Tag color={agreement.initiatorId === meId ? 'blue' : 'purple'} style={{ marginInlineEnd: 0 }}>
+              {agreement.initiatorId === meId ? '你发起' : '对方发起'}
             </Tag>
           </Space>
           <Space size={4}>

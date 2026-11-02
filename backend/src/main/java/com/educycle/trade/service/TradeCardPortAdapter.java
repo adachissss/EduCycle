@@ -85,7 +85,7 @@ public class TradeCardPortAdapter implements TradeCardPort {
 
         return Optional.of(new TradeCardView(e.getEventType(), o.getId(), targetId,
                 summaryOf(e, orderService.titleOf(o)), o.getOrderType().name(), stage,
-                orderService.titleOf(o), agreement, handover,
+                orderService.titleOf(o), o.getInitiatorId(), o.initiatedBy(), agreement, handover,
                 live ? orderService.allowedActions(o, viewerId, false) : List.of(), live));
     }
 

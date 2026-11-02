@@ -210,8 +210,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | GET | /api/v1/orders | 登录 | 我的订单：`tab?`（买方/物主分组）、`stage?` |
 | GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/约定/交接/阶段；款项线下处理无逐笔款项接口） |
 | POST | /api/v1/orders/{id}/accept | 登录 | 确认约定 `{revision}`：买卖双方均可；修订号过期 → `QUOTE_CHANGED`；双方确认同一修订后锁定并占用商品（超时 `ORDER_RESPONSE_EXPIRED`） |
-| POST | /api/v1/orders/{id}/reject | 登录 | 买方拒单 `{reason}`（仅 PENDING_RESPONSE） |
-| POST | /api/v1/orders/{id}/withdraw | 登录 | 物主撤回约定（仅 PENDING_RESPONSE，双方确认前） |
+| POST | /api/v1/orders/{id}/reject | 登录 | 拒绝约定 `{reason}`（仅非发起方，仅 PENDING_RESPONSE） |
+| POST | /api/v1/orders/{id}/withdraw | 登录 | 撤回约定（仅发起方，仅 PENDING_RESPONSE，双方确认前） |
 | POST | /api/v1/orders/changes | 登录 | 发起取消协商 `{orderId, changeType: "CANCEL", proposal:{reason}}`（仅 CANCEL） |
 | POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受取消 |
 | POST | /api/v1/orders/changes/{id}/reject | 登录 | 对方拒绝 `{reason?}` |
@@ -227,16 +227,16 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 订单阶段：出售 `PENDING_RESPONSE → AWAITING_HANDOVER → COMPLETED`；租赁 `PENDING_RESPONSE → AWAITING_HANDOVER → RENTING → AWAITING_RETURN → COMPLETED`；另有 `CANCELLED`（拒绝/撤回/超时/取消协商）与 `ABNORMAL_CLOSED`（后台异常关单），见 05。待确认期间商品保持 AVAILABLE（不占用），双方确认同一修订后占用。
 
-### 3.5.1 交易约定（05 §3.1，商品会话内由物主发起）
+### 3.5.1 交易约定（05 §3.1，商品会话内买卖任一方发起）
 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| POST | /api/v1/conversations/{id}/agreements | 登录 | 物主发送约定 `{orderType: SALE\|RENTAL, finalPriceCents?（出售缺省取标价）, baseRentCents?（租赁缺省取参考日租×租期）, depositCents?（缺省取商品押金）, rentDays?（1–30，租赁必填）, startDate?（租赁必填）, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}` → 约定记录（含 `terms`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
-| PATCH | /api/v1/conversations/{id}/agreements/{agreementId} | 登录 | 参与者修改协商字段：`{revision, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?}`；修订号过期 → `QUOTE_CHANGED`；成功后 revision+1 并清空双方确认 |
-| GET | /api/v1/conversations/{id}/agreements | 登录 | 约定记录（标准分页）`records` + `currentPending`（当前待双方确认的约定，含 `allowedActions`：双方 accept，买方 reject，物主 withdraw） |
+| POST | /api/v1/conversations/{id}/agreements | 登录 | 会话参与者（物主或买方）发送约定 `{orderType: SALE\|RENTAL, finalPriceCents?（出售缺省取标价）, baseRentCents?（租赁缺省取参考日租×租期）, depositCents?（缺省取商品押金）, rentDays?（1–30，租赁必填）, startDate?（租赁必填）, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?, sourceDemandId?, idempotencyKey}` → 约定记录（含 `terms`、`initiatorId`/`initiatedBy`、`allowedActions`）；已有待确认约定 → `AGREEMENT_EXISTS`；未认证 → `VERIFICATION_REQUIRED`；处罚限制 → `SANCTION_BLOCKED` |
+| PATCH | /api/v1/conversations/{id}/agreements/{agreementId} | 登录 | 参与者修改协商字段：`{revision, finalPriceCents?, baseRentCents?, depositCents?, rentDays?, startDate?, meetingPlaceId, meetingTime, returnMeetingPlaceId?, returnMeetingTime?, agreementNote?}`；修订号过期 → `QUOTE_CHANGED`；成功后 revision+1、清空双方确认并记录修改方确认 |
+| GET | /api/v1/conversations/{id}/agreements | 登录 | 约定记录（标准分页）`records` + `currentPending`（当前待双方确认的约定，含 `allowedActions`：发起方 withdraw/edit，对方 confirm/reject/edit） |
 | GET | /api/v1/admin/conversations/{id}/agreements | 后台 | 会话交易约定记录查询（全量状态） |
 
-约定即订单（发送时创建 `PENDING_RESPONSE` 订单，`responseDeadlineAt` = min(当前+响应超时配置, 面交时间)）。约定后的订单动作复用 §3.5：双方 `accept {revision}`（同一修订双方确认 → 锁定并占用商品）/ 买方 `reject {reason}` / 物主 `withdraw`。
+约定即订单（发送时创建 `PENDING_RESPONSE` 订单，`owner_id` 恒为物主、`buyer_id` 恒为会话另一方、`initiator_id` 记录发起方，`responseDeadlineAt` = min(当前+响应超时配置, 面交时间)）。约定后的订单动作复用 §3.5：双方 `accept {revision}`（发起方发送/修改时已自动确认，通常由对方确认后锁定并占用商品）/ 非发起方 `reject {reason}` / 发起方 `withdraw`。
 
 ### 3.6 会话与通知（04）
 

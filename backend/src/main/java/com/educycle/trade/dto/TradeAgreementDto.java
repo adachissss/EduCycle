@@ -7,15 +7,15 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/** 交易约定接口 DTO（05 §3.5）。金额单位：分；约定由卖家在商品会话发起。 */
+/** 交易约定接口 DTO（05 §3.5）。金额单位：分；约定由商品会话任一参与者发起。 */
 public final class TradeAgreementDto {
 
     private TradeAgreementDto() {
     }
 
-    /** 发送交易约定：仅卖家（物主）可发起。 */
+    /** 发送交易约定：ITEM 会话任一参与者（物主或买方）可发起。 */
     public record SendRequest(
-            /** SALE | RENTAL；仅售/仅租商品固定，租售商品由卖家选择。 */
+            /** SALE | RENTAL；仅售/仅租商品固定，租售商品由发起方选择。 */
             @jakarta.validation.constraints.NotBlank String orderType,
             /** 出售最终价（分，> 0），缺省取商品标价。 */
             @JsonSerialize(using = ToStringSerializer.class) Long finalPriceCents,
@@ -95,6 +95,9 @@ public final class TradeAgreementDto {
             String stage,
             Terms terms,
             int agreementRevision,
+            /** 发起方用户 ID 与角色（OWNER|BUYER）。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long initiatorId,
+            String initiatedBy,
             boolean ownerConfirmed,
             boolean buyerConfirmed,
             /** 双方已确认同一修订（stage 非 PENDING_RESPONSE）。 */

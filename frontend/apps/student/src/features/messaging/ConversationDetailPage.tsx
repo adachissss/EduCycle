@@ -12,7 +12,6 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   errorCode,
   getConversation,
-  getItem,
   listConversationMessages,
   listTradeAgreements,
   markConversationRead,
@@ -108,15 +107,6 @@ export function ConversationDetailPage() {
   const [editingAgreement, setEditingAgreement] = useState<TradeAgreementSummary | null>(null);
 
   const isItemConv = convQ.data?.kind === 'ITEM' && !!convQ.data.item;
-  const convItemId = convQ.data?.item?.id;
-  // 取商品详情：判断本人是否为物主（约定仅物主/卖家发起）；与抽屉共用缓存
-  const convItemQ = useQuery({
-    queryKey: ['items', 'detail', convItemId],
-    queryFn: () => getItem(convItemId!),
-    enabled: !!convItemId && convQ.data?.kind === 'ITEM',
-    retry: false,
-  });
-  const isItemOwner = !!convItemQ.data && convItemQ.data.owner.id === meId;
   const agreementsQ = useQuery({
     queryKey: ['agreements', id],
     queryFn: () => listTradeAgreements(id!),
@@ -520,9 +510,10 @@ export function ConversationDetailPage() {
               ) : null}
             </div>
           </div>
-          {isItemConv && itemRef && isItemOwner && !currentPending && (
+          {/* 商品会话任一参与者均可发起约定；已存在待确认约定时从卡片操作 */}
+          {isItemConv && itemRef && !currentPending && (
             <Button type="primary" ghost size="small" onClick={openSendDrawer}>
-              发送交易约定
+              发起交易约定
             </Button>
           )}
         </Space>

@@ -119,6 +119,9 @@ public final class OrderDto {
             DetailItem item,
             UserBrief buyer,
             UserBrief owner,
+            /** 约定发起方（OWNER|BUYER）与用户 ID。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long initiatorId,
+            String initiatedBy,
             Amounts amounts,
             Schedule schedule,
             Agreement agreement,

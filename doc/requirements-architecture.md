@@ -527,7 +527,7 @@ AI 任务写入 `ai_task`，由应用内有界执行器处理，状态为待处�
 | 商品 | `GET/POST /items`、`GET/PATCH /items/{id}`、上下架动作 | 列表仅返回本校可见字段；修改仅物主；敏感修改重审 |
 | 求租 | `GET/POST /demands`、`GET /demands/{id}/matches`、关闭动作 | 仅本人可变更；列表返回审核通过的需求 |
 | 订单 | `GET /orders`、`GET /orders/{id}`、确认约定 `{revision}`/拒绝/撤回/取消动作 | 订单仅由会话内约定创建；仅参与者执行适用动作；确认携带修订号，过期重新确认 |
-| 交易约定 | `POST /conversations/{id}/agreements`、`PATCH /conversations/{id}/agreements/{agreementId}`、`GET /conversations/{id}/agreements` | 商品会话内物主发起，参与者均可修改（修订号 +1 并清空确认）；发送创建待响应订单、不占用商品；双方确认同一修订才占用并锁定 |
+| 交易约定 | `POST /conversations/{id}/agreements`、`PATCH /conversations/{id}/agreements/{agreementId}`、`GET /conversations/{id}/agreements` | 商品会话内买卖任一方发起（订单归属不随发起人变化），参与者均可修改（修订号 +1 并清空确认）；发送创建待响应订单、不占用商品；双方确认同一修订才占用并锁定 |
 | 交接 | `POST /orders/{id}/handovers`、`POST /handovers/{id}/confirm` | 绑定订单、交接类型和修订内容；提交附线下结算声明（押金等式服务端校验）；仅当前参与者确认 |
 | 消息 | `POST /conversations`、`GET /conversations/unread-count`、`GET/POST /conversations/{id}/messages`、已读动作 | 会话成员校验、消息去重、游标分页；未读=对方发送+可见+超过已读游标，游标只进不退 |
 | 通知 | `GET /notifications`、已读动作 | 只能访问本人通知 |

@@ -382,6 +382,10 @@ export function OrderDetailPage() {
               k="双方"
               v={`${order.buyer.nickname}（买方/承租方）· ${order.owner.nickname}（物主/出租方）`}
             />
+            <RowLine
+              k="约定发起"
+              v={`${order.initiatorId === myId ? '我' : '对方'}（${order.initiatedBy === 'OWNER' ? '物主' : '买方'}）发起`}
+            />
           </div>
         </Card>
 

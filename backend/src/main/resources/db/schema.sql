@@ -277,6 +277,7 @@ create table if not exists trade_order (
     order_no              varchar(32) not null,
     buyer_id              bigint not null references app_user(id),
     owner_id              bigint not null references app_user(id),
+    initiator_id          bigint not null references app_user(id),
     item_id               bigint not null references item(id),
     source_demand_id      bigint,
     source_conversation_id bigint,
@@ -312,7 +313,7 @@ create table if not exists trade_order (
     created_at            timestamptz not null default now(),
     updated_at            timestamptz not null default now(),
     constraint uk_order_no unique (order_no),
-    constraint uk_order_idempotency unique (owner_id, idempotency_key),
+    constraint uk_order_idempotency unique (initiator_id, idempotency_key),
     constraint ck_order_type check (order_type in ('SALE','RENTAL')),
     constraint ck_order_stage check (stage in ('PENDING_RESPONSE','AWAITING_HANDOVER','RENTING','AWAITING_RETURN','COMPLETED','CANCELLED','ABNORMAL_CLOSED')),
     constraint ck_order_parties check (buyer_id <> owner_id),
@@ -330,9 +331,13 @@ alter table trade_order alter column unit_price_cents drop not null;
 alter table trade_order add column if not exists agreement_revision int not null default 0;
 alter table trade_order add column if not exists owner_confirmed_at timestamptz;
 alter table trade_order add column if not exists buyer_confirmed_at timestamptz;
--- 幂等键归属卖家（约定统一由卖家发起）
+-- 发起方：买卖任意一方均可发起；历史数据视为物主发起
+alter table trade_order add column if not exists initiator_id bigint references app_user(id);
+update trade_order set initiator_id = owner_id where initiator_id is null;
+alter table trade_order alter column initiator_id set not null;
+-- 幂等键归属发起方
 alter table trade_order drop constraint if exists uk_order_idempotency;
-alter table trade_order add constraint uk_order_idempotency unique (owner_id, idempotency_key);
+alter table trade_order add constraint uk_order_idempotency unique (initiator_id, idempotency_key);
 -- 阶段集合移除 AWAITING_SETTLEMENT（完成只由交接双方确认驱动）
 alter table trade_order drop constraint if exists ck_order_stage;
 alter table trade_order add constraint ck_order_stage check (stage in ('PENDING_RESPONSE','AWAITING_HANDOVER','RENTING','AWAITING_RETURN','COMPLETED','CANCELLED','ABNORMAL_CLOSED'));

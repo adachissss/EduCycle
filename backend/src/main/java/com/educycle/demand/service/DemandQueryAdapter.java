@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 
-/** 05 下单 → 08 求租的适配：真实实现让位 PlaceholderAdapters 占位 Bean。 */
+/** 05 发起约定 → 08 求租的适配：真实实现让位 PlaceholderAdapters 占位 Bean。 */
 @Service
 public class DemandQueryAdapter implements DemandQueryPort {
 
@@ -26,5 +26,20 @@ public class DemandQueryAdapter implements DemandQueryPort {
                         && d.getExpiresAt().isAfter(Instant.now())
                         && d.getPublisherId().equals(userId))
                 .orElse(false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String unavailableReason(long demandId) {
+        return demandRepository.findById(demandId)
+                .map(d -> switch (d.getStatus()) {
+                    case RESOLVED -> "该求租已成交，不能再发起约定";
+                    case CLOSED -> "该求租已关闭，不能再发起约定";
+                    case EXPIRED -> "该求租已过期，不能再发起约定";
+                    default -> d.getExpiresAt().isAfter(Instant.now())
+                            ? "求租需求当前不可用"
+                            : "该求租已过期，不能再发起约定";
+                })
+                .orElse("求租需求不存在");
     }
 }

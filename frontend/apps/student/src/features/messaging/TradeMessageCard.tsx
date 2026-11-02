@@ -12,6 +12,7 @@ import {
 } from '@educycle/shared';
 import { acceptOrder, errorCode, rejectOrder, withdrawOrder } from '@educycle/api';
 import type { TradeCardView } from '@educycle/api';
+import { useSession } from '../../store/session';
 
 /**
  * 聊天交易卡片（05 §3.2）：渲染 TRADE 消息的 trade 富化视图。
@@ -36,6 +37,7 @@ export function TradeMessageCard({
   const { message } = App.useApp();
   const qc = useQueryClient();
   const reasonModal = useReasonModal();
+  const meId = useSession((s) => s.user?.id);
 
   const invalidateTrade = () => {
     qc.invalidateQueries({ queryKey: ['conversations'] });
@@ -149,6 +151,9 @@ export function TradeMessageCard({
                 },
               }}
             />
+            <Tag color={card.initiatorId === meId ? 'blue' : 'purple'} style={{ marginInlineEnd: 0 }}>
+              {card.initiatorId === meId ? '你发起' : '对方发起'}
+            </Tag>
           </Space>
           <Button
             size="small"

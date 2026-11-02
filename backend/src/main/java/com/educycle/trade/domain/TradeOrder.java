@@ -22,7 +22,8 @@ import java.util.Map;
 
 /**
  * 交易订单（05 §1）：交易状态的唯一入口；PENDING_RESPONSE 为聊天中的交易约定（未锁定、不占用），
- * 双方确认同一修订后锁定并占用商品。snapshot.agreement 为约定成交依据，不被商品编辑覆盖。
+ * 双方确认同一修订后锁定并占用商品。owner_id 恒为商品物主、buyer_id 恒为会话另一方，
+ * initiator_id 记录约定由谁发起。snapshot.agreement 为约定成交依据，不被商品编辑覆盖。
  * stage 与 dispute_flag 分开存储。
  */
 @Getter
@@ -43,6 +44,10 @@ public class TradeOrder {
 
     @Column(name = "owner_id", nullable = false)
     private Long ownerId;
+
+    /** 约定发起方：物主或买方（发起资格为商品会话参与者）。 */
+    @Column(name = "initiator_id", nullable = false)
+    private Long initiatorId;
 
     @Column(name = "item_id", nullable = false)
     private Long itemId;
@@ -104,7 +109,7 @@ public class TradeOrder {
     @Column(nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> snapshot = new HashMap<>();
 
-    /** 客户端幂等键：(owner_id, idempotency_key) 唯一（约定由卖家发起） */
+    /** 客户端幂等键：(initiator_id, idempotency_key) 唯一（约定由发起方发起） */
     @Column(name = "idempotency_key", nullable = false, length = 64)
     private String idempotencyKey;
 
@@ -164,5 +169,10 @@ public class TradeOrder {
 
     public boolean isParticipant(long userId) {
         return buyerId == userId || ownerId == userId;
+    }
+
+    /** 发起方角色：OWNER（物主）/ BUYER（买方）。 */
+    public String initiatedBy() {
+        return ownerId.equals(initiatorId) ? "OWNER" : "BUYER";
     }
 }
