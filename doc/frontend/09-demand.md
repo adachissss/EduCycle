@@ -122,7 +122,7 @@
 
 - 数据：`GET /items/mine`（客户端过滤：同品类、`forRent`、`reviewStatus=APPROVED`、`availability=AVAILABLE`）。
 - 表单：商品 Select（标题 + 日租）、可选招呼语（≤500，写入会话首条消息）。
-- 空态：无可用在租商品 → “你还没有在租商品”+“去发布商品”→ `/items/new`。
+- 空态按原因区分：无商品 → “你还没有发布商品”；同品类无商品 → 说明“只能使用与需求同品类的商品”并列出当前商品品类；同品类有商品但不可租 → 逐件列出商品与原因（草稿未提交/待审核/审核未通过/未开启出租/已被占用/租出中/已售出/已下架），提供“去我的商品”与“去发布商品”入口。
 - 提交：`POST /demands/{id}/contact` → 跳 `/conversations/{conversationId}`；已存在联系记录返回原会话（不重复创建）。
 - 错误：`VERIFICATION_REQUIRED` → 认证入口；`DEMAND_NOT_ACTIVE` → “该求租已结束”；`ITEM_OCCUPIED`/`ITEM_NOT_AVAILABLE` → 刷新在租商品列表。
 
