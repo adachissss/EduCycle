@@ -116,7 +116,7 @@ export function DemandMatchesPage() {
   // —— 联系协商：建立商品会话并携带来源需求（租赁约定在会话内发起，不直接下单） ——
   const convMut = useMutation({
     mutationFn: (itemId: string) => createConversation({ kind: 'ITEM', itemId }),
-    onSuccess: (conv) => navigate(`/conversations/${conv.id}?demandId=${id}`),
+    onSuccess: (conv) => navigate(`/conversations/${conv.id}?demand=${id}`),
     onError: (err) => {
       const code = errorCode(err);
       if (code === 'VERIFICATION_REQUIRED') {
