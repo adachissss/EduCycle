@@ -47,6 +47,41 @@ public class CategoryService {
                 .toList();
     }
 
+    /** 管理端：新增品类（code 唯一，默认启用租售），记审计。 */
+    @Transactional
+    public CategoryDto.AdminView create(CategoryDto.CreateRequest request, Long adminId) {
+        String code = request.code().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!code.matches("[A-Z][A-Z0-9_]{1,31}")) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "code 需为大写英文/数字/下划线，字母开头，2–32 位");
+        }
+        if (repository.findByCode(code).isPresent()) {
+            throw new BizException(ErrorCode.CONFLICT, "品类 code 已存在");
+        }
+        String name = request.name().trim();
+        if (name.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "品类名称必填");
+        }
+        boolean sale = request.saleEnabled() == null || request.saleEnabled();
+        boolean rental = request.rentalEnabled() == null || request.rentalEnabled();
+        if (!sale && !rental) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "品类至少保留一种交易方式");
+        }
+        Category c = new Category();
+        c.setCode(code);
+        c.setName(name);
+        c.setSaleEnabled(sale);
+        c.setRentalEnabled(rental);
+        c.setSort(request.sort() == null ? 0 : request.sort());
+        c.setAttributeSchema(request.attributeSchema() == null
+                ? List.of() : validateSchema(request.attributeSchema()));
+        c.setHandoverTemplate(validateTemplate(request.handoverTemplate()));
+        c.setReferencePrice(request.referencePrice() == null
+                ? Map.of() : validateReferencePrice(request.referencePrice()));
+        repository.save(c);
+        auditService.record(adminId, AuditActions.CATEGORY_CREATE, "category", c.getId());
+        return CategoryDto.AdminView.of(c);
+    }
+
     /** 管理端：更新品类配置（code/name 不可改），记审计。 */
     @Transactional
     public CategoryDto.AdminView update(Long categoryId, CategoryDto.UpdateRequest request, Long adminId) {
@@ -65,15 +100,7 @@ public class CategoryService {
             c.setAttributeSchema(validateSchema(request.attributeSchema()));
         }
         if (request.handoverTemplate() != null) {
-            if (request.handoverTemplate().size() > MAX_LINES) {
-                throw new BizException(ErrorCode.VALIDATION_ERROR, "检查模板项过多");
-            }
-            for (String line : request.handoverTemplate()) {
-                if (line == null || line.isBlank()) {
-                    throw new BizException(ErrorCode.VALIDATION_ERROR, "检查模板项不能为空");
-                }
-            }
-            c.setHandoverTemplate(request.handoverTemplate());
+            c.setHandoverTemplate(validateTemplate(request.handoverTemplate()));
         }
         if (request.referencePrice() != null) {
             c.setReferencePrice(validateReferencePrice(request.referencePrice()));
@@ -120,6 +147,21 @@ public class CategoryService {
             }
         }
         return schema;
+    }
+
+    private List<String> validateTemplate(List<String> template) {
+        if (template == null) {
+            return List.of();
+        }
+        if (template.size() > MAX_LINES) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "检查模板项过多");
+        }
+        for (String line : template) {
+            if (line == null || line.isBlank()) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "检查模板项不能为空");
+            }
+        }
+        return template;
     }
 
     /** 参考参数校验：saleRange/dailyRentRange 为 [min, max] 两值数组，0 ≤ min ≤ max（分）。 */

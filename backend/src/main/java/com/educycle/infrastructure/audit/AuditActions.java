@@ -18,6 +18,7 @@ public final class AuditActions {
     public static final String ITEM_APPROVE = "ITEM_APPROVE";
     public static final String ITEM_REJECT = "ITEM_REJECT";
     public static final String ITEM_TAKE_DOWN = "ITEM_TAKE_DOWN";
+    public static final String CATEGORY_CREATE = "CATEGORY_CREATE";
     public static final String CATEGORY_UPDATE = "CATEGORY_UPDATE";
     /** 消息处置（04 §2.2） */
     public static final String MESSAGE_HIDE = "MESSAGE_HIDE";

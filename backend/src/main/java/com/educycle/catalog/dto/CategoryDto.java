@@ -44,6 +44,20 @@ public final class CategoryDto {
         }
     }
 
+    /** 管理端新增请求。 */
+    public record CreateRequest(
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 32) String code,
+            @jakarta.validation.constraints.NotBlank
+            @jakarta.validation.constraints.Size(max = 64) String name,
+            Boolean saleEnabled,
+            Boolean rentalEnabled,
+            List<Map<String, Object>> attributeSchema,
+            List<String> handoverTemplate,
+            Map<String, Object> referencePrice,
+            Integer sort) {
+    }
+
     /** 管理端更新请求：字段缺省不变更（code/name 不可改）。 */
     public record UpdateRequest(
             Boolean saleEnabled,

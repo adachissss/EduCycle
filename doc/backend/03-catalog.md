@@ -162,7 +162,7 @@ create index idx_item_owner on item (owner_id, availability, created_at desc);
 | `POST /admin/items/{id}/approve` | 审核通过；首次通过写 `published_at`；通知物主；记审计 |
 | `POST /admin/items/{id}/reject` | `{reason}` 必填；通知物主；记审计 |
 | `POST /admin/items/{id}/takedown` | `{reason}` 违规下架 → OFF_SHELF；OCCUPIED/RENTING_OUT 商品不允许直接下架（CONFLICT“商品处于交易中，请走案件处理”）；记审计 |
-| `GET /admin/categories`、`PUT /admin/categories/{id}` | 品类配置维护：租售开关、属性定义、检查模板、参考参数、排序；修改不影响已生成数据 |
+| `GET /admin/categories`、`POST /admin/categories`、`PUT /admin/categories/{id}` | 品类配置维护：新增品类（code 唯一）；修改租售开关、属性定义、检查模板、参考参数、排序；修改不影响已生成数据 |
 
 ## 3. 核心逻辑
 

@@ -18,7 +18,7 @@ import {
 } from 'antd';
 import { DeleteOutlined, PlusOutlined, StepBackwardOutlined, StepForwardOutlined } from '@ant-design/icons';
 import type { AdminCategory, CategoryAttribute, ReferencePrice } from '@educycle/api';
-import { listAdminCategories, updateAdminCategory } from '@educycle/api';
+import { createAdminCategory, listAdminCategories, updateAdminCategory } from '@educycle/api';
 import {
   LoadingBlock,
   PageHeader,
@@ -50,6 +50,8 @@ function toRow(a: CategoryAttribute): SchemaRow {
   };
 }
 
+class LocalValidationError extends Error {}
+
 /**
  * 品类配置（04 §3.7，ADMIN）：表格 + 编辑 Drawer（租售开关、参考价、
  * 属性 schema 行编辑器、交接模板行编辑器、保存前预览）。
@@ -60,7 +62,10 @@ export function CategoriesPage() {
   const { message } = App.useApp();
   const handleApiError = useErrorHandler({});
   const [editing, setEditing] = useState<AdminCategory | null>(null);
+  const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
 
   // —— 抽屉表单状态（非 antd Form：含自定义行编辑器） ——
   const [saleEnabled, setSaleEnabled] = useState(true);
@@ -91,18 +96,33 @@ export function CategoriesPage() {
     setNextTemplateId((editing.handoverTemplate?.length ?? 0) + 1);
   }, [editing]);
 
-  const saveMut = useMutation({
-    mutationFn: () => {
-      if (!editing) throw new Error('no category');
-      // schema 组装 + 校验
+  const openCreate = () => {
+    setEditing(null);
+    setCreating(true);
+    setCode('');
+    setName('');
+    setSaleEnabled(true);
+    setRentalEnabled(true);
+    setSort(0);
+    setSaleMin(undefined);
+    setSaleMax(undefined);
+    setRentMin(undefined);
+    setRentMax(undefined);
+    setRows([]);
+    setTemplate([]);
+    setNextTemplateId(1);
+  };
+
+  const buildPayload = () => {
+    // schema 组装 + 校验
       const seen = new Set<string>();
       const schema: CategoryAttribute[] = [];
       for (const r of rows) {
         const key = r.key.trim();
         const label = r.label.trim();
-        if (!key || !label) throw new Error('属性行的 key 与文案不能为空');
-        if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key)) throw new Error(`属性 key「${key}」需为英文标识（字母开头）`);
-        if (seen.has(key)) throw new Error(`属性 key「${key}」重复`);
+        if (!key || !label) throw new LocalValidationError('属性行的 key 与文案不能为空');
+        if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key)) throw new LocalValidationError(`属性 key「${key}」需为英文标识（字母开头）`);
+        if (seen.has(key)) throw new LocalValidationError(`属性 key「${key}」重复`);
         seen.add(key);
         const attr: CategoryAttribute = { key, label, type: r.type };
         if (r.type === 'select') {
@@ -110,7 +130,7 @@ export function CategoriesPage() {
             .split(/[,，]/)
             .map((s) => s.trim())
             .filter(Boolean);
-          if (options.length < 2) throw new Error(`「${label}」为选择类型，至少 2 个选项`);
+          if (options.length < 2) throw new LocalValidationError(`「${label}」为选择类型，至少 2 个选项`);
           attr.options = options;
         }
         if (r.required) attr.required = true;
@@ -120,31 +140,47 @@ export function CategoriesPage() {
       const referencePrice: ReferencePrice = {};
       if (saleMin != null && saleMax != null) referencePrice.saleRange = [Math.round(saleMin * 100), Math.round(saleMax * 100)];
       if (rentMin != null && rentMax != null) referencePrice.dailyRentRange = [Math.round(rentMin * 100), Math.round(rentMax * 100)];
-      if (saleMin != null && saleMax == null) throw new Error('参考售价区间需填写上下限');
-      if (rentMin != null && rentMax == null) throw new Error('参考日租区间需填写上下限');
-      if ((saleMin != null || saleMax != null) && saleMin == null) throw new Error('参考售价区间需填写上下限');
-      if ((rentMin != null || rentMax != null) && rentMin == null) throw new Error('参考日租区间需填写上下限');
+      if (saleMin != null && saleMax == null) throw new LocalValidationError('参考售价区间需填写上下限');
+      if (rentMin != null && rentMax == null) throw new LocalValidationError('参考日租区间需填写上下限');
+      if ((saleMin != null || saleMax != null) && saleMin == null) throw new LocalValidationError('参考售价区间需填写上下限');
+      if ((rentMin != null || rentMax != null) && rentMin == null) throw new LocalValidationError('参考日租区间需填写上下限');
 
-      return updateAdminCategory(editing.id, {
-        saleEnabled,
-        rentalEnabled,
-        sort,
-        referencePrice,
-        attributeSchema: schema,
-        handoverTemplate: template.map((t) => t.text.trim()).filter(Boolean),
-      });
+    return {
+      saleEnabled,
+      rentalEnabled,
+      sort,
+      referencePrice,
+      attributeSchema: schema,
+      handoverTemplate: template.map((t) => t.text.trim()).filter(Boolean),
+    };
+  };
+
+  const saveMut = useMutation({
+    mutationFn: () => {
+      const payload = buildPayload();
+      if (creating) {
+        const c = code.trim().toUpperCase();
+        if (!/^[A-Z][A-Z0-9_]{1,31}$/.test(c)) {
+          throw new LocalValidationError('code 需为大写英文/数字/下划线，字母开头，2–32 位');
+        }
+        const n = name.trim();
+        if (!n) throw new LocalValidationError('品类名称必填');
+        return createAdminCategory({ ...payload, code: c, name: n });
+      }
+      if (!editing) throw new Error('no category');
+      return updateAdminCategory(editing.id, payload);
     },
     onSuccess: () => {
-      message.success('已保存，仅影响后续发布与求租');
+      message.success(creating ? '品类已新增，学生端发布表单将出现该品类' : '已保存，仅影响后续发布与求租');
       setEditing(null);
+      setCreating(false);
       void queryClient.invalidateQueries({ queryKey: ['admin', 'categories'] });
-      // 学生端 categories 缓存跨应用，经重新进入/聚焦重取生效
     },
     onError: (err) => {
-      if (err instanceof Error && !err.message.startsWith('参考') && !err.message.startsWith('属性')) {
-        handleApiError(err);
+      if (err instanceof LocalValidationError) {
+        message.warning(err.message);
       } else {
-        message.warning(err instanceof Error ? err.message : '校验失败');
+        handleApiError(err);
       }
     },
   });
@@ -213,7 +249,14 @@ export function CategoriesPage() {
 
   return (
     <div>
-      <PageHeader title="品类配置" />
+      <PageHeader
+        title="品类配置"
+        extra={
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            新增品类
+          </Button>
+        }
+      />
       <Alert
         type="info"
         showIcon
@@ -236,10 +279,13 @@ export function CategoriesPage() {
       </Card>
 
       <Drawer
-        title={editing ? `编辑品类：${editing.name}` : '编辑品类'}
-        open={!!editing}
+        title={creating ? '新增品类' : editing ? `编辑品类：${editing.name}` : '品类配置'}
+        open={creating || !!editing}
         width={720}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setCreating(false);
+          setEditing(null);
+        }}
         footer={
           <Space>
             <Button
@@ -254,14 +300,44 @@ export function CategoriesPage() {
             >
               保存
             </Button>
-            <Button onClick={() => setEditing(null)}>取消</Button>
+            <Button
+              onClick={() => {
+                setCreating(false);
+                setEditing(null);
+              }}
+            >
+              取消
+            </Button>
           </Space>
         }
       >
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <Typography.Text type="secondary">
-            品类名称与 code 不可修改。
-          </Typography.Text>
+          {creating ? (
+            <Space size={16} wrap>
+              <div>
+                <Typography.Text strong>品类名称</Typography.Text>
+                <Input
+                  style={{ width: 220, display: 'block', marginTop: 4 }}
+                  placeholder="如：运动器材"
+                  maxLength={64}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <div>
+                <Typography.Text strong>code</Typography.Text>
+                <Input
+                  style={{ width: 180, display: 'block', marginTop: 4 }}
+                  placeholder="如：SPORTS"
+                  maxLength={32}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.toUpperCase())}
+                />
+              </div>
+            </Space>
+          ) : (
+            <Typography.Text type="secondary">品类名称与 code 不可修改。</Typography.Text>
+          )}
           <Space size={24} wrap>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               开放出售

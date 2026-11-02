@@ -263,6 +263,12 @@ export interface AdminCategory {
   sort: number;
 }
 
+/** 管理端品类新增。 */
+export interface AdminCategoryCreateRequest extends AdminCategoryUpdateRequest {
+  code: string;
+  name: string;
+}
+
 /** 管理端品类更新（缺省字段不变更；code/name 不可改）。 */
 export interface AdminCategoryUpdateRequest {
   saleEnabled?: boolean;

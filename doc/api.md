@@ -183,6 +183,7 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | POST | /api/v1/admin/items/{id}/reject | 后台 | 驳回 `{reason}`（通知物主，可修改重提） |
 | POST | /api/v1/admin/items/{id}/takedown | 后台 | 强制下架/恢复 |
 | GET | /api/v1/admin/categories | 后台 | 品类列表（含停用） |
+| POST | /api/v1/admin/categories | 后台 | 新增品类 `{code, name, saleEnabled?, rentalEnabled?, attributeSchema?, handoverTemplate?, referencePrice?, sort?}`；code 唯一 |
 | PUT | /api/v1/admin/categories/{id} | 后台 | 维护品类（schema/参考价/模板/启用停用） |
 
 ### 3.4 求租与匹配（08）

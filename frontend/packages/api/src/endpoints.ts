@@ -23,6 +23,7 @@ import type {
   StatsSummary,
   PublicReviewPage,
   UserProfile,
+  AdminCategoryCreateRequest,
   AdminCategoryUpdateRequest,
   AdminConversationItem,
   AdminConversationListParams,
@@ -511,6 +512,9 @@ export const takedownAdminItem = (id: string, reason: string) =>
 // —— 后台：品类配置（ADMIN） ——
 
 export const listAdminCategories = () => api.get<AdminCategory[]>('/admin/categories');
+
+export const createAdminCategory = (req: AdminCategoryCreateRequest) =>
+  api.post<AdminCategory>('/admin/categories', req);
 
 export const updateAdminCategory = (id: string, req: AdminCategoryUpdateRequest) =>
   api.put<AdminCategory>(`/admin/categories/${id}`, req);

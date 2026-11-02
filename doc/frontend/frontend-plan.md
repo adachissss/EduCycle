@@ -81,7 +81,7 @@
 | `/admin/users/:id` | 用户详情 | user 详情、认证、处罚、恢复凭证 |
 | `/admin/items` | 商品审核 | admin items 列表、筛选和批量查看 |
 | `/admin/items/:id` | 商品审核详情 | 商品详情、图片、approve、reject、takedown |
-| `/admin/categories` | 品类配置 | categories 列表、`PUT /admin/categories/{id}` |
+| `/admin/categories` | 品类配置 | categories 列表、`POST /admin/categories`、`PUT /admin/categories/{id}` |
 | `/admin/demands` | 求租审核 | admin demands 列表、approve、reject、close |
 | `/admin/orders` | 订单监控 | admin orders 列表、阶段和异常筛选 |
 | `/admin/orders/:id` | 订单监控详情 | 全量订单、约定、交接和 abnormal-close |
@@ -336,7 +336,7 @@
 
 **品类配置 `/admin/categories`**
 
-- 接口：`GET /api/v1/admin/categories`、`PUT /api/v1/admin/categories/{id}`。
+- 接口：`GET /api/v1/admin/categories`、`POST /api/v1/admin/categories`、`PUT /api/v1/admin/categories/{id}`。
 - 编辑内容：名称、排序、出售/出租开关、属性 schema、参考价区间、交接模板。
 - 属性编辑器支持 `text/select`、必填标记和选项；保存前展示会影响发布表单的字段预览。
 - 已生成订单和交接单使用快照，页面提示配置修改只影响后续行为。

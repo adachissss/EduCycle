@@ -44,6 +44,7 @@
 | `POST /api/v1/admin/items/{id}/reject` | 驳回（原因必填） |
 | `POST /api/v1/admin/items/{id}/takedown` | 下架（原因必填） |
 | `GET /api/v1/admin/categories` | 品类列表 |
+| `POST /api/v1/admin/categories` | 品类新增 |
 | `PUT /api/v1/admin/categories/{id}` | 品类编辑保存 |
 
 ## 3. 页面设计
@@ -185,11 +186,13 @@
 ### 3.7 品类配置 `/admin/categories`
 
 - 列表（表格）：名称、code、排序、出售开关、出租开关、参考售价区间（元）、参考日租区间（元）、更新时间、操作（编辑）。
-- 编辑 Drawer（宽 720px）表单：
+- 右上“新增品类”：打开同一 Drawer 的新增模式。
+- 编辑/新增 Drawer（宽 720px）表单：
 
 | 字段 | 控件 | 规则 |
 |---|---|---|
-| `name` | Input | 必填，≤64 |
+| `name` | Input | 新增必填，≤64；编辑不可改 |
+| `code` | Input | 新增必填，大写英文/数字/下划线，2–32 位，唯一；编辑不可改 |
 | `sort` | 数字 | ≥0 |
 | `saleEnabled` / `rentalEnabled` | Switch | — |
 | 参考价 `referencePrice` | 两组金额区间（元） | 可留空 |
@@ -198,7 +201,7 @@
 
 - 保存前预览：按当前 schema 渲染一遍发布表单的属性区（只读预览），提示“保存后影响发布表单与求租属性字段”。
 - 页面提示条：“品类修改只影响后续行为；已生成订单、交接单与求租使用快照，不受影响。”
-- 保存：`PUT /admin/categories/{id}` → 成功刷新列表 + 清除学生端 `categories` 缓存（跨端经重新拉取生效）。
+- 保存：新增 `POST /admin/categories`；编辑 `PUT /admin/categories/{id}` → 成功刷新列表 + 清除学生端 `categories` 缓存（跨端经重新拉取生效）。
 
 ## 4. 验收点
 
