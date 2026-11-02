@@ -481,6 +481,7 @@ export function ConversationDetailPage() {
   const orderRef = conv.order;
   const sourceDemand = conv.sourceDemand ?? null;
   const demandEnded = !!sourceDemand && sourceDemand.status !== 'ACTIVE';
+  const demandResolved = sourceDemand?.status === 'RESOLVED';
   // 本会话是否有已完成订单（成交会话不显示“已由其他物主成交”横幅）
   const completedInThisConv = (agreementsQ.data?.records.items ?? []).some((r) => r.stage === 'COMPLETED');
   const showDemandEndedBanner = demandEnded && !completedInThisConv;
@@ -536,7 +537,11 @@ export function ConversationDetailPage() {
           type="warning"
           showIcon
           style={{ flexShrink: 0 }}
-          message="该求租已通过其他物主完成交易，本会话已结束（仍可聊天）"
+          message={
+            demandResolved
+              ? '该求租已通过其他物主完成交易（交易已完成），本会话已结束（仍可聊天）'
+              : '该求租已关闭或过期，本会话已结束（仍可聊天）'
+          }
         />
       )}
 
