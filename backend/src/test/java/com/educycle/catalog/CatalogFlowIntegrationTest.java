@@ -84,6 +84,9 @@ class CatalogFlowIntegrationTest {
     @Autowired
     ItemRepository itemRepository;
 
+    @Autowired
+    com.educycle.governance.repository.SanctionRepository sanctionRepository;
+
     final RestTemplate rest;
     final AtomicInteger studentNo = new AtomicInteger(60000001);
 
@@ -743,6 +746,46 @@ class CatalogFlowIntegrationTest {
             }
         }
         throw new IllegalStateException("品类不存在: " + code);
+    }
+
+    @Test
+    @Order(13)
+    void shelfRequiresPublishCapability() {
+        TokenPair owner = verifiedStudent("shelf_guard");
+        long categoryId = categoryCodeId("TEXTBOOK", owner.accessToken());
+        String itemId = String.valueOf(postJson("/api/v1/items",
+                basePublish(categoryId, "上架权限检查"), owner.accessToken()).get("id"));
+        adminApproveItem(itemId);
+        assertEquals(200, postStatus("/api/v1/items/" + itemId + "/shelf", Map.of("on", false), owner.accessToken()));
+        AppUser user = userRepository.findByUsername("shelf_guard").orElseThrow();
+
+        user.setAccountStatus(com.educycle.infrastructure.common.AccountStatus.SUSPENDED);
+        userRepository.save(user);
+        assertEquals(403, postStatus("/api/v1/items/" + itemId + "/shelf", Map.of("on", true), owner.accessToken()));
+        user.setAccountStatus(com.educycle.infrastructure.common.AccountStatus.ACTIVE);
+        user.setAuthStatus(AuthStatus.UNVERIFIED);
+        userRepository.save(user);
+        assertEquals(403, postStatus("/api/v1/items/" + itemId + "/shelf", Map.of("on", true), owner.accessToken()));
+
+        user.setAuthStatus(AuthStatus.VERIFIED);
+        userRepository.save(user);
+        var ban = new com.educycle.governance.domain.Sanction();
+        ban.setUserId(user.getId());
+        ban.setCreatedBy(userRepository.findByUsername("admin_catalog").orElseThrow().getId());
+        ban.setLevel(com.educycle.governance.domain.SanctionLevel.L2);
+        ban.setSanctionType(com.educycle.infrastructure.common.SanctionCodes.PUBLISH_BAN);
+        ban.setReason("发布限制");
+        ban = sanctionRepository.save(ban);
+        assertEquals(403, postStatus("/api/v1/items/" + itemId + "/shelf", Map.of("on", true), owner.accessToken()));
+        assertEquals(Availability.OFF_SHELF, itemRepository.findById(Long.valueOf(itemId)).orElseThrow().getAvailability());
+
+        ban.setStatus(com.educycle.governance.domain.SanctionStatus.LIFTED);
+        sanctionRepository.save(ban);
+        assertEquals(200, postStatus("/api/v1/items/" + itemId + "/shelf", Map.of("on", true), owner.accessToken()));
+        // 限制期间仍可主动下架，避免阻止用户收回商品。
+        user.setAccountStatus(com.educycle.infrastructure.common.AccountStatus.SUSPENDED);
+        userRepository.save(user);
+        assertEquals(200, postStatus("/api/v1/items/" + itemId + "/shelf", Map.of("on", false), owner.accessToken()));
     }
 
     void adminApproveItem(String itemId) {

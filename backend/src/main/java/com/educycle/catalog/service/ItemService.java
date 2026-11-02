@@ -356,6 +356,7 @@ public class ItemService {
     public ItemDto.ShelfResult shelf(long userId, long itemId, boolean on) {
         Item item = getOwnedItem(userId, itemId);
         if (on) {
+            requirePublishable(requireUser(userId));
             if (item.getReviewStatus() != ReviewStatus.APPROVED) {
                 throw new BizException(ErrorCode.CONFLICT, "商品未通过审核，不能上架");
             }
