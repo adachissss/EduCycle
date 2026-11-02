@@ -2,8 +2,6 @@ package com.educycle.trade.service;
 
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
-import com.educycle.infrastructure.platform.domain.MeetingPlace;
-import com.educycle.infrastructure.platform.repository.MeetingPlaceRepository;
 import com.educycle.messaging.service.ConversationService;
 import com.educycle.trade.domain.ChangeStatus;
 import com.educycle.trade.domain.ChangeType;
@@ -37,18 +35,15 @@ public class OrderChangeService {
     private final OrderChangeRepository changeRepository;
     private final HandoverRecordRepository handoverRepository;
     private final TradeOrderService orderService;
-    private final MeetingPlaceRepository meetingPlaceRepository;
     private final ConversationService conversationService;
 
     public OrderChangeService(OrderChangeRepository changeRepository,
                               HandoverRecordRepository handoverRepository,
                               TradeOrderService orderService,
-                              MeetingPlaceRepository meetingPlaceRepository,
                               ConversationService conversationService) {
         this.changeRepository = changeRepository;
         this.handoverRepository = handoverRepository;
         this.orderService = orderService;
-        this.meetingPlaceRepository = meetingPlaceRepository;
         this.conversationService = conversationService;
     }
 
@@ -110,6 +105,7 @@ public class OrderChangeService {
             }
             order.setEffectiveReturnAt(p.returnAt());
             order.setEffectiveReturnPlaceId(p.meetingPlaceId());
+            order.setEffectiveReturnPlaceText(p.meetingPlaceText());
             orderService.saveOrder(order);
             change.setStatus(ChangeStatus.ACCEPTED);
             change.setRespondedBy(actorId);
@@ -121,7 +117,7 @@ public class OrderChangeService {
                     "归还变更已同意", "「" + title(order) + "」的归还时间已调整为 "
                             + p.returnDate() + " " + p.timeText() + "。", order.getId());
             String text = "归还时间已由双方确认调整为 " + p.returnDate() + " " + p.timeText()
-                    + "，地点：" + orderService.placeName(p.meetingPlaceId())
+                    + "，地点：" + orderService.placeDisplay(p.meetingPlaceId(), p.meetingPlaceText())
                     + (p.rentAdjustmentCents() == 0 ? "。" : "；租金调整 "
                     + (p.rentAdjustmentCents() > 0 ? "补收 " : "退还 ")
                     + Math.abs(p.rentAdjustmentCents()) / 100.0 + " 元（线下处理）。");
@@ -222,7 +218,12 @@ public class OrderChangeService {
         m.put("direction", p.direction());
         m.put("returnDate", p.returnDate().toString());
         m.put("returnMeetingTime", p.returnAt().toString());
-        m.put("returnMeetingPlaceId", String.valueOf(p.meetingPlaceId()));
+        if (p.meetingPlaceId() != null) {
+            m.put("returnMeetingPlaceId", String.valueOf(p.meetingPlaceId()));
+        }
+        if (p.meetingPlaceText() != null) {
+            m.put("returnMeetingPlaceText", p.meetingPlaceText());
+        }
         m.put("rentAdjustmentCents", p.rentAdjustmentCents());
         if (!p.note().isEmpty()) {
             m.put("note", p.note());
@@ -231,14 +232,15 @@ public class OrderChangeService {
     }
 
     private ReturnProposal parseReturnProposal(TradeOrder order, Map<String, Object> raw) {
-        if (raw == null || raw.get("returnMeetingTime") == null || raw.get("returnMeetingPlaceId") == null) {
+        if (raw == null || raw.get("returnMeetingTime") == null) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "请选择新的归还时间和地点");
         }
         Instant at = parseInstant(raw.get("returnMeetingTime"));
-        long placeId = parseLong(raw.get("returnMeetingPlaceId"));
-        MeetingPlace place = meetingPlaceRepository.findById(placeId)
-                .filter(MeetingPlace::getActive)
-                .orElseThrow(() -> new BizException(ErrorCode.VALIDATION_ERROR, "归还面交点不可用"));
+        Long placeId = raw.get("returnMeetingPlaceId") == null
+                ? null : parseLong(raw.get("returnMeetingPlaceId"));
+        String placeText = raw.get("returnMeetingPlaceText") == null
+                ? null : String.valueOf(raw.get("returnMeetingPlaceText"));
+        TradeOrderService.PlaceRef place = orderService.resolvePlace(placeId, placeText, "归还地点");
         long adjustment = raw.get("rentAdjustmentCents") == null ? 0L : parseLong(raw.get("rentAdjustmentCents"));
         String note = raw.get("note") == null ? "" : String.valueOf(raw.get("note")).trim();
         if (note.length() > 200) {
@@ -267,8 +269,8 @@ public class OrderChangeService {
         }
         LocalDate date = at.atZone(TradeOrderService.ZONE).toLocalDate();
         return new ReturnProposal(early ? "EARLY" : "LATE", date, at,
-                at.atZone(TradeOrderService.ZONE).toLocalTime().withSecond(0).withNano(0).toString(), placeId,
-                adjustment, note);
+                at.atZone(TradeOrderService.ZONE).toLocalTime().withSecond(0).withNano(0).toString(),
+                place.id(), place.text(), adjustment, note);
     }
 
     private ReturnProposal readReturnProposal(Map<String, Object> proposal) {
@@ -276,13 +278,16 @@ public class OrderChangeService {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "归还变更内容缺失");
         }
         Instant at = parseInstant(proposal.get("returnMeetingTime"));
-        long placeId = parseLong(proposal.get("returnMeetingPlaceId"));
+        Long placeId = proposal.get("returnMeetingPlaceId") == null
+                ? null : parseLong(proposal.get("returnMeetingPlaceId"));
+        String placeText = proposal.get("returnMeetingPlaceText") == null
+                ? null : String.valueOf(proposal.get("returnMeetingPlaceText"));
         long adjustment = proposal.get("rentAdjustmentCents") == null ? 0L : parseLong(proposal.get("rentAdjustmentCents"));
         String direction = proposal.get("direction") == null ? "LATE" : String.valueOf(proposal.get("direction"));
         String note = proposal.get("note") == null ? "" : String.valueOf(proposal.get("note"));
         return new ReturnProposal(direction, at.atZone(TradeOrderService.ZONE).toLocalDate(), at,
-                at.atZone(TradeOrderService.ZONE).toLocalTime().withSecond(0).withNano(0).toString(), placeId,
-                adjustment, note);
+                at.atZone(TradeOrderService.ZONE).toLocalTime().withSecond(0).withNano(0).toString(),
+                placeId, placeText, adjustment, note);
     }
 
     private static Instant parseInstant(Object o) {
@@ -309,7 +314,8 @@ public class OrderChangeService {
     }
 
     private record ReturnProposal(String direction, LocalDate returnDate, Instant returnAt, String timeText,
-                                  long meetingPlaceId, long rentAdjustmentCents, String note) {
+                                  Long meetingPlaceId, String meetingPlaceText,
+                                  long rentAdjustmentCents, String note) {
     }
 
     /** 当前开放 CANCEL / RETURN_SCHEDULE；其余条件变更类型在锁定后不可用。 */

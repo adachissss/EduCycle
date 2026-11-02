@@ -305,11 +305,14 @@ create table if not exists trade_order (
     start_date            date,
     return_due_date       date,
     meeting_place_id      bigint references meeting_place(id),
+    meeting_place_text    varchar(40),
     meeting_time          timestamptz,
     return_meeting_place_id bigint references meeting_place(id),
+    return_meeting_place_text varchar(40),
     return_meeting_time   timestamptz,
     effective_return_at   timestamptz,
     effective_return_place_id bigint references meeting_place(id),
+    effective_return_place_text varchar(40),
     snapshot              jsonb not null,
     idempotency_key       varchar(64) not null,
     response_deadline_at  timestamptz not null,
@@ -345,6 +348,10 @@ create table if not exists trade_order (
 alter table trade_order add column if not exists source_conversation_id bigint;
 alter table trade_order add column if not exists effective_return_at timestamptz;
 alter table trade_order add column if not exists effective_return_place_id bigint references meeting_place(id);
+-- 面交地点支持学生自行填写：与平台面交点（*_place_id）二选一，文本长度 ≤ 40
+alter table trade_order add column if not exists meeting_place_text varchar(40);
+alter table trade_order add column if not exists return_meeting_place_text varchar(40);
+alter table trade_order add column if not exists effective_return_place_text varchar(40);
 alter table trade_order alter column unit_price_cents drop not null;
 alter table trade_order add column if not exists agreement_revision int not null default 0;
 alter table trade_order add column if not exists owner_confirmed_at timestamptz;
@@ -571,6 +578,7 @@ create table if not exists rental_demand (
     required_attrs       jsonb not null default '{}',
     deposit_budget_cents bigint,
     meeting_place_id     bigint references meeting_place(id),
+    meeting_place_text   varchar(40),
     status               varchar(16) not null default 'PENDING',
     review_reason        varchar(255),
     reviewed_by          bigint references app_user(id),
@@ -585,6 +593,7 @@ create table if not exists rental_demand (
 );
 create index if not exists idx_demand_list on rental_demand (category_id, status, expires_at);
 create index if not exists idx_demand_publisher on rental_demand (publisher_id, status);
+alter table rental_demand add column if not exists meeting_place_text varchar(40);
 
 -- 求租反向联系（物主主动联系求租者）：每个（需求, 物主）一条，只承载一笔成交
 create table if not exists demand_contact (

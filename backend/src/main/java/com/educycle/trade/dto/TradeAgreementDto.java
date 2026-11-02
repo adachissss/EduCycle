@@ -29,12 +29,16 @@ public final class TradeAgreementDto {
             Integer rentDays,
             /** 起租日期 YYYY-MM-DD，租赁必填。 */
             LocalDate startDate,
-            /** 面交地点，必填。 */
-            @JsonSerialize(using = ToStringSerializer.class) @jakarta.validation.constraints.NotNull Long meetingPlaceId,
+            /** 面交地点：平台面交点 id 或自定义文本（meetingPlaceText）二选一，必填其一。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
+            /** 自定义面交地点（≤ 40 字）；与 meetingPlaceId 互斥，id 优先。 */
+            @jakarta.validation.constraints.Size(max = 40) String meetingPlaceText,
             /** 面交时间（ISO），必填。 */
             @jakarta.validation.constraints.NotNull Instant meetingTime,
             /** 归还地点，租赁可空（默认取面交地点）。 */
             @JsonSerialize(using = ToStringSerializer.class) Long returnMeetingPlaceId,
+            /** 自定义归还地点（≤ 40 字）；留空则同面交地点。 */
+            @jakarta.validation.constraints.Size(max = 40) String returnMeetingPlaceText,
             /** 归还时间，租赁可空（默认起租+租期日期的面交时刻）。 */
             Instant returnMeetingTime,
             String agreementNote,
@@ -51,9 +55,11 @@ public final class TradeAgreementDto {
             @JsonSerialize(using = ToStringSerializer.class) Long depositCents,
             Integer rentDays,
             LocalDate startDate,
-            @JsonSerialize(using = ToStringSerializer.class) @jakarta.validation.constraints.NotNull Long meetingPlaceId,
+            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
+            @jakarta.validation.constraints.Size(max = 40) String meetingPlaceText,
             @jakarta.validation.constraints.NotNull Instant meetingTime,
             @JsonSerialize(using = ToStringSerializer.class) Long returnMeetingPlaceId,
+            @jakarta.validation.constraints.Size(max = 40) String returnMeetingPlaceText,
             Instant returnMeetingTime,
             String agreementNote) {
     }

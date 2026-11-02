@@ -400,8 +400,10 @@ public class TradeOrderService {
                 new OrderDto.Amounts(o.getUnitPriceCents(), o.getRentDays(), o.getBaseRentCents(),
                         o.getDepositCents(), totalCents(o)),
                 new OrderDto.Schedule(o.getStartDate(), effectiveReturnDate(o),
-                        o.getMeetingPlaceId(), placeName(o.getMeetingPlaceId()), o.getMeetingTime(),
-                        effectiveReturnPlaceId(o), placeName(effectiveReturnPlaceId(o)), effectiveReturnAt(o)),
+                        o.getMeetingPlaceId(), placeDisplay(o.getMeetingPlaceId(), o.getMeetingPlaceText()),
+                        o.getMeetingTime(),
+                        effectiveReturnPlaceId(o),
+                        placeDisplay(effectiveReturnPlaceId(o), effectiveReturnPlaceText(o)), effectiveReturnAt(o)),
                 agreement, handoverItems(o), changeItems, timeline,
                 allowedActions(o, viewerId, backend));
     }
@@ -643,8 +645,25 @@ public class TradeOrderService {
         return o.getEffectiveReturnAt() != null ? o.getEffectiveReturnAt() : o.getReturnMeetingTime();
     }
 
+    /** 归还变更确认后的地点（id 与文本成对生效，避免回退到旧面交点）。 */
     private static Long effectiveReturnPlaceId(TradeOrder o) {
-        return o.getEffectiveReturnPlaceId() != null ? o.getEffectiveReturnPlaceId() : o.getReturnMeetingPlaceId();
+        if (o.getEffectiveReturnPlaceId() != null) {
+            return o.getEffectiveReturnPlaceId();
+        }
+        if (o.getEffectiveReturnPlaceText() != null) {
+            return null;
+        }
+        return o.getReturnMeetingPlaceId();
+    }
+
+    private static String effectiveReturnPlaceText(TradeOrder o) {
+        if (o.getEffectiveReturnPlaceText() != null) {
+            return o.getEffectiveReturnPlaceText();
+        }
+        if (o.getEffectiveReturnPlaceId() != null) {
+            return null;
+        }
+        return o.getReturnMeetingPlaceText();
     }
 
     private static java.time.LocalDate effectiveReturnDate(TradeOrder o) {
@@ -657,6 +676,39 @@ public class TradeOrderService {
             return null;
         }
         return meetingPlaceRepository.findById(placeId).map(MeetingPlace::getName).orElse(null);
+    }
+
+    /** 面交地点引用：平台面交点 id 或学生自定义文本，二者互斥。 */
+    public record PlaceRef(Long id, String text) {
+    }
+
+    /** 校验并归一化面交地点：平台面交点优先，其次自定义文本（1–40 字）。 */
+    public PlaceRef resolvePlace(Long placeId, String placeText) {
+        return resolvePlace(placeId, placeText, "面交地点");
+    }
+
+    /** 同上，可指定字段名用于错误提示（如「归还地点」）。 */
+    public PlaceRef resolvePlace(Long placeId, String placeText, String label) {
+        if (placeId != null) {
+            requireMeetingPlace(placeId);
+            return new PlaceRef(placeId, null);
+        }
+        String text = placeText == null ? "" : placeText.trim();
+        if (text.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "请填写或选择" + label);
+        }
+        if (text.length() > 40) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, label + "不超过 40 字");
+        }
+        return new PlaceRef(null, text);
+    }
+
+    /** 面交地点展示：自定义文本优先，其次平台面交点名称。 */
+    public String placeDisplay(Long placeId, String placeText) {
+        if (placeText != null && !placeText.isBlank()) {
+            return placeText;
+        }
+        return placeName(placeId);
     }
 
     static String generateOrderNo() {

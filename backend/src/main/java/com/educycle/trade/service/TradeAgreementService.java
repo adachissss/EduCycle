@@ -138,8 +138,10 @@ public class TradeAgreementService {
         }
 
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),
-                req.rentDays(), req.startDate(), req.meetingPlaceId(), req.meetingTime(),
-                req.returnMeetingPlaceId(), req.returnMeetingTime(), req.agreementNote());
+                req.rentDays(), req.startDate(),
+                req.meetingPlaceId(), req.meetingPlaceText(), req.meetingTime(),
+                req.returnMeetingPlaceId(), req.returnMeetingPlaceText(), req.returnMeetingTime(),
+                req.agreementNote());
         Instant responseDeadline = deadlineAt(t.meetingTime());
         Map<String, Object> agreement = agreementSnapshot(t, responseDeadline);
 
@@ -235,8 +237,10 @@ public class TradeAgreementService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
         OrderType type = order.getOrderType();
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),
-                req.rentDays(), req.startDate(), req.meetingPlaceId(), req.meetingTime(),
-                req.returnMeetingPlaceId(), req.returnMeetingTime(), req.agreementNote());
+                req.rentDays(), req.startDate(),
+                req.meetingPlaceId(), req.meetingPlaceText(), req.meetingTime(),
+                req.returnMeetingPlaceId(), req.returnMeetingPlaceText(), req.returnMeetingTime(),
+                req.agreementNote());
         Instant responseDeadline = deadlineAt(t.meetingTime());
         Map<String, Object> agreement = agreementSnapshot(t, responseDeadline);
 
@@ -355,20 +359,22 @@ public class TradeAgreementService {
     /** 约定条件（内部）；缺省值按商品当前价补全。 */
     private record Terms(Long listPriceCents, Long finalPriceCents, Long baseRentCents, Long depositCents,
                          int rentDays, LocalDate startDate, LocalDate returnDueDate,
-                         Long meetingPlaceId, Instant meetingTime,
-                         Long returnMeetingPlaceId, Instant returnMeetingTime,
+                         Long meetingPlaceId, String meetingPlaceText, Instant meetingTime,
+                         Long returnMeetingPlaceId, String returnMeetingPlaceText, Instant returnMeetingTime,
                          String agreementNote, Long dueAtHandoverCents, Long dueAtReturnCents) {
     }
 
     /** 解析并校验约定条件（发送与修改共用）。 */
     private Terms resolveTerms(Item item, OrderType type, Long finalPrice, Long baseRent, Long deposit,
-                               Integer rentDays, LocalDate startDate, Long meetingPlaceId,
-                               Instant meetingTime, Long returnMeetingPlaceId, Instant returnMeetingTime,
+                               Integer rentDays, LocalDate startDate,
+                               Long meetingPlaceId, String meetingPlaceText,
+                               Instant meetingTime,
+                               Long returnMeetingPlaceId, String returnMeetingPlaceText, Instant returnMeetingTime,
                                String note) {
         if (note != null && note.trim().length() > 500) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "约定说明不超过 500 字");
         }
-        orderService.requireMeetingPlace(meetingPlaceId);
+        TradeOrderService.PlaceRef place = orderService.resolvePlace(meetingPlaceId, meetingPlaceText);
         requireMeetingTime(meetingTime);
         String agreementNote = note == null ? "" : note.trim();
 
@@ -378,7 +384,7 @@ public class TradeAgreementService {
                 throw new BizException(ErrorCode.VALIDATION_ERROR, "约定成交价须为正整数（单位分）");
             }
             return new Terms(item.getSalePriceCents(), price, 0L, 0L, 0, null, null,
-                    meetingPlaceId, meetingTime, null, null, agreementNote, price, 0L);
+                    place.id(), place.text(), meetingTime, null, null, null, agreementNote, price, 0L);
         }
 
         if (rentDays == null || startDate == null) {
@@ -393,10 +399,12 @@ public class TradeAgreementService {
         if (dep < 0) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "约定押金不能为负");
         }
-        if (returnMeetingPlaceId != null) {
-            orderService.requireMeetingPlace(returnMeetingPlaceId);
-        }
-        Long rPlace = returnMeetingPlaceId == null ? meetingPlaceId : returnMeetingPlaceId;
+        // 归还地点留空 = 同面交地点；填写则独立校验
+        boolean hasReturnPlace = returnMeetingPlaceId != null
+                || (returnMeetingPlaceText != null && !returnMeetingPlaceText.isBlank());
+        TradeOrderService.PlaceRef returnPlace = hasReturnPlace
+                ? orderService.resolvePlace(returnMeetingPlaceId, returnMeetingPlaceText)
+                : place;
         Instant rTime = returnMeetingTime == null
                 ? LocalDateTime.of(returnDue, LocalTime.ofInstant(meetingTime, TradeOrderService.ZONE))
                         .atZone(TradeOrderService.ZONE).toInstant()
@@ -405,7 +413,8 @@ public class TradeAgreementService {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "归还时间不能早于当前时间");
         }
         return new Terms(item.getSalePriceCents(), 0L, rent, dep, rentDays, startDate, returnDue,
-                meetingPlaceId, meetingTime, rPlace, rTime, agreementNote, rent + dep, 0L);
+                place.id(), place.text(), meetingTime,
+                returnPlace.id(), returnPlace.text(), rTime, agreementNote, rent + dep, 0L);
     }
 
     private static void applyTerms(TradeOrder order, Terms t) {
@@ -425,8 +434,10 @@ public class TradeAgreementService {
             order.setReturnDueDate(t.returnDueDate());
         }
         order.setMeetingPlaceId(t.meetingPlaceId());
+        order.setMeetingPlaceText(t.meetingPlaceText());
         order.setMeetingTime(t.meetingTime());
         order.setReturnMeetingPlaceId(t.returnMeetingPlaceId());
+        order.setReturnMeetingPlaceText(t.returnMeetingPlaceText());
         order.setReturnMeetingTime(t.returnMeetingTime());
     }
 
@@ -446,8 +457,10 @@ public class TradeAgreementService {
         a.put("startDate", t.startDate() == null ? null : t.startDate().toString());
         a.put("returnDueDate", t.returnDueDate() == null ? null : t.returnDueDate().toString());
         a.put("meetingPlaceId", t.meetingPlaceId());
+        a.put("meetingPlaceText", t.meetingPlaceText());
         a.put("meetingTime", t.meetingTime() == null ? null : t.meetingTime().toString());
         a.put("returnMeetingPlaceId", t.returnMeetingPlaceId());
+        a.put("returnMeetingPlaceText", t.returnMeetingPlaceText());
         a.put("returnMeetingTime", t.returnMeetingTime() == null ? null : t.returnMeetingTime().toString());
         a.put("note", t.agreementNote());
         a.put("dueAtHandoverCents", t.dueAtHandoverCents());
@@ -506,8 +519,10 @@ public class TradeAgreementService {
 
     private static boolean sameSchedule(TradeOrder e, Terms t) {
         return Objects.equals(e.getMeetingPlaceId(), t.meetingPlaceId())
+                && Objects.equals(e.getMeetingPlaceText(), t.meetingPlaceText())
                 && Objects.equals(e.getMeetingTime(), t.meetingTime())
                 && Objects.equals(e.getReturnMeetingPlaceId(), t.returnMeetingPlaceId())
+                && Objects.equals(e.getReturnMeetingPlaceText(), t.returnMeetingPlaceText())
                 && Objects.equals(e.getReturnMeetingTime(), t.returnMeetingTime());
     }
 
@@ -544,10 +559,10 @@ public class TradeAgreementService {
                 o.getStartDate(),
                 o.getReturnDueDate(),
                 o.getMeetingPlaceId(),
-                orderService.placeName(o.getMeetingPlaceId()),
+                orderService.placeDisplay(o.getMeetingPlaceId(), o.getMeetingPlaceText()),
                 o.getMeetingTime(),
                 o.getReturnMeetingPlaceId(),
-                orderService.placeName(o.getReturnMeetingPlaceId()),
+                orderService.placeDisplay(o.getReturnMeetingPlaceId(), o.getReturnMeetingPlaceText()),
                 o.getReturnMeetingTime(),
                 a.get("note") instanceof String s ? s : "",
                 TradeOrderService.asLong(a.get("dueAtHandoverCents"), o.getUnitPriceCents()),

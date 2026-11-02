@@ -95,11 +95,19 @@ public class TradeOrder {
     @Column(name = "meeting_place_id")
     private Long meetingPlaceId;
 
+    /** 学生自行填写的面交地点；与 meetingPlaceId 二选一。 */
+    @Column(name = "meeting_place_text", length = 40)
+    private String meetingPlaceText;
+
     @Column(name = "meeting_time")
     private Instant meetingTime;
 
     @Column(name = "return_meeting_place_id")
     private Long returnMeetingPlaceId;
+
+    /** 学生自行填写的归还地点；与 returnMeetingPlaceId 二选一。 */
+    @Column(name = "return_meeting_place_text", length = 40)
+    private String returnMeetingPlaceText;
 
     @Column(name = "return_meeting_time")
     private Instant returnMeetingTime;
@@ -110,6 +118,10 @@ public class TradeOrder {
 
     @Column(name = "effective_return_place_id")
     private Long effectiveReturnPlaceId;
+
+    /** 归还变更确认后的自定义归还地点；与 effectiveReturnPlaceId 二选一。 */
+    @Column(name = "effective_return_place_text", length = 40)
+    private String effectiveReturnPlaceText;
 
     /** 下单快照（05 §1）：商品 + 价格 + 须知，不被后续编辑覆盖 */
     @JdbcTypeCode(SqlTypes.JSON)
