@@ -539,6 +539,38 @@ export interface DemandMatchResponse {
   count: number;
 }
 
+// —— 求租反向联系（物主主动联系求租者） ——
+
+/** POST /demands/{id}/contact */
+export interface DemandContactRequest {
+  /** 本人在租且可用、与需求同品类的商品。 */
+  itemId: string;
+  /** 可选招呼语（写入会话首条消息）。 */
+  message?: string;
+}
+
+/** 201 新建 / 200 已存在（幂等返原会话）。 */
+export interface DemandContactResponse {
+  conversationId: string;
+  contactId: string;
+}
+
+/** 需求回应（GET /demands/{id}/contacts，发布者/后台可见）。 */
+export interface DemandContactItem {
+  id: string;
+  owner: DemandPublisher;
+  item: {
+    id: string;
+    title: string;
+    image: string | null;
+    dailyRentCents: number | null;
+  };
+  conversationId: string;
+  status: 'OPEN' | 'ORDERED' | 'CLOSED';
+  orderId: string | null;
+  createdAt: string;
+}
+
 // —— 后台：求租审核（09） ——
 export interface AdminDemandListItem {
   id: string;
@@ -688,6 +720,8 @@ export interface OrderDetail {
   stage: OrderStage;
   disputeFlag: boolean;
   sourceDemandId: string | null;
+  /** 来源求租摘要（无则 null；订单详情回溯需求）。 */
+  sourceDemand?: { id: string; title: string; status: DemandStatus } | null;
   /** 来源商品会话：协商、约定、交接、归还、评价入口均在该会话。 */
   sourceConversationId: string | null;
   /** 历史订单会话（新流程不再创建；旧数据兼容）。 */
@@ -1299,6 +1333,8 @@ export interface Conversation {
   partner: { id: string; nickname: string; avatarFileId: string };
   item: { id: string; title: string; imageFileId: string | null } | null;
   order: { id: string; orderNo: string; orderType: string; stage: string } | null;
+  /** 来源求租（物主主动联系求租者建立的会话）；无则缺省。 */
+  sourceDemand?: { id: string; title: string; status: DemandStatus } | null;
   /** 学生端 HIDDEN 消息 text/fileId 不下发（NON_NULL）。 */
   lastMessage: {
     id: string;
@@ -1366,6 +1402,7 @@ export interface AdminConversationItem {
   participant2: { id: string; nickname: string; avatarFileId: string };
   item: { id: string; title: string; imageFileId: string | null } | null;
   order: { id: string; orderNo: string; orderType: string; stage: string } | null;
+  sourceDemand?: { id: string; title: string; status: DemandStatus } | null;
   lastMessage: Conversation['lastMessage'];
   status: string;
   createdAt: string;

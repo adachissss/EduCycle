@@ -1,6 +1,7 @@
 package com.educycle.demand.controller;
 
 import com.educycle.demand.dto.DemandDto;
+import com.educycle.demand.service.DemandContactService;
 import com.educycle.demand.service.DemandService;
 import com.educycle.infrastructure.web.CurrentUser;
 import com.educycle.infrastructure.web.PageQuery;
@@ -17,16 +18,20 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 学生端求租需求（08 §2.1）。 */
+import java.util.List;
+
+/** 学生端求租需求（08 §2.1/§4）。 */
 @Validated
 @RestController
 @RequestMapping("/api/v1/demands")
 public class DemandController {
 
     private final DemandService demandService;
+    private final DemandContactService contactService;
 
-    public DemandController(DemandService demandService) {
+    public DemandController(DemandService demandService, DemandContactService contactService) {
         this.demandService = demandService;
+        this.contactService = contactService;
     }
 
     /** 需求列表：仅 ACTIVE 且未过期。 */
@@ -58,6 +63,23 @@ public class DemandController {
     @GetMapping("/{id}/matches")
     public DemandDto.MatchResponse matches(@PathVariable("id") long id) {
         return demandService.matches(id);
+    }
+
+    /** 物主主动联系求租者：建立/复用商品会话；已有联系记录返回原会话（200）。 */
+    @PostMapping("/{id}/contact")
+    public ResponseEntity<DemandDto.ContactResponse> contact(
+            @PathVariable("id") long id,
+            @Valid @RequestBody DemandDto.ContactRequest req) {
+        DemandContactService.ContactResult result =
+                contactService.contact(CurrentUser.require().id(), id, req);
+        return ResponseEntity.status(result.created() ? 201 : 200).body(result.response());
+    }
+
+    /** 需求回应列表：发布者与后台可见。 */
+    @GetMapping("/{id}/contacts")
+    public List<DemandDto.ContactItem> contacts(@PathVariable("id") long id) {
+        var user = CurrentUser.require();
+        return contactService.contacts(user.id(), id, user.isBackend());
     }
 
     @GetMapping("/{id}")

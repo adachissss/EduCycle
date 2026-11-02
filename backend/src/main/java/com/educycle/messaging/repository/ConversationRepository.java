@@ -30,7 +30,7 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     @Query(value =
             "select c.id as id, c.kind as kind, c.status as status, " +
             "c.participant1_id as participant1Id, c.participant2_id as participant2Id, " +
-            "c.item_id as itemId, c.order_id as orderId, c.created_at as createdAt, " +
+            "c.item_id as itemId, c.order_id as orderId, c.source_demand_id as sourceDemandId, c.created_at as createdAt, " +
             "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
             "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt, " +
             "(select count(*) from chat_message cm " +
@@ -50,7 +50,7 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     @Query(value =
             "select c.id as id, c.kind as kind, c.status as status, " +
             "c.participant1_id as participant1Id, c.participant2_id as participant2Id, " +
-            "c.item_id as itemId, c.order_id as orderId, c.created_at as createdAt, " +
+            "c.item_id as itemId, c.order_id as orderId, c.source_demand_id as sourceDemandId, c.created_at as createdAt, " +
             "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
             "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt " +
             "from conversation c " +
@@ -76,7 +76,7 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     @Query(value =
             "select c.id as id, c.kind as kind, c.status as status, " +
             "c.participant1_id as participant1Id, c.participant2_id as participant2Id, " +
-            "c.item_id as itemId, c.order_id as orderId, c.created_at as createdAt, " +
+            "c.item_id as itemId, c.order_id as orderId, c.source_demand_id as sourceDemandId, c.created_at as createdAt, " +
             "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
             "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt, " +
             "(select count(*) from chat_message cm " +
@@ -128,6 +128,8 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
         Long getItemId();
 
         Long getOrderId();
+
+        Long getSourceDemandId();
 
         Instant getCreatedAt();
 

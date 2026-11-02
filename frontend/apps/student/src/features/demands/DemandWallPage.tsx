@@ -1,23 +1,29 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Col, Input, Row, Select, Space, Spin, Tag, Typography } from 'antd';
+import { App, Button, Card, Col, Input, Row, Select, Space, Spin, Tag, Typography } from 'antd';
+import { MessageOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { listCategories, listDemands } from '@educycle/api';
 import type { Category, DemandSummary } from '@educycle/api';
 import { AvatarImage, EmptyState, ErrorState, LoadingBlock, PageHeader, formatCentsYuan, formatDateTime } from '@educycle/shared';
+import { useSession } from '../../store/session';
+import { DemandContactDrawer } from './DemandContactDrawer';
 import { attrLabelMap } from './DemandForm';
 
 const PAGE_SIZE = 10;
 
 /**
  * 求租墙（09 §3.1）：品类/关键字筛选 + 卡片列表（宽屏 2 列、窄屏 1 列）+ 加载更多。
- * 仅展示 ACTIVE 且未过期（后端过滤）。
+ * 仅展示 ACTIVE 且未过期（后端过滤）；他人需求卡片右下角「联系」直接建立会话。
  */
 export function DemandWallPage() {
   const navigate = useNavigate();
+  const { message } = App.useApp();
+  const me = useSession((s) => s.user);
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
   const [keyword, setKeyword] = useState('');
   const [size, setSize] = useState(PAGE_SIZE);
+  const [contactTarget, setContactTarget] = useState<DemandSummary | null>(null);
 
   const categoriesQ = useQuery({ queryKey: ['categories'], queryFn: listCategories });
   const q = useQuery({
@@ -30,6 +36,15 @@ export function DemandWallPage() {
   const total = q.data?.total ?? 0;
 
   const resetSize = () => setSize(PAGE_SIZE);
+
+  const openContact = (d: DemandSummary) => {
+    if (me?.authStatus !== 'VERIFIED') {
+      message.warning('完成校园认证后即可联系求租者');
+      navigate('/verification');
+      return;
+    }
+    setContactTarget(d);
+  };
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto' }}>
@@ -86,7 +101,9 @@ export function DemandWallPage() {
                 <DemandWallCard
                   d={d}
                   categories={categoriesQ.data}
+                  isMine={!!me && d.publisher?.id === me.id}
                   onClick={() => navigate(`/demands/${d.id}`)}
+                  onContact={() => openContact(d)}
                 />
               </Col>
             ))}
@@ -103,19 +120,31 @@ export function DemandWallPage() {
           )}
         </>
       )}
+
+      {contactTarget && (
+        <DemandContactDrawer
+          open
+          demand={contactTarget}
+          onClose={() => setContactTarget(null)}
+        />
+      )}
     </div>
   );
 }
 
-/** 求租墙卡片：标题/品类/日期区间/最高日租/属性摘要/发布者。 */
+/** 求租墙卡片：标题/品类/日期区间/最高日租/属性摘要/发布者 + 右下角「联系」。 */
 function DemandWallCard({
   d,
   categories,
+  isMine,
   onClick,
+  onContact,
 }: {
   d: DemandSummary;
   categories: Category[] | undefined;
+  isMine: boolean;
   onClick: () => void;
+  onContact: () => void;
 }) {
   const labels = attrLabelMap(categories, d.categoryId);
   const attrs = Object.entries(d.requiredAttrs ?? {});
@@ -155,6 +184,21 @@ function DemandWallCard({
         <span>{d.publisher?.nickname ?? '—'}</span>
         <span style={{ marginLeft: 'auto' }}>{formatDateTime(d.createdAt)}</span>
       </div>
+      {!isMine && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <Button
+            size="small"
+            type="primary"
+            icon={<MessageOutlined />}
+            onClick={(e) => {
+              e.stopPropagation();
+              onContact();
+            }}
+          >
+            联系
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }

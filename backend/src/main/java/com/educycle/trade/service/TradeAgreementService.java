@@ -107,8 +107,8 @@ public class TradeAgreementService {
         }
 
         rateLimiter.check(RateLimitScenario.ORDER_CREATE, String.valueOf(actorId));
-        // 来源求租：由需求匹配进入时携带
-        Long demandId = req.sourceDemandId();
+        // 来源求租：会话已绑定需求时以其为准；需求结束（成交/过期）后禁止再发起
+        Long demandId = conv.getSourceDemandId() != null ? conv.getSourceDemandId() : req.sourceDemandId();
         if (demandId != null && !demandQueryPort.isOrderableDemand(demandId, buyerId)) {
             throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, demandQueryPort.unavailableReason(demandId));
         }
@@ -156,7 +156,7 @@ public class TradeAgreementService {
                 OrderStage.PENDING_RESPONSE.name(), actorId, null, details);
         orderService.notify(order, otherParticipant(conv, actorId), "AGREEMENT_SENT", "AGREEMENT_SENT:" + eventId,
                 "收到交易约定", cardText(order, "发送了") + "，请查看并确认。", order.getId());
-        sendCard(order, actorId, "发送了" + kindName(type) + "约定", eventId);
+        sendCard(order, actorId, "发送了", eventId);
         return toSummary(order, actorId);
     }
 
@@ -203,7 +203,7 @@ public class TradeAgreementService {
         orderService.notify(order, other(order, actorId), "AGREEMENT_UPDATED",
                 "AGREEMENT_UPDATED:" + eventId, "交易约定已修改",
                 cardText(order, "修改了") + "，此前的确认已失效，请重新确认。", order.getId());
-        sendCard(order, actorId, "修改了" + kindName(type) + "约定（第 " + order.getAgreementRevision() + " 版）", eventId);
+        sendCard(order, actorId, "修改了（第 " + order.getAgreementRevision() + " 版）", eventId);
         return toSummary(order, actorId);
     }
 

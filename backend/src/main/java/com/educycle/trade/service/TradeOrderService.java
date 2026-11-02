@@ -372,6 +372,10 @@ public class TradeOrderService {
         return new OrderDto.DetailResponse(
                 String.valueOf(o.getId()), o.getOrderNo(), o.getOrderType().name(),
                 o.getStage().name(), o.getDisputeFlag(), o.getSourceDemandId(),
+                o.getSourceDemandId() == null ? null
+                        : demandQueryPort.findDemand(o.getSourceDemandId())
+                        .map(d -> new OrderDto.SourceDemandRef(d.id(), d.title(), d.status()))
+                        .orElse(null),
                 o.getSourceConversationId(),
                 conversationService.findOrderConversationId(o.getId()).orElse(null),
                 o.getResponseDeadlineAt(),

@@ -64,4 +64,11 @@ public interface TradeOrderRepository extends JpaRepository<TradeOrder, Long> {
 
     /** 会话内当前待双方确认的约定（每个商品会话至多一份）。 */
     Optional<TradeOrder> findFirstBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage);
+
+    /** 来源求租成交后：批量取其他会话中未终态的订单（待取消）。 */
+    @Query("select o from TradeOrder o where o.sourceConversationId in :conversationIds "
+            + "and o.stage not in :terminalStages")
+    List<TradeOrder> findActiveBySourceConversationIds(
+            @Param("conversationIds") List<Long> conversationIds,
+            @Param("terminalStages") List<OrderStage> terminalStages);
 }

@@ -15,18 +15,19 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { ArrowLeftOutlined, EditOutlined, SendOutlined, ShopOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, EditOutlined, MessageOutlined, SendOutlined, ShopOutlined } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   closeDemand,
   errorCode,
   getDemand,
   listCategories,
+  listDemandContacts,
   listMeetingPlaces,
   submitDemand,
   updateDemand,
 } from '@educycle/api';
-import type { Demand } from '@educycle/api';
+import type { Demand, DemandContactItem } from '@educycle/api';
 import {
   DEMAND_STATUS_META,
   EmptyState,
@@ -46,6 +47,7 @@ import {
   toDemandRequest,
 } from './DemandForm';
 import type { DemandFormValues } from './DemandForm';
+import { DemandContactDrawer } from './DemandContactDrawer';
 
 /**
  * 求租详情（09 §3.4）：全量信息 + 本人操作（编辑/提交审核/关闭/查看匹配）；
@@ -59,6 +61,7 @@ export function DemandDetailPage() {
   const user = useSession((s) => s.user);
   const [editing, setEditing] = useState(false);
   const [editForm] = Form.useForm();
+  const [contactOpen, setContactOpen] = useState(false);
 
   const demandQ = useQuery({
     queryKey: ['demands', 'detail', id],
@@ -74,6 +77,23 @@ export function DemandDetailPage() {
   const canSubmit = iAmOwner && d!.status === 'DRAFT';
   const canClose = iAmOwner && (d!.status === 'PENDING' || d!.status === 'ACTIVE');
   const canMatch = iAmOwner && d!.status === 'ACTIVE';
+  const canContact = !!d && !iAmOwner && d.status === 'ACTIVE';
+
+  // 发布者查看“回应你的物主”（需求结束后仍可回溯）
+  const contactsQ = useQuery({
+    queryKey: ['demands', 'contacts', id],
+    queryFn: () => listDemandContacts(id!),
+    enabled: !!id && iAmOwner,
+  });
+
+  const openContact = () => {
+    if (user?.authStatus !== 'VERIFIED') {
+      message.warning('完成校园认证后即可联系求租者');
+      navigate('/verification');
+      return;
+    }
+    setContactOpen(true);
+  };
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['demands'] });
@@ -251,6 +271,11 @@ export function DemandDetailPage() {
                     查看匹配
                   </Button>
                 )}
+                {canContact && (
+                  <Button type="primary" icon={<MessageOutlined />} onClick={openContact}>
+                    联系 TA
+                  </Button>
+                )}
                 {canClose && (
                   <Button
                     danger
@@ -348,6 +373,28 @@ export function DemandDetailPage() {
             </div>
           </Card>
 
+          {iAmOwner && (
+            <Card
+              size="small"
+              style={{ marginBottom: 16 }}
+              title={<Typography.Text strong>回应你的物主</Typography.Text>}
+            >
+              {contactsQ.isLoading ? (
+                <Typography.Text type="secondary">加载中…</Typography.Text>
+              ) : (contactsQ.data ?? []).length === 0 ? (
+                <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                  还没有物主联系你。物主可在求租墙用自己在租的商品主动联系你。
+                </Typography.Text>
+              ) : (
+                <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                  {(contactsQ.data ?? []).map((c) => (
+                    <ContactRow key={c.id} c={c} onOpen={() => navigate(`/conversations/${c.conversationId}`)} />
+                  ))}
+                </Space>
+              )}
+            </Card>
+          )}
+
           {!iAmOwner && (
             <div style={{ textAlign: 'center' }}>
               <Button icon={<ShopOutlined />} onClick={() => navigate('/items')}>
@@ -377,6 +424,52 @@ export function DemandDetailPage() {
           <Radio value={false}>未满足：直接关闭</Radio>
         </Radio.Group>
       </Modal>
+
+      {contactOpen && (
+        <DemandContactDrawer open demand={d} onClose={() => setContactOpen(false)} />
+      )}
+    </div>
+  );
+}
+
+const CONTACT_STATUS: Record<DemandContactItem['status'], { label: string; color: string }> = {
+  OPEN: { label: '已联系', color: 'blue' },
+  ORDERED: { label: '已成交', color: 'green' },
+  CLOSED: { label: '已结束', color: 'default' },
+};
+
+/** 发布者视角的物主回应行：商品、昵称、时间、状态 + 进入会话。 */
+function ContactRow({ c, onOpen }: { c: DemandContactItem; onOpen: () => void }) {
+  const meta = CONTACT_STATUS[c.status];
+  return (
+    <div
+      onClick={onOpen}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        flexWrap: 'wrap',
+        background: '#fafafa',
+        borderRadius: 10,
+        padding: 10,
+        cursor: 'pointer',
+      }}
+    >
+      <AvatarImage fileId={c.owner?.avatarFileId} size={32} />
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ fontSize: 13 }}>
+          <Typography.Text strong>{c.owner?.nickname ?? '—'}</Typography.Text>
+          <Typography.Text type="secondary"> · {c.item?.title ?? '商品'}</Typography.Text>
+        </div>
+        <div style={{ fontSize: 12, color: '#8c8c8c' }}>
+          {c.item?.dailyRentCents != null ? `${formatCentsYuan(c.item.dailyRentCents)}/天 · ` : ''}
+          {formatDateTime(c.createdAt)}
+        </div>
+      </div>
+      <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>
+        {meta.label}
+      </Tag>
+      <Typography.Link style={{ fontSize: 13 }}>进入会话 →</Typography.Link>
     </div>
   );
 }

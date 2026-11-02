@@ -102,6 +102,13 @@ public final class OrderDto {
     public record EventItem(String type, Instant at, String actorId) {
     }
 
+    /** 来源求租摘要（订单详情可回溯需求）。 */
+    public record SourceDemandRef(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String title,
+            String status) {
+    }
+
     public record DetailResponse(
             @JsonSerialize(using = ToStringSerializer.class) String id,
             String orderNo,
@@ -110,6 +117,8 @@ public final class OrderDto {
             Boolean disputeFlag,
             /** 来源求租需求（08 §3）：由需求发起的订单可追溯来源。 */
             @JsonSerialize(using = ToStringSerializer.class) Long sourceDemandId,
+            /** 来源求租摘要（无则 null）。 */
+            SourceDemandRef sourceDemand,
             /** 来源商品会话：协商、约定、交接、归还、评价入口均在该会话。 */
             @JsonSerialize(using = ToStringSerializer.class) Long sourceConversationId,
             /** 历史订单会话（新流程不再创建；旧数据兼容）。 */

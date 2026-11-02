@@ -347,6 +347,19 @@ export function OrderDetailPage() {
                   </Typography.Text>
                 </div>
               )}
+              {order.sourceDemand && (
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    来源求租：
+                  </Typography.Text>
+                  <Typography.Link
+                    style={{ fontSize: 12 }}
+                    onClick={() => navigate(`/demands/${order.sourceDemand!.id}`)}
+                  >
+                    {order.sourceDemand.title}
+                  </Typography.Link>
+                </div>
+              )}
             </div>
           </div>
           <Divider style={{ margin: '10px 0' }} />

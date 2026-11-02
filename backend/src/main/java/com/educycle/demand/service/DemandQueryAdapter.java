@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Optional;
 
 /** 05 发起约定 → 08 求租的适配：真实实现让位 PlaceholderAdapters 占位 Bean。 */
 @Service
@@ -26,6 +27,13 @@ public class DemandQueryAdapter implements DemandQueryPort {
                         && d.getExpiresAt().isAfter(Instant.now())
                         && d.getPublisherId().equals(userId))
                 .orElse(false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<DemandRef> findDemand(long demandId) {
+        return demandRepository.findById(demandId)
+                .map(d -> new DemandRef(d.getId(), d.getTitle(), d.getStatus().name()));
     }
 
     @Override

@@ -6,6 +6,8 @@ import com.educycle.catalog.domain.Availability;
 import com.educycle.catalog.domain.Item;
 import com.educycle.catalog.domain.ReviewStatus;
 import com.educycle.catalog.repository.ItemRepository;
+import com.educycle.demand.domain.RentalDemand;
+import com.educycle.demand.repository.RentalDemandRepository;
 import com.educycle.infrastructure.audit.AuditActions;
 import com.educycle.infrastructure.audit.AuditService;
 import com.educycle.infrastructure.common.AuthStatus;
@@ -60,6 +62,7 @@ public class ConversationService {
     private final ConversationReadRepository conversationReadRepository;
     private final ItemRepository itemRepository;
     private final AppUserRepository userRepository;
+    private final RentalDemandRepository demandRepository;
     private final FileObjectRepository fileRepository;
     private final FileAttachmentRepository attachmentRepository;
     private final FileService fileService;
@@ -73,6 +76,7 @@ public class ConversationService {
                                ChatMessageRepository chatMessageRepository,
                                ConversationReadRepository conversationReadRepository,
                                ItemRepository itemRepository, AppUserRepository userRepository,
+                               RentalDemandRepository demandRepository,
                                FileObjectRepository fileRepository, FileAttachmentRepository attachmentRepository,
                                FileService fileService, OrderViewPort orderViewPort,
                                RateLimiter rateLimiter, AuditService auditService,
@@ -83,6 +87,7 @@ public class ConversationService {
         this.conversationReadRepository = conversationReadRepository;
         this.itemRepository = itemRepository;
         this.userRepository = userRepository;
+        this.demandRepository = demandRepository;
         this.fileRepository = fileRepository;
         this.attachmentRepository = attachmentRepository;
         this.fileService = fileService;
@@ -337,6 +342,25 @@ public class ConversationService {
         conversationReadRepository.advanceCursor(conversationId, me, messageId);
     }
 
+    /** 业务系统消息（如“求租已成交，订单自动取消”）：由系统通知账号写入，不参与用户会话权限校验。 */
+    @Transactional
+    public void sendSystemMessage(long conversationId, String text) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        AppUser system = userRepository.findByUsername("system").orElse(null);
+        if (system == null) {
+            return; // 未种子系统账号时跳过，不阻塞业务事务
+        }
+        ChatMessage m = new ChatMessage();
+        m.setConversationId(conversationId);
+        m.setSenderId(system.getId());
+        m.setContentType(ChatMessage.ContentType.TEXT);
+        m.setText(text);
+        m.setClientMsgId("sys-" + System.nanoTime());
+        chatMessageRepository.save(m);
+    }
+
     // ---------- 管理端（04 §2.2，REVIEWER 或 ADMIN） ----------
 
     /** 会话排查列表：kind/participantId 可选过滤。 */
@@ -434,11 +458,12 @@ public class ConversationService {
         return conv;
     }
 
-    /** 列表富化：批量加载 partner/物主、商品、首图、订单摘要（无 N+1）。 */
+    /** 列表富化：批量加载 partner/物主、商品、首图、订单摘要、来源求租（无 N+1）。 */
     private Enrichment enrich(List<ConversationRepository.ConversationRow> rows, long viewerId, boolean adminView) {
         Set<Long> userIds = new HashSet<>();
         Set<Long> itemIds = new HashSet<>();
         Set<Long> orderIds = new HashSet<>();
+        Set<Long> demandIds = new HashSet<>();
         for (ConversationRepository.ConversationRow row : rows) {
             userIds.add(row.getParticipant1Id());
             userIds.add(row.getParticipant2Id());
@@ -447,6 +472,9 @@ public class ConversationService {
             }
             if (row.getOrderId() != null) {
                 orderIds.add(row.getOrderId());
+            }
+            if (row.getSourceDemandId() != null) {
+                demandIds.add(row.getSourceDemandId());
             }
         }
         Map<Long, AppUser> users = new HashMap<>();
@@ -461,6 +489,12 @@ public class ConversationService {
                 items.put(i.getId(), i);
             }
         }
+        Map<Long, RentalDemand> demands = new HashMap<>();
+        if (!demandIds.isEmpty()) {
+            for (RentalDemand d : demandRepository.findAllById(demandIds)) {
+                demands.put(d.getId(), d);
+            }
+        }
         Map<Long, Long> firstImages = firstItemImages(itemIds);
         Map<Long, OrderViewPort.OrderSummary> orders = new HashMap<>();
         for (ConversationRepository.ConversationRow row : rows) {
@@ -472,7 +506,7 @@ public class ConversationService {
             orderViewPort.findForParticipant(orderId, orderViewer)
                     .ifPresent(s -> orders.put(orderId, s));
         }
-        return new Enrichment(users, items, firstImages, orders);
+        return new Enrichment(users, items, demands, firstImages, orders);
     }
 
     /** 各商品首图（sort=0）。 */
@@ -494,6 +528,7 @@ public class ConversationService {
                 ? row.getParticipant2Id() : row.getParticipant1Id();
         return new ConversationDto.ListItem(row.getId(), row.getKind(),
                 partner(e, partnerId), itemRef(row.getItemId(), e), orderRef(row.getOrderId(), e),
+                sourceDemandRef(row.getSourceDemandId(), e),
                 lastMessage(row, true), row.getUnreadCount() == null ? 0L : row.getUnreadCount(), row.getStatus());
     }
 
@@ -501,6 +536,7 @@ public class ConversationService {
         return new ConversationDto.AdminListItem(row.getId(), row.getKind(),
                 partner(e, row.getParticipant1Id()), partner(e, row.getParticipant2Id()),
                 itemRef(row.getItemId(), e), orderRef(row.getOrderId(), e),
+                sourceDemandRef(row.getSourceDemandId(), e),
                 lastMessage(row, true), row.getStatus(), row.getCreatedAt());
     }
 
@@ -534,6 +570,15 @@ public class ConversationService {
                 s == null ? null : s.stage());
     }
 
+    private ConversationDto.SourceDemandRef sourceDemandRef(Long demandId, Enrichment e) {
+        if (demandId == null) {
+            return null;
+        }
+        RentalDemand d = e.demands().get(demandId);
+        return d == null ? null
+                : new ConversationDto.SourceDemandRef(d.getId(), d.getTitle(), d.getStatus().name());
+    }
+
     /** 最近一条消息；学生端 HIDDEN 消息不暴露原文（前端显示“该消息已被隐藏”）。 */
     private ConversationDto.LastMessage lastMessage(ConversationRepository.ConversationRow row, boolean hideHiddenContent) {
         if (row.getLastMessageId() == null) {
@@ -563,6 +608,7 @@ public class ConversationService {
     private record Enrichment(
             Map<Long, AppUser> users,
             Map<Long, Item> items,
+            Map<Long, RentalDemand> demands,
             Map<Long, Long> firstImages,
             Map<Long, OrderViewPort.OrderSummary> orders) {
     }

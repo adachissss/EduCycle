@@ -23,9 +23,10 @@ import {
   getDemandMatches,
   listAdminDemands,
   listCategories,
+  listDemandContacts,
   rejectAdminDemand,
 } from '@educycle/api';
-import type { AdminDemandDetail, AdminDemandListItem, DemandStatus } from '@educycle/api';
+import type { AdminDemandDetail, AdminDemandListItem, DemandContactItem, DemandStatus } from '@educycle/api';
 import {
   AiContentReviewBlock,
   DEMAND_STATUS_META,
@@ -301,6 +302,11 @@ function DemandDetailDrawer({
     queryFn: () => getDemandMatches(id!),
     enabled: !!id && detailQ.data?.status === 'ACTIVE',
   });
+  const contactsQ = useQuery({
+    queryKey: ['demands', 'contacts', id],
+    queryFn: () => listDemandContacts(id!),
+    enabled: !!id,
+  });
 
   const d: AdminDemandDetail | undefined = detailQ.data;
   const labels = new Map<string, string>();
@@ -442,6 +448,42 @@ function DemandDetailDrawer({
           <Divider style={{ margin: '12px 0' }} />
 
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            物主回应（{contactsQ.data?.length ?? 0}）
+          </Typography.Text>
+          <div style={{ marginTop: 8 }}>
+            {(contactsQ.data ?? []).length === 0 ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                暂无物主联系该需求
+              </Typography.Text>
+            ) : (
+              <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                {(contactsQ.data ?? []).map((c) => (
+                  <div
+                    key={c.id}
+                    style={{ background: '#fafafa', borderRadius: 8, padding: 8, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+                  >
+                    <Typography.Text style={{ fontSize: 12 }}>
+                      {c.owner?.nickname ?? '—'} · {c.item?.title ?? '商品'}
+                    </Typography.Text>
+                    <Tag style={{ marginInlineEnd: 0 }}>{contactStatusLabel(c.status)}</Tag>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {formatDateTime(c.createdAt)}
+                    </Typography.Text>
+                    <Typography.Link
+                      style={{ fontSize: 12, marginLeft: 'auto' }}
+                      onClick={() => navigate(`/admin/conversations/${c.conversationId}`)}
+                    >
+                      会话 →
+                    </Typography.Link>
+                  </div>
+                ))}
+              </Space>
+            )}
+          </div>
+
+          <Divider style={{ margin: '12px 0' }} />
+
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             审核信息
           </Typography.Text>
           <Descriptions
@@ -465,4 +507,9 @@ function DemandDetailDrawer({
       )}
     </Drawer>
   );
+}
+
+/** 物主回应状态文案（08 §4）。 */
+function contactStatusLabel(s: DemandContactItem['status']): string {
+  return s === 'ORDERED' ? '已成交' : s === 'CLOSED' ? '已结束' : '已联系';
 }

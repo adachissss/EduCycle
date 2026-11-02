@@ -1,5 +1,10 @@
--- data.sql · 种子数据（面交点示例、公告、首批品类）
+-- data.sql · 种子数据（系统通知账号、面交点示例、公告、首批品类）
 -- 幂等：重启不重复插入（配合 spring.sql.init.mode: always）
+
+-- 系统通知账号：仅用于写入业务系统消息（聊天通知），不可登录、不参与交易
+insert into app_user (username, password_hash, nickname, auth_status, account_status, role, is_demo)
+values ('system', '!', '系统通知', 'VERIFIED', 'DISABLED', 'STUDENT', true)
+on conflict (username) do nothing;
 
 insert into meeting_place (name, area, note) values
   ('图书馆前广场', '主校区', '示例面交点，正式运营前替换为真实面交点'),

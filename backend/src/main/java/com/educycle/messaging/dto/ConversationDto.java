@@ -29,6 +29,13 @@ public final class ConversationDto {
             String stage) {
     }
 
+    /** 来源求租（物主主动联系求租者建立的会话）；无则 null。 */
+    public record SourceDemandRef(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String title,
+            String status) {
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LastMessage(
             @JsonSerialize(using = ToStringSerializer.class) Long id,
@@ -47,6 +54,7 @@ public final class ConversationDto {
             Partner partner,
             ItemRef item,
             OrderRef order,
+            SourceDemandRef sourceDemand,
             LastMessage lastMessage,
             long unreadCount,
             String status) {
@@ -61,6 +69,7 @@ public final class ConversationDto {
             Partner participant2,
             ItemRef item,
             OrderRef order,
+            SourceDemandRef sourceDemand,
             LastMessage lastMessage,
             String status,
             Instant createdAt) {

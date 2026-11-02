@@ -2,6 +2,8 @@ package com.educycle.trade.service;
 
 import com.educycle.catalog.domain.Availability;
 import com.educycle.catalog.repository.ItemRepository;
+import com.educycle.infrastructure.common.DemandCompletionPort;
+import com.educycle.messaging.service.ConversationService;
 import com.educycle.trade.domain.HandoverKind;
 import com.educycle.trade.domain.HandoverRecord;
 import com.educycle.trade.domain.HandoverStatus;
@@ -15,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -22,23 +25,34 @@ import java.util.Map;
  * dispute_flag 为真时暂停自动完成。
  * 出售交接双方确认 → 完成（已售出）；租赁租出双方确认 → 租用中；
  * 租赁归还双方确认（含押金处理声明）→ 完成（恢复可租或下架）。
+ * 来源求租的订单完成时联动需求结束（08 §4.3）。
  */
 @Service
 public class TradeCompletionService {
+
+    /** 终态阶段：求租成交后不再取消。 */
+    private static final List<OrderStage> TERMINAL_STAGES = List.of(
+            OrderStage.COMPLETED, OrderStage.CANCELLED, OrderStage.ABNORMAL_CLOSED);
 
     private final TradeOrderRepository orderRepository;
     private final HandoverRecordRepository handoverRepository;
     private final ItemRepository itemRepository;
     private final TradeOrderService orderService;
+    private final DemandCompletionPort demandCompletionPort;
+    private final ConversationService conversationService;
 
     public TradeCompletionService(TradeOrderRepository orderRepository,
                                   HandoverRecordRepository handoverRepository,
                                   ItemRepository itemRepository,
-                                  TradeOrderService orderService) {
+                                  TradeOrderService orderService,
+                                  DemandCompletionPort demandCompletionPort,
+                                  ConversationService conversationService) {
         this.orderRepository = orderRepository;
         this.handoverRepository = handoverRepository;
         this.itemRepository = itemRepository;
         this.orderService = orderService;
+        this.demandCompletionPort = demandCompletionPort;
+        this.conversationService = conversationService;
     }
 
     /** 阶段推进判定（05 §2 流转表）；调用方须持有订单行锁的同事务内调用。 */
@@ -104,6 +118,39 @@ public class TradeCompletionService {
         orderService.notify(order, order.getOwnerId(), "ORDER_COMPLETED_OWNER",
                 "ORDER_COMPLETED_OWNER:" + eventId, "交易已完成",
                 "「" + title(order) + "」的交易已完成。", order.getId());
+        resolveDemand(order);
+    }
+
+    /**
+     * 来源求租联动（08 §4.3）：需求置 RESOLVED、成交联系记录回填订单、其他物主收到结束通知；
+     * 同事务取消其他会话中未终态的订单（含待确认约定），释放占用并留系统消息。
+     */
+    private void resolveDemand(TradeOrder order) {
+        if (order.getSourceDemandId() == null) {
+            return;
+        }
+        DemandCompletionPort.ResolveOutcome outcome = demandCompletionPort.onOrderCompleted(
+                order.getSourceDemandId(), order.getId(), order.getOwnerId());
+        if (outcome == null || outcome.otherContacts().isEmpty()) {
+            return;
+        }
+        List<Long> conversationIds = outcome.otherContacts().stream()
+                .map(DemandCompletionPort.OtherContact::conversationId)
+                .distinct()
+                .toList();
+        for (TradeOrder other : orderRepository.findActiveBySourceConversationIds(conversationIds, TERMINAL_STAGES)) {
+            if (other.getId().equals(order.getId())) {
+                continue;
+            }
+            TradeOrder locked = orderRepository.lockById(other.getId()).orElse(null);
+            if (locked == null || locked.getStage().terminal()) {
+                continue;
+            }
+            orderService.cancel(locked, locked.getStage().name(), OrderStage.CANCELLED.name(),
+                    "求租已成交", null, "ORDER_CANCELLED", Map.of("reason", "demandResolved"));
+            conversationService.sendSystemMessage(locked.getSourceConversationId(),
+                    "该求租已通过其他物主完成交易，本会话的订单已自动取消（仍可聊天）。");
+        }
     }
 
     /** 最新修订是否为 CONFIRMED。 */

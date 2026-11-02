@@ -41,6 +41,10 @@ public class Conversation {
     @Column(name = "order_id")
     private Long orderId;
 
+    /** 来源求租需求（物主主动联系求租者建立会话时写入；需求结束后仍可聊天）。 */
+    @Column(name = "source_demand_id")
+    private Long sourceDemandId;
+
     @Column(name = "participant1_id", nullable = false)
     private Long participant1Id;
 

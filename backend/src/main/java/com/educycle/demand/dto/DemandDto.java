@@ -129,4 +129,36 @@ public final class DemandDto {
 
     public record CloseRequest(Boolean resolved) {
     }
+
+    // —— 求租反向联系（物主主动联系求租者） ——
+
+    /** POST /demands/{id}/contact */
+    public record ContactRequest(
+            @NotNull @JsonSerialize(using = ToStringSerializer.class) Long itemId,
+            @Size(max = 500) String message) {
+    }
+
+    /** 联系结果：conversationId 为建立/复用的商品会话，contactId 为联系记录。 */
+    public record ContactResponse(
+            @JsonSerialize(using = ToStringSerializer.class) String conversationId,
+            @JsonSerialize(using = ToStringSerializer.class) String contactId) {
+    }
+
+    /** GET /demands/{id}/contacts：物主回应用户与商品摘要。 */
+    public record ContactItem(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            Publisher owner,
+            ContactItemRef item,
+            @JsonSerialize(using = ToStringSerializer.class) String conversationId,
+            String status,
+            @JsonSerialize(using = ToStringSerializer.class) String orderId,
+            Instant createdAt) {
+    }
+
+    public record ContactItemRef(
+            @JsonSerialize(using = ToStringSerializer.class) String id,
+            String title,
+            @JsonSerialize(using = ToStringSerializer.class) String image,
+            Long dailyRentCents) {
+    }
 }

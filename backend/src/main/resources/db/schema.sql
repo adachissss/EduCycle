@@ -200,6 +200,7 @@ create table if not exists conversation (
     kind            varchar(8) not null,
     item_id         bigint references item(id),
     order_id        bigint,
+    source_demand_id bigint,
     participant1_id bigint not null references app_user(id),
     participant2_id bigint not null references app_user(id),
     status          varchar(8) not null default 'ACTIVE',
@@ -211,6 +212,9 @@ create table if not exists conversation (
         or (kind = 'ORDER' and order_id is not null and item_id is null)
     )
 );
+-- 已有库结构演进（幂等）：会话来源求租（物主主动联系求租者）
+alter table conversation add column if not exists source_demand_id bigint;
+create index if not exists idx_conversation_demand on conversation (source_demand_id);
 create unique index if not exists uk_conv_item on conversation (item_id, participant1_id, participant2_id) where kind = 'ITEM';
 create unique index if not exists uk_conv_order on conversation (order_id) where kind = 'ORDER';
 create index if not exists idx_conv_participant on conversation (participant1_id, created_at desc);
@@ -567,6 +571,25 @@ create table if not exists rental_demand (
 );
 create index if not exists idx_demand_list on rental_demand (category_id, status, expires_at);
 create index if not exists idx_demand_publisher on rental_demand (publisher_id, status);
+
+-- 求租反向联系（物主主动联系求租者）：每个（需求, 物主）一条，只承载一笔成交
+create table if not exists demand_contact (
+    id              bigint generated always as identity primary key,
+    demand_id       bigint not null references rental_demand(id),
+    owner_id        bigint not null references app_user(id),
+    item_id         bigint not null references item(id),
+    conversation_id bigint not null references conversation(id),
+    status          varchar(12) not null default 'OPEN',
+    order_id        bigint references trade_order(id),
+    created_at      timestamptz not null default now(),
+    constraint uk_contact_demand_owner unique (demand_id, owner_id),
+    constraint ck_contact_status check (status in ('OPEN','ORDERED','CLOSED'))
+);
+create index if not exists idx_contact_demand on demand_contact (demand_id, status);
+-- 会话记录来源需求（rental_demand 在上文创建，外键在此补齐；幂等重建）
+alter table conversation drop constraint if exists fk_conversation_source_demand;
+alter table conversation add constraint fk_conversation_source_demand
+    foreign key (source_demand_id) references rental_demand(id);
 
 -- ---------- 09 评价 ----------
 create table if not exists review (

@@ -12,6 +12,7 @@ create table conversation (
     kind            varchar(8) not null,
     item_id         bigint references item(id),
     order_id        bigint,
+    source_demand_id bigint references rental_demand(id),
     participant1_id bigint not null references app_user(id),
     participant2_id bigint not null references app_user(id),
     status          varchar(8) not null default 'ACTIVE',
@@ -26,6 +27,7 @@ create table conversation (
 create unique index uk_conv_item on conversation (item_id, participant1_id, participant2_id) where kind = 'ITEM';
 create unique index uk_conv_order on conversation (order_id) where kind = 'ORDER';
 create index idx_conv_participant on conversation (participant1_id, created_at desc);
+create index idx_conversation_demand on conversation (source_demand_id);
 
 create table chat_message (
     id              bigint generated always as identity primary key,
@@ -77,9 +79,11 @@ create index idx_notification_user on notification (user_id, created_at desc);
 
 - 会话参与者固定两人，`participant1_id < participant2_id` 保证唯一表示；ITEM 会话按“商品 + 两人”去重（同一咨询者对同一商品只有一个会话），ORDER 会话按订单唯一（订单创建时由 05 同事务建立）。
 - `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
+- `source_demand_id`：来源求租（08 §4）；物主主动联系求租者建立的商品会话写入，需求结束后会话仍可聊天但不能发起约定。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
 - `content_type = TRADE` 为交易卡片消息：05 模块在约定/交接/取消等事件的事务内写入（`trade_event_id` = `order_event` 行 ID，`client_msg_id = "trade-" + trade_event_id`，`uk_msg_trade_event` 部分唯一索引保证同一事件只写一条）；`text` 为卡片摘要（“【交易约定】…”）。消息列表接口对 TRADE 消息按 `trade_event_id` 富化 `trade` 对象（订单当前状态视图），卡片内容随订单最新态刷新。
 - 未读口径：对方发送 + `status = VISIBLE`（隐藏消息不计）+ `id > coalesce(conversation_read.last_read_message_id, 0)`；自己发的消息不计未读。
+- 业务系统消息（如“该求租已通过其他物主完成交易，本会话的订单已自动取消”）由种子账号 `system`（不可登录）写入 TEXT 消息，仅业务服务内部调用，不开放发送接口。
 - 已读游标只进不退：`update ... set last_read_message_id = greatest(last_read_message_id, :messageId)` 原子推进，重复/乱序上报不回退。
 - 通知按“用户 + 事件实例”（`event_key`）唯一：同一事件实例的重复扫描不重复通知；同一事件类型在不同发生时刻（同一商品再次审核通过、同一订单多次修订、争议解决后再次开启）可多次通知。
 - `event_key` 由写入方生成为“事件类型 + 动作实例标识”：订单相关事件取该动作写入的 `order_event` 行 ID（每次动作一行，天然唯一）；审核类事件（商品/求租/认证）取“对象 ID + 审核时间戳”。
@@ -90,7 +94,7 @@ create index idx_notification_user on notification (user_id, created_at desc);
 
 #### GET /api/v1/conversations — 会话列表
 - 查询参数：`page`、`size`
-- 响应：`{items:[{id, kind, partner:{id, nickname, avatarFileId}, item:{id, title, imageFileId}|null, order:{id, orderNo, orderType, stage}|null, lastMessage:{id, type, text, createdAt}|null, unreadCount, status}], page, size, total}`
+- 响应：`{items:[{id, kind, partner:{id, nickname, avatarFileId}, item:{id, title, imageFileId}|null, order:{id, orderNo, orderType, stage}|null, sourceDemand:{id, title, status}|null, lastMessage:{id, type, text, createdAt}|null, unreadCount, status}], page, size, total}`
 - 按最近一条消息时间倒序。
 
 #### POST /api/v1/conversations — 获取或创建会话

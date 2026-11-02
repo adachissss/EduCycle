@@ -47,6 +47,9 @@ import type {
   AdminDemandListItem,
   AdminDemandListParams,
   Demand,
+  DemandContactItem,
+  DemandContactRequest,
+  DemandContactResponse,
   DemandCreateRequest,
   DemandCreateResponse,
   DemandListParams,
@@ -282,6 +285,14 @@ export const getDemand = (id: string) => api.get<Demand>(`/demands/${id}`);
 /** 规则匹配候选（仅 ACTIVE 且未过期需求；硬条件已过滤）。 */
 export const getDemandMatches = (id: string) =>
   api.get<DemandMatchResponse>(`/demands/${id}/matches`);
+
+/** 物主主动联系求租者：201 新建会话 / 200 已有联系记录返回原会话。 */
+export const contactDemand = (id: string, req: DemandContactRequest) =>
+  api.post<DemandContactResponse>(`/demands/${id}/contact`, req);
+
+/** 需求回应列表（发布者/后台）。 */
+export const listDemandContacts = (id: string) =>
+  api.get<DemandContactItem[]>(`/demands/${id}/contacts`);
 
 /** 修改：DRAFT 保持草稿；ACTIVE 回到 PENDING 重新审核。 */
 export const updateDemand = (id: string, req: DemandCreateRequest) =>

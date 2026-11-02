@@ -1,6 +1,6 @@
 import { ChangeEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Empty, Image, Input, Space, Spin, Typography } from 'antd';
+import { App, Alert, Button, Card, Empty, Image, Input, Space, Spin, Typography } from 'antd';
 import {
   ArrowLeftOutlined,
   ArrowUpOutlined,
@@ -479,6 +479,11 @@ export function ConversationDetailPage() {
   const conv = convQ.data;
   const itemRef = conv.item;
   const orderRef = conv.order;
+  const sourceDemand = conv.sourceDemand ?? null;
+  const demandEnded = !!sourceDemand && sourceDemand.status !== 'ACTIVE';
+  // 本会话是否有已完成订单（成交会话不显示“已由其他物主成交”横幅）
+  const completedInThisConv = (agreementsQ.data?.records.items ?? []).some((r) => r.stage === 'COMPLETED');
+  const showDemandEndedBanner = demandEnded && !completedInThisConv;
   // SUSPENDED 仅可在已有订单会话内发送（后端裁决，前端保守禁用输入栏）
   const canSend = !suspended || conv.kind === 'ORDER';
 
@@ -486,7 +491,7 @@ export function ConversationDetailPage() {
     // 三段式：头部/输入区固定高度，消息区占满剩余高度（父级 Layout.Content 提供明确高度，
     // 此处 100% 即其内容区高度，不依赖 100vh 估算，页面本身不产生滚动）
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
-      {/* 头部：返回 + 对方 + 关联对象入口 + 发起租赁约定 */}
+      {/* 头部：返回 + 对方 + 关联对象入口 + 发起交易约定 */}
       <Card size="small" style={{ flexShrink: 0, borderRadius: 16 }}>
         <Space align="center" size={12} style={{ width: '100%' }}>
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/conversations')}>
@@ -509,15 +514,31 @@ export function ConversationDetailPage() {
                 </Typography.Link>
               ) : null}
             </div>
+            {sourceDemand && (
+              <div style={{ marginTop: 2, fontSize: 13 }}>
+                <Typography.Link onClick={() => navigate(`/demands/${sourceDemand.id}`)}>
+                  来自求租：{sourceDemand.title}
+                </Typography.Link>
+              </div>
+            )}
           </div>
-          {/* 商品会话任一参与者均可发起约定；已存在待确认约定时从卡片操作 */}
-          {isItemConv && itemRef && !currentPending && (
+          {/* 商品会话任一参与者均可发起约定；需求结束或已有待确认约定时不可发起 */}
+          {isItemConv && itemRef && !currentPending && !demandEnded && (
             <Button type="primary" ghost size="small" onClick={openSendDrawer}>
               发起交易约定
             </Button>
           )}
         </Space>
       </Card>
+
+      {showDemandEndedBanner && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ flexShrink: 0 }}
+          message="该求租已通过其他物主完成交易，本会话已结束（仍可聊天）"
+        />
+      )}
 
       {/* 待确认交易约定卡片（会话内展示；默认折叠，头部点击展开；确认/修改/拒绝/撤回动作与订单入口） */}
       {isItemConv && itemRef && currentPending && (

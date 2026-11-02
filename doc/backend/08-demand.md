@@ -1,6 +1,6 @@
 # 校循环 AI 后端 · 08 求租与匹配模块
 
-模块包 `com.educycle.demand`。职责：求租需求发布、审核、有效期管理、规则匹配候选商品。
+模块包 `com.educycle.demand`。职责：求租需求发布、审核、有效期管理、规则匹配候选商品、物主反向下单（主动联系求租者）与成交联动。
 
 边界：根据 catalog 的真实可用商品推荐；不直接创建虚拟库存；候选不锁定物品，物主发送约定时由 05 重新校验，双方确认同一修订后占用。
 
@@ -33,6 +33,25 @@ create table rental_demand (
 );
 create index idx_demand_list on rental_demand (category_id, status, expires_at);
 create index idx_demand_publisher on rental_demand (publisher_id, status);
+
+-- 会话记录来源需求（conversation 表在 04；物主主动联系求租者）
+alter table conversation add column source_demand_id bigint references rental_demand(id);
+create index idx_conversation_demand on conversation (source_demand_id);
+
+-- 求租反向联系：一个（需求, 物主）一条，只承载一笔成交
+create table demand_contact (
+    id              bigint generated always as identity primary key,
+    demand_id       bigint not null references rental_demand(id),
+    owner_id        bigint not null references app_user(id),
+    item_id         bigint not null references item(id),
+    conversation_id bigint not null references conversation(id),
+    status          varchar(12) not null default 'OPEN',   -- OPEN / ORDERED / CLOSED
+    order_id        bigint references trade_order(id),      -- 成交后回填
+    created_at      timestamptz not null default now(),
+    constraint uk_contact_demand_owner unique (demand_id, owner_id),
+    constraint ck_contact_status check (status in ('OPEN','ORDERED','CLOSED'))
+);
+create index idx_contact_demand on demand_contact (demand_id, status);
 ```
 
 字段说明：
@@ -40,7 +59,9 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 - `required_attrs`：必要规格，key 必须来自品类 `attribute_schema`；匹配时“描述中的未知属性不能默认为满足要求”——商品 `attrs` 中缺失该 key 视为不满足。
 - `expires_at`：有效期 = `return_date + 7 天`（创建时计算）；定时任务（01）将过期的 ACTIVE 需求置 EXPIRED。
 - 状态流转：DRAFT →（提交）PENDING →（通过）ACTIVE → RESOLVED / CLOSED / EXPIRED；PENDING →（驳回）DRAFT（`reviewReason` 落库，可修改后重新提交）；ACTIVE →（发布者修改）PENDING 重新审核。
-- 由需求创建的订单在 `trade_order.source_demand_id` 留痕；订单完成后提示用户确认需求是否解决（前端调用关闭/解决接口）。
+- `demand_contact`：物主在求租墙主动联系求租者的记录；`uk_contact_demand_owner` 保证一个物主对一条需求只有一条记录/一个会话，不同物主各自独立。状态：OPEN 已联系 / ORDERED 该物主成交 / CLOSED 需求已由其他物主解决。
+- `conversation.source_demand_id`：会话来源需求；需求结束后仍可聊天，但不能再发起约定。
+- 由需求创建的订单在 `trade_order.source_demand_id` 留痕；订单完成时自动联动需求结束（§3.3）。
 
 ## 2. 接口
 
@@ -99,6 +120,21 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 - 排序：属性吻合度 → 日租升序 → 上架时间降序。AI 辅助排序见 [10](10-ai.md)（DEMAND_MATCHING 流程在本候选集内重排，结果可追溯）。
 - 点击候选或发起咨询不会自动把需求置为已解决。
 
+#### POST /api/v1/demands/{id}/contact — 物主主动联系求租者
+- 请求：`{itemId, message?≤500}`
+- 响应：201 新建会话 / 200 已有联系记录（幂等）：`{conversationId, contactId}`
+- 校验顺序：
+  1. 登录 + 认证通过 + 账号未停用（`VERIFICATION_REQUIRED` / `SANCTION_BLOCKED`）
+  2. 需求存在、ACTIVE、未过期（否则 `DEMAND_NOT_ACTIVE`，文案区分已成交/已关闭/已过期）
+  3. 需求发布者 ≠ 我（否则 `VALIDATION_ERROR`“不能联系自己的求租”）
+  4. 商品存在、`ownerId = 我`、`APPROVED`、`forRent = true`、`AVAILABLE`、`categoryId` 与需求一致（否则 `FORBIDDEN` / `ITEM_NOT_AVAILABLE` / `ITEM_OCCUPIED` / `VALIDATION_ERROR`）
+  5. 已有 `demand_contact(demand, owner)` → 直接返回原会话（幂等，不新建）
+  6. 建/复用 `ITEM` 会话（同一商品同两人复用，写入 `source_demand_id`）→ 建 `demand_contact`（OPEN）→ 可选写入首条消息 → 通知求租者（`DEMAND_CONTACT`：“XX 想出租《商品》给你”）
+
+#### GET /api/v1/demands/{id}/contacts — 需求回应列表
+- 权限：需求发布者、后台。
+- 响应：`[{id, owner:{id, nickname, avatarFileId}, item:{id, title, image, dailyRentCents}, conversationId, status: OPEN|ORDERED|CLOSED, orderId|null, createdAt}]`
+
 ### 2.2 管理端（REVIEWER 或 ADMIN）
 
 | 接口 | 说明 |
@@ -107,19 +143,34 @@ create index idx_demand_publisher on rental_demand (publisher_id, status);
 | `POST /admin/demands/{id}/approve` | PENDING → ACTIVE；通知发布者；记审计 |
 | `POST /admin/demands/{id}/reject` | `{reason}` → PENDING → DRAFT，`reviewReason` 落库，通知发布者（含原因）；记审计 |
 | `POST /admin/demands/{id}/close` | 管理员关闭（违规/过期未清）；记审计 |
+| `GET /api/v1/demands/{id}/contacts` | 该需求物主回应列表（后台可读，见 §2.1） |
 
 > 驳回处理：需求退回 DRAFT 并记录 `reviewReason`（学生端“我的需求”可见原因），发布者 PATCH 修改后调用 submit 重新进 PENDING。
 
 ## 3. 核心逻辑
 
 - 匹配查询为单条 SQL（join item，条件即 §2.1 硬条件），候选集上限 50 条；AI 排序只在候选集内进行。
-- 订单创建时携带 `sourceDemandId`（05 校验需求为 ACTIVE 且属于当前用户）。
-- 订单完成后（05 通知 ORDER_COMPLETED）前端引导确认需求解决；确认调用 close（resolved）。
+- 发起约定时携带 `sourceDemandId`（或会话已绑定来源需求），05 校验需求为 ACTIVE、未过期且发布者为买方；需求已结束 → `DEMAND_NOT_ACTIVE`（文案区分已成交/已过期）。
+- 反向联系复用 `ITEM` 会话：同一商品同两人复用同一会话；一个物主对一条需求只有一个联系记录与会话（`uk_contact_demand_owner`）。点击候选/联系不会改变需求状态。
+
+### 3.1 需求结束联动（订单 COMPLETED 且来源需求非空）
+
+`TradeCompletionService` 完成订单后同事务调用 `DemandCompletionPort.onOrderCompleted`：
+
+1. 需求 → `RESOLVED`，`resolved_at = now`
+2. 该需求下：成交物主的 `demand_contact` → `ORDERED` 并回填 `order_id`；其他物主 → `CLOSED`
+3. 通知其他物主：`DEMAND_RESOLVED`（“该求租已结束”）
+4. 返回其他物主会话，05 将其中**未终态订单**（含待确认约定）→ `CANCELLED`（原因“求租已成交”），释放占用、商品恢复 AVAILABLE、写 `ORDER_CANCELLED` 事件并通知双方
+5. 在受影响会话写入系统消息说明原因；会话仍可正常聊天，但不能再发起约定
 
 ## 4. 验收点
 
 - 候选商品全部真实存在、无有效占用、满足全部硬性条件；无匹配时明确返回空列表，不放宽条件。
 - 未知属性不视为满足（required_attrs 缺失 → 不进入候选）。
 - 点击候选、发起咨询不改变需求状态；过期由定时任务处理并通知。
-- 由需求创建的订单可追溯来源；完成后提示确认解决。
+- 物主在求租墙点「联系」→ 选商品 → 会话建立，求租者收到通知；重复点击返回原会话，不重复创建。
+- 非本人商品、不可租商品、非 ACTIVE 需求、自己的需求 → 明确报错。
+- 多个物主可分别联系同一需求，各自独立会话。
+- 任一订单完成 → 需求「已解决」，其余会话显示结束横幅、不能再发约定、其他物主收到通知；其余会话仍可正常聊天。
+- 订单详情可回溯来源需求。
 - 未认证用户不能发布需求；驳回需求可修改后重新提交。
