@@ -89,6 +89,7 @@ public class TradeAgreementService {
             throw new BizException(ErrorCode.FORBIDDEN, "商品物主不在该会话");
         }
         long buyerId = otherParticipant(conv, ownerId);
+        capabilityService.requireCanPerform(actor);
         capabilityService.requireCanCreateOrder(actor);
         OrderType type = parseType(req.orderType(), item);
         Terms t = resolveTerms(item, type, req.finalPriceCents(), req.baseRentCents(), req.depositCents(),

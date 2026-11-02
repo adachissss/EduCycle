@@ -106,9 +106,16 @@ public class DemandContactService {
                                 .orElseThrow(() -> ex);
                     }
                 });
-        if (conv.getSourceDemandId() == null) {
-            conv.setSourceDemandId(demandId);
-            conversationRepository.save(conv);
+        // 会话绑定来源需求：为空或原需求已结束（商品归还后再次被联系）时更新为当前需求
+        if (conv.getSourceDemandId() == null || !conv.getSourceDemandId().equals(demandId)) {
+            boolean rebind = conv.getSourceDemandId() == null
+                    || demandRepository.findById(conv.getSourceDemandId())
+                    .map(old -> old.getStatus().terminal())
+                    .orElse(true);
+            if (rebind) {
+                conv.setSourceDemandId(demandId);
+                conversationRepository.save(conv);
+            }
         }
 
         DemandContact contact = new DemandContact();
