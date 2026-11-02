@@ -129,7 +129,7 @@ export function DemandDetailPage() {
         throw new Error('FORM_VALIDATION');
       })) as DemandFormValues;
       const category = categoriesQ.data?.find((c) => c.id === v.categoryId);
-      return updateDemand(id!, toDemandRequest(v, category, false));
+      return updateDemand(id!, toDemandRequest(v, category, false, placesQ.data));
     },
     onSuccess: (res) => {
       setEditing(false);

@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import type { Category, Demand, DemandCreateRequest, MeetingPlace } from '@educycle/api';
 import { listCategories, listMeetingPlaces } from '@educycle/api';
-import { centsToYuan, yuanToCents } from '@educycle/shared';
+import { PlaceInput, centsToYuan, placeInputPayload, placeInputValue, yuanToCents } from '@educycle/shared';
 import type { FormInstance } from 'antd';
 
 const MAX_RENT_DAYS = 30;
@@ -18,14 +18,20 @@ export interface DemandFormValues {
   maxDailyRentYuan: number;
   depositBudgetYuan?: number | null;
   requiredAttrs?: Record<string, string>;
-  meetingPlaceId?: string;
+  /** 面交点偏好输入文本：与平台面交点同名视为选中，否则按自定义地点提交。 */
+  meetingPlace?: string;
 }
+
+/** 平台面交点 → 地点输入候选。 */
+const placeOptions = (places?: MeetingPlace[]) =>
+  (places ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, area: p.area }));
 
 /** 表单值 → 接口请求（清理 schema 外属性键，元转分）。 */
 export function toDemandRequest(
   v: DemandFormValues,
   category: Category | undefined,
   submit: boolean,
+  places?: MeetingPlace[],
 ): DemandCreateRequest {
   const schemaKeys = new Set((category?.attributeSchema ?? []).map((a) => a.key));
   const requiredAttrs: Record<string, string> = {};
@@ -43,16 +49,13 @@ export function toDemandRequest(
     maxDailyRentCents: yuanToCents(v.maxDailyRentYuan),
     depositBudgetCents: v.depositBudgetYuan != null ? yuanToCents(v.depositBudgetYuan) : undefined,
     requiredAttrs: Object.keys(requiredAttrs).length > 0 ? requiredAttrs : undefined,
-    meetingPlaceId: v.meetingPlaceId || undefined,
+    ...placeInputPayload(v.meetingPlace ?? '', placeOptions(places)),
     submit,
   };
 }
 
-/** 详情 → 表单回显（面交点按名称回填 id；无匹配留空）。 */
+/** 详情 → 表单回显（平台面交点按 id 回填；自定义地点回显文本）。 */
 export function demandToFormValues(d: Demand, places?: MeetingPlace[]): DemandFormValues {
-  const place = d.meetingPlaceName
-    ? (places ?? []).find((p) => p.name === d.meetingPlaceName)
-    : undefined;
   return {
     title: d.title,
     purpose: d.purpose || undefined,
@@ -62,7 +65,7 @@ export function demandToFormValues(d: Demand, places?: MeetingPlace[]): DemandFo
     maxDailyRentYuan: centsToYuan(d.maxDailyRentCents) ?? 0,
     depositBudgetYuan: centsToYuan(d.depositBudgetCents),
     requiredAttrs: { ...d.requiredAttrs },
-    meetingPlaceId: place?.id,
+    meetingPlace: placeInputValue({ id: d.meetingPlaceId, display: d.meetingPlaceName }, placeOptions(places)),
   };
 }
 
@@ -201,12 +204,15 @@ export function DemandFormFields({ form }: { form: FormInstance }) {
       </Card>
 
       <Card size="small" title="面交点偏好">
-        <Form.Item name="meetingPlaceId" label="偏好面交点">
-          <Select
-            allowClear
+        <Form.Item
+          name="meetingPlace"
+          label="偏好面交点"
+          extra="可直接输入自定义地点，或从平台面交点中选择"
+        >
+          <PlaceInput
             placeholder="选填：不一致仅提示，不拦截"
-            options={placesQ.data?.filter((p) => p.active).map((p) => ({ label: p.name, value: p.id }))}
-            notFoundContent={placesQ.isLoading ? '加载中…' : '暂无面交点'}
+            options={placeOptions(placesQ.data)}
+            loading={placesQ.isLoading}
           />
         </Form.Item>
       </Card>

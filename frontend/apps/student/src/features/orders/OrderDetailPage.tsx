@@ -55,10 +55,12 @@ import {
   SETTLEMENT_META,
   FUND_TYPE_META,
   PageHeader,
+  PlaceInput,
   StatusTag,
   formatCentsYuan,
   formatDateTime,
   orderStageLabel,
+  placeInputPayload,
   orderStageColor,
   useReasonModal,
 } from '@educycle/shared';
@@ -221,13 +223,18 @@ function nextStepOf(
 /** 变更提议内容摘要。 */
 function ProposalText({ c, placeName }: { c: OrderChangeInline; placeName: (id: string) => string }) {
   const p = c.proposal ?? {};
+  /** 地点展示：自定义文本优先，其次按平台面交点 id 查名称。 */
+  const place = (idKey: string, textKey: string) => {
+    const text = p[textKey];
+    return typeof text === 'string' && text.trim() ? text : placeName(String(p[idKey] ?? ''));
+  };
   switch (c.type) {
     case 'CANCEL':
       return <span>原因：{String(p.reason ?? '—')}</span>;
     case 'RESCHEDULE':
       return (
         <span>
-          新面交点：{placeName(String(p.meetingPlaceId ?? ''))} · 新时间：{formatDateTime(p.meetingTime as string)}
+          新面交点：{place('meetingPlaceId', 'meetingPlaceText')} · 新时间：{formatDateTime(p.meetingTime as string)}
         </span>
       );
     case 'RETURN_SCHEDULE': {
@@ -235,7 +242,7 @@ function ProposalText({ c, placeName }: { c: OrderChangeInline; placeName: (id: 
       const dir = p.direction === 'EARLY' ? '提前归还' : '延期归还';
       return (
         <span>
-          {dir} · 归还日期：{String(p.returnDate ?? '—')} · {placeName(String(p.returnMeetingPlaceId ?? ''))} ·{' '}
+          {dir} · 归还日期：{String(p.returnDate ?? '—')} · {place('returnMeetingPlaceId', 'returnMeetingPlaceText')} ·{' '}
           {formatDateTime(p.returnMeetingTime as string)}
           {adj !== 0 && ` · 租金${adj > 0 ? '补收' : '退还'} ${formatCentsYuan(Math.abs(adj))}（线下）`}
           {p.note ? ` · 备注：${String(p.note)}` : ''}
@@ -280,6 +287,9 @@ export function OrderDetailPage() {
     enabled: !!id,
   });
   const placesQ = useQuery({ queryKey: ['meeting-places'], queryFn: listMeetingPlaces, staleTime: 10 * 60_000 });
+  /** 平台面交点候选（下拉建议，可自由输入覆盖）。 */
+  const placeOptions = () =>
+    (placesQ.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, area: p.area }));
 
   const order = orderQ.data;
   const iAmOwner = order && myId != null && order.owner.id === myId;
@@ -319,7 +329,7 @@ export function OrderDetailPage() {
   const [changeType, setChangeType] = useState<'CANCEL' | 'RETURN_SCHEDULE' | null>(null);
   const [cReason, setCReason] = useState('');
   const [returnAt, setReturnAt] = useState<dayjs.Dayjs | null>(null);
-  const [returnPlaceId, setReturnPlaceId] = useState<string | undefined>(undefined);
+  const [returnPlace, setReturnPlace] = useState('');
   const [rentAdjustmentYuan, setRentAdjustmentYuan] = useState<number | null>(0);
   const [returnNote, setReturnNote] = useState('');
 
@@ -428,7 +438,7 @@ export function OrderDetailPage() {
     if (t === 'RETURN_SCHEDULE' && order) {
       const base = order.schedule.returnMeetingTime ? dayjs(order.schedule.returnMeetingTime) : dayjs();
       setReturnAt(base.isAfter(dayjs()) ? base.add(1, 'day') : dayjs().add(1, 'day').hour(10).minute(0));
-      setReturnPlaceId(order.schedule.returnMeetingPlaceId ?? undefined);
+      setReturnPlace(order.schedule.returnMeetingPlace ?? '');
       setRentAdjustmentYuan(0);
       setReturnNote('');
     }
@@ -437,17 +447,19 @@ export function OrderDetailPage() {
 
   const submitChange = () => {
     if (changeType === 'RETURN_SCHEDULE') {
-      if (!returnAt || !returnPlaceId) {
-        message.warning('请选择新的归还时间和归还面交点');
+      if (!returnAt || !returnPlace.trim()) {
+        message.warning('请选择新的归还时间和归还地点');
         return;
       }
+      const place = placeInputPayload(returnPlace, placeOptions());
       changeMut.mutate({
         action: 'propose',
         changeType: 'RETURN_SCHEDULE',
         proposal: {
           returnDate: returnAt.format('YYYY-MM-DD'),
           returnMeetingTime: returnAt.toISOString(),
-          returnMeetingPlaceId: returnPlaceId,
+          ...(place.meetingPlaceId ? { returnMeetingPlaceId: place.meetingPlaceId } : {}),
+          ...(place.meetingPlaceText ? { returnMeetingPlaceText: place.meetingPlaceText } : {}),
           rentAdjustmentCents: Math.round((rentAdjustmentYuan ?? 0) * 100),
           ...(returnNote.trim() ? { note: returnNote.trim() } : {}),
         },
@@ -887,7 +899,7 @@ export function OrderDetailPage() {
         okText="提交申请"
         okButtonProps={{
           disabled:
-            changeType === 'RETURN_SCHEDULE' && (!returnAt || !returnPlaceId),
+            changeType === 'RETURN_SCHEDULE' && (!returnAt || !returnPlace.trim()),
         }}
       >
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
@@ -916,16 +928,12 @@ export function OrderDetailPage() {
                   placeholder="选择新的归还日期和时间"
                 />
               </div>
-              <Select
-                style={{ width: '100%' }}
-                placeholder="归还面交点"
-                value={returnPlaceId}
-                onChange={setReturnPlaceId}
+              <PlaceInput
+                value={returnPlace}
+                onChange={setReturnPlace}
+                options={placeOptions()}
                 loading={placesQ.isLoading}
-                options={(placesQ.data ?? []).map((p) => ({
-                  value: p.id,
-                  label: p.area ? `${p.name}（${p.area}）` : p.name,
-                }))}
+                placeholder="归还地点（输入或选择）"
               />
               <div>
                 <Typography.Text strong>租金调整（元）</Typography.Text>

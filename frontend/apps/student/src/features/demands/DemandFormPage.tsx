@@ -3,7 +3,7 @@ import { SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { App, Button, Space } from 'antd';
 import { useNavigate } from 'react-router-dom';
-import { createDemand, errorCode, listCategories } from '@educycle/api';
+import { createDemand, errorCode, listCategories, listMeetingPlaces } from '@educycle/api';
 import { PageHeader } from '@educycle/shared';
 import { DemandFormFields, toDemandRequest } from './DemandForm';
 import type { DemandFormValues } from './DemandForm';
@@ -17,6 +17,7 @@ export function DemandFormPage() {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const categoriesQ = useQuery({ queryKey: ['categories'], queryFn: listCategories });
+  const placesQ = useQuery({ queryKey: ['meeting-places'], queryFn: listMeetingPlaces, staleTime: 10 * 60_000 });
 
   const submitMut = useMutation({
     mutationFn: async (submit: boolean) => {
@@ -27,7 +28,7 @@ export function DemandFormPage() {
         throw new Error('FORM_VALIDATION');
       })) as DemandFormValues;
       const category = categoriesQ.data?.find((c) => c.id === v.categoryId);
-      return createDemand(toDemandRequest(v, category, submit));
+      return createDemand(toDemandRequest(v, category, submit, placesQ.data));
     },
     onSuccess: (res) => {
       message.success(res.status === 'PENDING' ? '已提交审核' : '已保存草稿');

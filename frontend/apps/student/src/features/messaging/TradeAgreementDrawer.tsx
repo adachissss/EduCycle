@@ -16,7 +16,7 @@ import {
 } from 'antd';
 import dayjs from 'dayjs';
 import { useNavigate } from 'react-router-dom';
-import { formatCentsYuan, newId } from '@educycle/shared';
+import { formatCentsYuan, newId, PlaceInput, placeInputPayload, placeInputValue } from '@educycle/shared';
 import {
   editTradeAgreement,
   errorCode,
@@ -107,9 +107,10 @@ export function TradeAgreementDrawer({
   const [rentDays, setRentDays] = useState<number | null>(null);
   const [rentYuan, setRentYuan] = useState<number | null>(null);
   const [depositYuan, setDepositYuan] = useState<number | null>(0);
-  const [meetingPlaceId, setMeetingPlaceId] = useState<string | undefined>(undefined);
+  // 面交点输入（文本）：与平台面交点名称一致视为选中，否则按自定义地点提交
+  const [meetingPlace, setMeetingPlace] = useState('');
   const [meetingTime, setMeetingTime] = useState<dayjs.Dayjs | null>(null);
-  const [returnPlaceId, setReturnPlaceId] = useState<string | undefined>(undefined);
+  const [returnPlace, setReturnPlace] = useState('');
   const [returnTime, setReturnTime] = useState<dayjs.Dayjs | null>(null);
   const [note, setNote] = useState('');
 
@@ -129,9 +130,9 @@ export function TradeAgreementDrawer({
       setRentDays(t.rentDays);
       setRentYuan(toYuan(t.baseRentCents));
       setDepositYuan(toYuan(t.depositCents) ?? 0);
-      setMeetingPlaceId(t.meetingPlaceId ?? undefined);
+      setMeetingPlace(placeInputValue({ id: t.meetingPlaceId, display: t.meetingPlace }, placeOptions()));
       setMeetingTime(t.meetingTime ? dayjs(t.meetingTime) : null);
-      setReturnPlaceId(t.returnMeetingPlaceId ?? t.meetingPlaceId ?? undefined);
+      setReturnPlace(placeInputValue({ id: t.returnMeetingPlaceId, display: t.returnMeetingPlace }, placeOptions()));
       setReturnTime(t.returnMeetingTime ? dayjs(t.returnMeetingTime) : null);
       setNote(t.agreementNote ?? '');
     } else {
@@ -155,9 +156,9 @@ export function TradeAgreementDrawer({
       type === 'RENTAL' ? toYuan((detail.dailyRentCents ?? 0) * (detail.minRentDays ?? 1)) : null,
     );
     setDepositYuan(toYuan(detail.depositCents) ?? 0);
-    setMeetingPlaceId(undefined);
+    setMeetingPlace('');
     setMeetingTime(null);
-    setReturnPlaceId(undefined);
+    setReturnPlace('');
     setReturnTime(null);
     setNote('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -169,6 +170,9 @@ export function TradeAgreementDrawer({
     enabled: open,
     staleTime: 10 * 60_000,
   });
+  /** 平台面交点候选（下拉建议，可自由输入覆盖）。 */
+  const placeOptions = () =>
+    (placesQ.data ?? []).filter((p) => p.active).map((p) => ({ id: p.id, name: p.name, area: p.area }));
 
   const sale = orderType === 'SALE';
   const minDays = detail?.minRentDays ?? 1;
@@ -186,7 +190,7 @@ export function TradeAgreementDrawer({
   const depositCents = toCents(depositYuan);
   const valid =
     (!isDemand || !!selectedItemId) &&
-    Boolean(meetingPlaceId) &&
+    meetingPlace.trim().length > 0 &&
     Boolean(meetingTime) &&
     (sale
       ? finalCents != null && finalCents > 0
@@ -211,11 +215,19 @@ export function TradeAgreementDrawer({
 
   const submitMut = useMutation({
     mutationFn: async () => {
+      // 面交点：选中平台面交点传 id，自定义文本传 text（后端二选一，id 优先）
       const base = {
-        meetingPlaceId: meetingPlaceId!,
+        ...placeInputPayload(meetingPlace, placeOptions()),
         meetingTime: meetingTime!.toISOString(),
         agreementNote: note.trim() || undefined,
       };
+      const returnPlaceFields = (() => {
+        const p = placeInputPayload(returnPlace, placeOptions());
+        return {
+          ...(p.meetingPlaceId ? { returnMeetingPlaceId: p.meetingPlaceId } : {}),
+          ...(p.meetingPlaceText ? { returnMeetingPlaceText: p.meetingPlaceText } : {}),
+        };
+      })();
       if (editing) {
         return editTradeAgreement(conversationId, editing.id, {
           revision: editing.agreementRevision,
@@ -226,7 +238,7 @@ export function TradeAgreementDrawer({
                 depositCents: depositCents!,
                 rentDays: rentDays!,
                 startDate: startDate!.format('YYYY-MM-DD'),
-                ...(returnPlaceId ? { returnMeetingPlaceId: returnPlaceId } : {}),
+                ...returnPlaceFields,
                 ...(returnTime ? { returnMeetingTime: returnTime.toISOString() } : {}),
               }),
           ...base,
@@ -242,7 +254,7 @@ export function TradeAgreementDrawer({
               depositCents: depositCents!,
               rentDays: rentDays!,
               startDate: startDate!.format('YYYY-MM-DD'),
-              ...(returnPlaceId ? { returnMeetingPlaceId: returnPlaceId } : {}),
+              ...returnPlaceFields,
               ...(returnTime ? { returnMeetingTime: returnTime.toISOString() } : {}),
             }),
         ...base,
@@ -437,17 +449,18 @@ export function TradeAgreementDrawer({
               </>
             )}
 
-            <Select
-              placeholder="选择面交点"
-              style={{ width: '100%' }}
-              value={meetingPlaceId}
-              onChange={setMeetingPlaceId}
-              options={(placesQ.data ?? []).map((p) => ({
-                value: p.id,
-                label: p.area ? `${p.name}（${p.area}）` : p.name,
-              }))}
-              notFoundContent={placesQ.isLoading ? '加载中…' : '暂无可用面交点'}
-            />
+            <div>
+              <PlaceInput
+                value={meetingPlace}
+                onChange={setMeetingPlace}
+                options={placeOptions()}
+                loading={placesQ.isLoading}
+                placeholder="输入或选择面交点"
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                可直接输入自定义地点，或从平台面交点中选择
+              </Typography.Text>
+            </div>
             <DatePicker
               showTime
               value={meetingTime}
@@ -460,16 +473,12 @@ export function TradeAgreementDrawer({
 
             {!sale && (
               <>
-                <Select
-                  placeholder="归还地点（默认同面交点）"
-                  style={{ width: '100%' }}
-                  value={returnPlaceId}
-                  onChange={setReturnPlaceId}
-                  allowClear
-                  options={(placesQ.data ?? []).map((p) => ({
-                    value: p.id,
-                    label: p.area ? `${p.name}（${p.area}）` : p.name,
-                  }))}
+                <PlaceInput
+                  value={returnPlace}
+                  onChange={setReturnPlace}
+                  options={placeOptions()}
+                  loading={placesQ.isLoading}
+                  placeholder="归还地点（留空=同面交点）"
                 />
                 <DatePicker
                   showTime
