@@ -132,9 +132,9 @@ public final class DemandDto {
 
     // —— 求租反向联系（物主主动联系求租者） ——
 
-    /** POST /demands/{id}/contact */
+    /** POST /demands/{id}/contact：itemId 可选（不带商品先聊；已有联系时可用于升级为商品会话）。 */
     public record ContactRequest(
-            @NotNull @JsonSerialize(using = ToStringSerializer.class) Long itemId,
+            @JsonSerialize(using = ToStringSerializer.class) Long itemId,
             @Size(max = 500) String message) {
     }
 

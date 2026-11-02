@@ -79,7 +79,7 @@ export function DemandDetailPage() {
   const canMatch = iAmOwner && d!.status === 'ACTIVE';
   const canContact = !!d && !iAmOwner && d.status === 'ACTIVE';
 
-  // 发布者查看“回应你的物主”（需求结束后仍可回溯）
+  // 发布者查看“联系你的人”（任何认证用户；需求结束后仍可回溯）
   const contactsQ = useQuery({
     queryKey: ['demands', 'contacts', id],
     queryFn: () => listDemandContacts(id!),
@@ -377,13 +377,13 @@ export function DemandDetailPage() {
             <Card
               size="small"
               style={{ marginBottom: 16 }}
-              title={<Typography.Text strong>回应你的物主</Typography.Text>}
+              title={<Typography.Text strong>联系你的人</Typography.Text>}
             >
               {contactsQ.isLoading ? (
                 <Typography.Text type="secondary">加载中…</Typography.Text>
               ) : (contactsQ.data ?? []).length === 0 ? (
                 <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                  还没有物主联系你。物主可在求租墙用自己在租的商品主动联系你。
+                  还没有人联系你。物主可带上在租商品联系你，其他认证用户也可以先和你沟通。
                 </Typography.Text>
               ) : (
                 <Space direction="vertical" size={10} style={{ width: '100%' }}>
@@ -438,7 +438,7 @@ const CONTACT_STATUS: Record<DemandContactItem['status'], { label: string; color
   CLOSED: { label: '已结束', color: 'default' },
 };
 
-/** 发布者视角的物主回应行：商品、昵称、时间、状态 + 进入会话。 */
+/** 发布者视角的联系人行：联系人、商品（可能为空）、时间、状态 + 进入会话。 */
 function ContactRow({ c, onOpen }: { c: DemandContactItem; onOpen: () => void }) {
   const meta = CONTACT_STATUS[c.status];
   return (
@@ -459,7 +459,7 @@ function ContactRow({ c, onOpen }: { c: DemandContactItem; onOpen: () => void })
       <div style={{ minWidth: 0, flex: 1 }}>
         <div style={{ fontSize: 13 }}>
           <Typography.Text strong>{c.owner?.nickname ?? '—'}</Typography.Text>
-          <Typography.Text type="secondary"> · {c.item?.title ?? '商品'}</Typography.Text>
+          <Typography.Text type="secondary"> · {c.item?.title ?? '未选商品（先沟通）'}</Typography.Text>
         </div>
         <div style={{ fontSize: 12, color: '#8c8c8c' }}>
           {c.item?.dailyRentCents != null ? `${formatCentsYuan(c.item.dailyRentCents)}/天 · ` : ''}

@@ -34,6 +34,7 @@ import type { NewCasePreset } from '../governance/NewCaseModal';
 import { TradeAgreementCard } from './TradeAgreementCard';
 import { TradeMessageCard } from './TradeMessageCard';
 import { TradeAgreementDrawer } from './TradeAgreementDrawer';
+import { DemandDealDrawer } from '../demands/DemandDealDrawer';
 
 /** 本地待发消息（发送中/失败；重发复用同一 clientMsgId）。 */
 interface PendingMessage {
@@ -105,8 +106,10 @@ export function ConversationDetailPage() {
   const demandIdParam = searchParams.get('demand') ?? undefined;
   const [agreementOpen, setAgreementOpen] = useState(false);
   const [editingAgreement, setEditingAgreement] = useState<TradeAgreementSummary | null>(null);
+  const [dealOpen, setDealOpen] = useState(false);
 
   const isItemConv = convQ.data?.kind === 'ITEM' && !!convQ.data.item;
+  const isDemandConv = convQ.data?.kind === 'DEMAND' && !!convQ.data.sourceDemand;
   const agreementsQ = useQuery({
     queryKey: ['agreements', id],
     queryFn: () => listTradeAgreements(id!),
@@ -482,21 +485,33 @@ export function ConversationDetailPage() {
   const sourceDemand = conv.sourceDemand ?? null;
   const demandEnded = !!sourceDemand && sourceDemand.status !== 'ACTIVE';
   const demandResolved = sourceDemand?.status === 'RESOLVED';
+  const iAmDemandPublisher = !!sourceDemand && sourceDemand.publisherId === meId;
   // 本会话是否有已完成订单（成交会话不显示“已由其他物主成交”横幅）
   const completedInThisConv = (agreementsQ.data?.records.items ?? []).some((r) => r.stage === 'COMPLETED');
   const showDemandEndedBanner = demandEnded && !completedInThisConv;
-  const agreementEntry =
-    isItemConv && itemRef && !currentPending && !demandEnded ? (
+  const agreementEntry = isDemandConv ? (
+    !iAmDemandPublisher && !demandEnded ? (
       <Button
         type="primary"
         ghost
         size={isMobile ? 'middle' : 'small'}
         block={isMobile}
-        onClick={openSendDrawer}
+        onClick={() => setDealOpen(true)}
       >
-        发起交易约定
+        选择商品协商
       </Button>
-    ) : null;
+    ) : null
+  ) : isItemConv && itemRef && !currentPending && !demandEnded ? (
+    <Button
+      type="primary"
+      ghost
+      size={isMobile ? 'middle' : 'small'}
+      block={isMobile}
+      onClick={openSendDrawer}
+    >
+      发起交易约定
+    </Button>
+  ) : null;
   // SUSPENDED 仅可在已有订单会话内发送（后端裁决，前端保守禁用输入栏）
   const canSend = !suspended || conv.kind === 'ORDER';
 
@@ -555,6 +570,15 @@ export function ConversationDetailPage() {
               ? '该求租已通过其他物主完成交易（交易已完成），本会话已结束（仍可聊天）'
               : '该求租已关闭或过期，本会话已结束（仍可聊天）'
           }
+        />
+      )}
+
+      {isDemandConv && iAmDemandPublisher && !demandEnded && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ flexShrink: 0 }}
+          message="对方如有在租商品，可在本会话选择并发起交易约定；你也可以继续聊天。"
         />
       )}
 
@@ -722,7 +746,16 @@ export function ConversationDetailPage() {
       {/* 08 举报此消息 */}
       <NewCaseModal open={!!casePreset} preset={casePreset} onClose={() => setCasePreset(null)} />
 
-      {/* 交易约定抽屉（商品会话，卖家发送、双方修改约定条件） */}
+      {/* 求租沟通会话：选择商品后转商品会话 */}
+      {isDemandConv && sourceDemand && (
+        <DemandDealDrawer
+          open={dealOpen}
+          demand={{ id: sourceDemand.id, title: sourceDemand.title }}
+          onClose={() => setDealOpen(false)}
+        />
+      )}
+
+      {/* 交易约定抽屉（商品会话，买卖任一方发起、双方修改约定条件） */}
       {isItemConv && itemRef && (
         <TradeAgreementDrawer
           open={agreementOpen}
@@ -730,7 +763,7 @@ export function ConversationDetailPage() {
           conversationId={id!}
           item={{ id: itemRef.id, title: itemRef.title }}
           editing={editingAgreement}
-          sourceDemandId={demandIdParam}
+          sourceDemandId={demandIdParam ?? sourceDemand?.id}
           onChanged={onTradeChanged}
         />
       )}

@@ -31,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * 求租反向联系（08 §4）：物主在求租墙选择自己的一件在租商品联系求租者，建立/复用商品会话。
@@ -78,50 +77,32 @@ public class DemandContactService {
         if (demand.getPublisherId().equals(me)) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "不能联系自己的求租");
         }
-        Item item = requireContactItem(me, demand, req.itemId());
+        Item item = req.itemId() == null ? null : requireContactItem(me, req.itemId());
 
         DemandContact existing = contactRepository.findByDemandIdAndOwnerId(demandId, me).orElse(null);
         if (existing != null) {
+            // 先沟通（无商品）后再选择商品：升级为商品会话，后续约定仍可追溯来源需求
+            if (item != null && existing.getItemId() == null) {
+                long oldConversationId = existing.getConversationId();
+                Conversation conv = itemConversation(item, demand, me);
+                existing.setItemId(item.getId());
+                existing.setConversationId(conv.getId());
+                contactRepository.save(existing);
+                conversationService.sendSystemMessage(oldConversationId,
+                        "已选择商品「" + item.getTitle() + "」，后续交易协商请在商品会话进行。");
+                notifier.notify(new NotificationEvent(demand.getPublisherId(), "DEMAND_CONTACT_ITEM",
+                        "DEMAND_CONTACT_ITEM:" + existing.getId(), "对方选择了商品",
+                        user.getNickname() + " 选择了「" + item.getTitle() + "」与你协商求租，请到商品会话继续。",
+                        "DEMAND", demandId));
+            }
             return new ContactResult(toResponse(existing), false);
         }
 
-        long p1 = Math.min(me, demand.getPublisherId());
-        long p2 = Math.max(me, demand.getPublisherId());
-        Conversation conv = conversationRepository
-                .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(Conversation.Kind.ITEM, item.getId(), p1, p2)
-                .orElseGet(() -> {
-                    Conversation c = new Conversation();
-                    c.setKind(Conversation.Kind.ITEM);
-                    c.setItemId(item.getId());
-                    c.setParticipant1Id(p1);
-                    c.setParticipant2Id(p2);
-                    c.setSourceDemandId(demandId);
-                    try {
-                        return conversationRepository.saveAndFlush(c);
-                    } catch (DataIntegrityViolationException ex) {
-                        // 并发创建：唯一约束兜底，返回原会话
-                        return conversationRepository
-                                .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
-                                        Conversation.Kind.ITEM, item.getId(), p1, p2)
-                                .orElseThrow(() -> ex);
-                    }
-                });
-        // 会话绑定来源需求：为空或原需求已结束（商品归还后再次被联系）时更新为当前需求
-        if (conv.getSourceDemandId() == null || !conv.getSourceDemandId().equals(demandId)) {
-            boolean rebind = conv.getSourceDemandId() == null
-                    || demandRepository.findById(conv.getSourceDemandId())
-                    .map(old -> old.getStatus().terminal())
-                    .orElse(true);
-            if (rebind) {
-                conv.setSourceDemandId(demandId);
-                conversationRepository.save(conv);
-            }
-        }
-
+        Conversation conv = item != null ? itemConversation(item, demand, me) : demandConversation(demand, me);
         DemandContact contact = new DemandContact();
         contact.setDemandId(demandId);
         contact.setOwnerId(me);
-        contact.setItemId(item.getId());
+        contact.setItemId(item == null ? null : item.getId());
         contact.setConversationId(conv.getId());
         contact.setStatus(DemandContactStatus.OPEN);
         try {
@@ -137,10 +118,74 @@ public class DemandContactService {
             conversationService.send(me, conv.getId(), new MessageDto.SendRequest(text, null, "contact-" + contact.getId()));
         }
         notifier.notify(new NotificationEvent(demand.getPublisherId(), "DEMAND_CONTACT",
-                "DEMAND_CONTACT:" + contact.getId(), "有物主想出租给你",
-                user.getNickname() + " 想出租「" + item.getTitle() + "」给你，快去会话看看吧。",
+                "DEMAND_CONTACT:" + contact.getId(),
+                item == null ? "有人联系你的求租" : "有物主想出租给你",
+                item == null
+                        ? user.getNickname() + " 联系了你的求租「" + demand.getTitle() + "」，快去会话看看吧。"
+                        : user.getNickname() + " 想用「" + item.getTitle() + "」联系你的求租「"
+                        + demand.getTitle() + "」，快去会话看看吧。",
                 "DEMAND", demandId));
         return new ContactResult(toResponse(contact), true);
+    }
+
+    /** 带商品联系：建/复用商品会话（同一商品同两人唯一），并写入来源需求。 */
+    private Conversation itemConversation(Item item, RentalDemand demand, long me) {
+        long p1 = Math.min(me, demand.getPublisherId());
+        long p2 = Math.max(me, demand.getPublisherId());
+        Conversation conv = conversationRepository
+                .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(Conversation.Kind.ITEM, item.getId(), p1, p2)
+                .orElseGet(() -> {
+                    Conversation c = new Conversation();
+                    c.setKind(Conversation.Kind.ITEM);
+                    c.setItemId(item.getId());
+                    c.setParticipant1Id(p1);
+                    c.setParticipant2Id(p2);
+                    c.setSourceDemandId(demand.getId());
+                    try {
+                        return conversationRepository.saveAndFlush(c);
+                    } catch (DataIntegrityViolationException ex) {
+                        return conversationRepository
+                                .findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
+                                        Conversation.Kind.ITEM, item.getId(), p1, p2)
+                                .orElseThrow(() -> ex);
+                    }
+                });
+        // 会话绑定来源需求：为空或原需求已结束（商品归还后再次被联系）时更新为当前需求
+        if (conv.getSourceDemandId() == null || !conv.getSourceDemandId().equals(demand.getId())) {
+            boolean rebind = conv.getSourceDemandId() == null
+                    || demandRepository.findById(conv.getSourceDemandId())
+                    .map(old -> old.getStatus().terminal())
+                    .orElse(true);
+            if (rebind) {
+                conv.setSourceDemandId(demand.getId());
+                conversationRepository.save(conv);
+            }
+        }
+        return conv;
+    }
+
+    /** 不带商品联系：建/复用求租沟通会话（同一需求同两人唯一，无商品，可先聊）。 */
+    private Conversation demandConversation(RentalDemand demand, long me) {
+        long p1 = Math.min(me, demand.getPublisherId());
+        long p2 = Math.max(me, demand.getPublisherId());
+        return conversationRepository
+                .findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
+                        Conversation.Kind.DEMAND, demand.getId(), p1, p2)
+                .orElseGet(() -> {
+                    Conversation c = new Conversation();
+                    c.setKind(Conversation.Kind.DEMAND);
+                    c.setSourceDemandId(demand.getId());
+                    c.setParticipant1Id(p1);
+                    c.setParticipant2Id(p2);
+                    try {
+                        return conversationRepository.saveAndFlush(c);
+                    } catch (DataIntegrityViolationException ex) {
+                        return conversationRepository
+                                .findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
+                                        Conversation.Kind.DEMAND, demand.getId(), p1, p2)
+                                .orElseThrow(() -> ex);
+                    }
+                });
     }
 
     /** 需求回应列表：发布者与后台可见。 */
@@ -154,7 +199,7 @@ public class DemandContactService {
         List<DemandDto.ContactItem> items = new ArrayList<>();
         for (DemandContact c : contactRepository.findByDemandIdOrderByCreatedAtDesc(demandId)) {
             AppUser owner = userRepository.findById(c.getOwnerId()).orElse(null);
-            Item item = itemRepository.findById(c.getItemId()).orElse(null);
+            Item item = c.getItemId() == null ? null : itemRepository.findById(c.getItemId()).orElse(null);
             String image = item == null ? null : firstImage(item.getId());
             items.add(new DemandDto.ContactItem(
                     String.valueOf(c.getId()),
@@ -205,8 +250,8 @@ public class DemandContactService {
         return demand;
     }
 
-    /** 商品：本人所有、审核通过、启用出租、可用、品类与需求一致。 */
-    private Item requireContactItem(long me, RentalDemand demand, Long itemId) {
+    /** 可选商品：本人所有、审核通过、启用出租、当前可用（不再限制同品类）。 */
+    private Item requireContactItem(long me, Long itemId) {
         Item item = itemRepository.findById(itemId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
         if (!item.getOwnerId().equals(me)) {
@@ -220,9 +265,6 @@ public class DemandContactService {
         }
         if (item.getAvailability() != Availability.AVAILABLE) {
             throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用或不可租");
-        }
-        if (!Objects.equals(item.getCategoryId(), demand.getCategoryId())) {
-            throw new BizException(ErrorCode.VALIDATION_ERROR, "商品品类与该求租不一致");
         }
         return item;
     }

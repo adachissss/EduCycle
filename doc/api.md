@@ -194,8 +194,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | GET | /api/v1/demands/mine | 登录 | 我的需求（含驳回原因），`status?` |
 | GET | /api/v1/demands/{id} | 登录 | 详情 |
 | GET | /api/v1/demands/{id}/matches | 登录 | 规则匹配候选：`{candidates:[{itemId, title, images, dailyRentCents, depositCents, matchReasons, unmet}], count}`（硬条件过滤 + 未满足项提示） |
-| POST | /api/v1/demands/{id}/contact | 登录 | 物主主动联系求租者 `{itemId, message?}` → 201 新建 / 200 已有联系记录 `{conversationId, contactId}`；需求结束/非本人商品/品类不符 → 明确报错 |
-| GET | /api/v1/demands/{id}/contacts | 登录/后台 | 需求回应列表（发布者或后台）：`[{id, owner, item{id,title,image,dailyRentCents}, conversationId, status, orderId, createdAt}]` |
+| POST | /api/v1/demands/{id}/contact | 登录 | 任何认证用户联系求租者 `{itemId?, message?}` → 201 新建 / 200 已有联系记录 `{conversationId, contactId}`；不带 itemId 建求租沟通会话（DEMAND），带 itemId 建商品会话；已有无商品联系时带 itemId 可升级 |
+| GET | /api/v1/demands/{id}/contacts | 登录/后台 | 需求回应列表（发布者或后台）：`[{id, owner, item{id,title,image,dailyRentCents}|null, conversationId, status, orderId, createdAt}]`（先沟通未带商品时 item 为 null） |
 | PATCH | /api/v1/demands/{id} | 登录 | 修改（DRAFT 保持草稿；ACTIVE 回 PENDING 重审） |
 | POST | /api/v1/demands/{id}/submit | 登录 | 草稿提交审核 |
 | POST | /api/v1/demands/{id}/close | 登录 | 关闭 `{resolved?}`（true 表示已满足） |
@@ -246,8 +246,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 |---|---|---|---|
 | GET | /api/v1/conversations | 登录 | 我的会话列表（按最近消息排序，含未读数） |
 | GET | /api/v1/conversations/unread-count | 登录 | 全局未读 `{count, conversationCount}`（角标轮询，非各会话之和的重复统计；口径：对方发送 + VISIBLE + 超过已读游标） |
-| POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER, itemId?, orderId?}`（ITEM 按“商品+两人”去重，ORDER 按订单） |
-| GET | /api/v1/conversations/{id} | 登录 | 会话详情（对方/关联对象/来源求租 `sourceDemand{id,title,status}`/最近一条/未读数）；非参与者 → 404 |
+| POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER, itemId?, orderId?, sourceDemandId?}`（ITEM 按“商品+两人”去重，ORDER 按订单；ITEM 可带来源需求并固化到会话） |
+| GET | /api/v1/conversations/{id} | 登录 | 会话详情（`kind: ITEM\|ORDER\|DEMAND`、对方/关联对象/来源求租 `sourceDemand{id,title,status,publisherId}`/最近一条/未读数）；非参与者 → 404 |
 | GET | /api/v1/conversations/{id}/messages | 登录 | 消息：`beforeId?` 翻历史 / `afterId?` 拉新 / `limit≤50`（缺省最新）；`{messages[], hasMoreOlder}`，HIDDEN 消息省略 text/fileId 并带 `hidden:true` |
 | POST | /api/v1/conversations/{id}/messages | 登录 | 发消息 `{text≤2000?, fileId?, clientMsgId}`（text 与 fileId 二选一）→ 201；同 clientMsgId 重发 → 200 原消息 |
 | POST | /api/v1/conversations/{id}/read | 登录 | 已读 `{messageId}` → 204 |

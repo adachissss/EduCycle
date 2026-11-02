@@ -20,6 +20,10 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     /** ORDER 会话：按订单唯一（04 §1）。 */
     Optional<Conversation> findByKindAndOrderId(Conversation.Kind kind, Long orderId);
 
+    /** DEMAND 会话：同一需求同一两人唯一（求租沟通，无商品）。 */
+    Optional<Conversation> findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
+            Conversation.Kind kind, Long sourceDemandId, Long participant1Id, Long participant2Id);
+
     /** 某商品下我参与的全部 ITEM 会话（物主打开咨询幂等用）。 */
     @Query("select c from Conversation c where c.kind = :kind and c.itemId = :itemId " +
             "and (c.participant1Id = :me or c.participant2Id = :me)")

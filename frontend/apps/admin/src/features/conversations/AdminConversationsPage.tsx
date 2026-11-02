@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Image, Input, Select, Space, Table, Typography } from 'antd';
+import { Button, Card, Image, Input, Select, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { listAdminConversations, listAdminUsers } from '@educycle/api';
@@ -30,7 +30,7 @@ function lastMessagePreview(conv: AdminConversationItem): string {
  */
 export function AdminConversationsPage() {
   const navigate = useNavigate();
-  const [kind, setKind] = useState<'ALL' | 'ITEM' | 'ORDER'>('ALL');
+  const [kind, setKind] = useState<'ALL' | 'ITEM' | 'ORDER' | 'DEMAND'>('ALL');
   const [participantId, setParticipantId] = useState<string | undefined>(undefined);
   const [participantKw, setParticipantKw] = useState('');
   const [page, setPage] = useState(0);
@@ -80,6 +80,18 @@ export function AdminConversationsPage() {
             <Typography.Text type="secondary">
               订单 {conv.order.orderNo || conv.order.id}
             </Typography.Text>
+          );
+        }
+        if (conv.sourceDemand) {
+          return (
+            <Space size={6}>
+              <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                求租
+              </Tag>
+              <Typography.Text ellipsis style={{ maxWidth: 140 }}>
+                {conv.sourceDemand.title}
+              </Typography.Text>
+            </Space>
           );
         }
         return '—';
@@ -143,6 +155,7 @@ export function AdminConversationsPage() {
               { label: '全部类型', value: 'ALL' },
               { label: '商品咨询', value: 'ITEM' },
               { label: '订单会话', value: 'ORDER' },
+              { label: '求租沟通', value: 'DEMAND' },
             ]}
           />
           <Select

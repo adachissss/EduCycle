@@ -69,7 +69,9 @@ public class Conversation {
 
     public enum Kind {
         ITEM,
-        ORDER
+        ORDER,
+        /** 求租沟通：来源需求固定、无商品；选定商品后转到 ITEM 会话谈交易。 */
+        DEMAND
     }
 
     public enum Status {

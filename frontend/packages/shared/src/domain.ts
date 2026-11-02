@@ -70,6 +70,7 @@ export const DEMAND_STATUS_META: Record<string, EnumMeta> = {
 export const CONVERSATION_KIND_META: Record<string, EnumMeta> = {
   ITEM: { label: '商品咨询', color: 'blue' },
   ORDER: { label: '订单会话', color: 'cyan' },
+  DEMAND: { label: '求租沟通', color: 'geekblue' },
 };
 
 /** 消息可见状态（后台监管视图）。 */

@@ -33,7 +33,9 @@ public final class ConversationDto {
     public record SourceDemandRef(
             @JsonSerialize(using = ToStringSerializer.class) Long id,
             String title,
-            String status) {
+            String status,
+            /** 发布者（求租者）用户 ID：区分本人是求租者还是联系人物主。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long publisherId) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -83,7 +85,9 @@ public final class ConversationDto {
     public record CreateRequest(
             @jakarta.validation.constraints.NotBlank String kind,
             @JsonSerialize(using = ToStringSerializer.class) Long itemId,
-            @JsonSerialize(using = ToStringSerializer.class) Long orderId) {
+            @JsonSerialize(using = ToStringSerializer.class) Long orderId,
+            /** 来源求租：从需求匹配进入商品会话时携带，固化到会话上。 */
+            @JsonSerialize(using = ToStringSerializer.class) Long sourceDemandId) {
     }
 
     private ConversationDto() {

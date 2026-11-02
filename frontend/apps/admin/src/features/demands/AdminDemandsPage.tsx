@@ -448,7 +448,7 @@ function DemandDetailDrawer({
           <Divider style={{ margin: '12px 0' }} />
 
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            物主回应（{contactsQ.data?.length ?? 0}）
+            联系人回应（{contactsQ.data?.length ?? 0}）
           </Typography.Text>
           <div style={{ marginTop: 8 }}>
             {(contactsQ.data ?? []).length === 0 ? (
@@ -463,7 +463,7 @@ function DemandDetailDrawer({
                     style={{ background: '#fafafa', borderRadius: 8, padding: 8, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
                   >
                     <Typography.Text style={{ fontSize: 12 }}>
-                      {c.owner?.nickname ?? '—'} · {c.item?.title ?? '商品'}
+                      {c.owner?.nickname ?? '—'} · {c.item?.title ?? '未选商品（先沟通）'}
                     </Typography.Text>
                     <Tag style={{ marginInlineEnd: 0 }}>{contactStatusLabel(c.status)}</Tag>
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -509,7 +509,7 @@ function DemandDetailDrawer({
   );
 }
 
-/** 物主回应状态文案（08 §4）。 */
+/** 联系人回应状态文案（08 §4）。 */
 function contactStatusLabel(s: DemandContactItem['status']): string {
   return s === 'ORDERED' ? '已成交' : s === 'CLOSED' ? '已结束' : '已联系';
 }

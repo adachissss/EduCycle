@@ -251,6 +251,8 @@ export function AdminConversationDetailPage() {
               <Typography.Link onClick={() => navigate(`/admin/orders/${targetOrder.id}`)}>
                 订单：{targetOrder.orderNo || targetOrder.id}
               </Typography.Link>
+            ) : conv.sourceDemand ? (
+              <Typography.Text type="secondary">求租：{conv.sourceDemand.title}</Typography.Text>
             ) : (
               <Typography.Text type="secondary">无关联对象</Typography.Text>
             )}

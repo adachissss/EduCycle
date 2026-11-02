@@ -179,6 +179,7 @@ public class ConversationService {
                     throw new BizException(ErrorCode.CONFLICT, "该商品存在多个咨询，请从会话列表进入");
                 }
                 conv = existing.get(0);
+                bindSourceDemand(conv, req.sourceDemandId());
             } else {
                 long p1 = Math.min(me, item.getOwnerId());
                 long p2 = Math.max(me, item.getOwnerId());
@@ -198,6 +199,7 @@ public class ConversationService {
                             c.setItemId(item.getId());
                             c.setParticipant1Id(p1);
                             c.setParticipant2Id(p2);
+                            c.setSourceDemandId(sourceDemandIdOf(req.sourceDemandId()));
                             try {
                                 return conversationRepository.saveAndFlush(c);
                             } catch (DataIntegrityViolationException ex) {
@@ -208,6 +210,7 @@ public class ConversationService {
                                         .orElseThrow(() -> ex);
                             }
                         });
+                bindSourceDemand(conv, req.sourceDemandId());
             }
         } else if (Conversation.Kind.ORDER.name().equals(kind)) {
             if (!hasOrder) {
@@ -452,6 +455,25 @@ public class ConversationService {
 
     // ---------- 内部 ----------
 
+    /** 校验来源需求存在（不在这里限制状态，发起约定时由 05 统一校验）。 */
+    private Long sourceDemandIdOf(Long demandId) {
+        if (demandId == null) {
+            return null;
+        }
+        return demandRepository.findById(demandId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"))
+                .getId();
+    }
+
+    /** 商品会话固化来源需求：为空时写入，已有来源不覆盖。 */
+    private void bindSourceDemand(Conversation conv, Long demandId) {
+        if (demandId == null || conv.getSourceDemandId() != null) {
+            return;
+        }
+        conv.setSourceDemandId(sourceDemandIdOf(demandId));
+        conversationRepository.save(conv);
+    }
+
     private Conversation getParticipantConversation(long me, long conversationId) {
         Conversation conv = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "会话不存在"));
@@ -579,7 +601,7 @@ public class ConversationService {
         }
         RentalDemand d = e.demands().get(demandId);
         return d == null ? null
-                : new ConversationDto.SourceDemandRef(d.getId(), d.getTitle(), d.getStatus().name());
+                : new ConversationDto.SourceDemandRef(d.getId(), d.getTitle(), d.getStatus().name(), d.getPublisherId());
     }
 
     /** 最近一条消息；学生端 HIDDEN 消息不暴露原文（前端显示“该消息已被隐藏”）。 */

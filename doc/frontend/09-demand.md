@@ -29,8 +29,8 @@
 | `POST /api/v1/demands/{id}/submit` | 草稿提交审核 |
 | `POST /api/v1/demands/{id}/close` | 关闭 / 解决 |
 | `GET /api/v1/demands/{id}/matches` | 匹配页规则候选 |
-| `POST /api/v1/demands/{id}/contact` | 求租墙「联系」/详情页「联系 TA」（物主选择在租商品建立会话） |
-| `GET /api/v1/demands/{id}/contacts` | 详情页“回应你的物主”（发布者） |
+| `POST /api/v1/demands/{id}/contact` | 求租墙「联系」/详情页「联系 TA」（任何认证用户可直接沟通，或选带商品建立会话） |
+| `GET /api/v1/demands/{id}/contacts` | 详情页“联系你的人”（发布者） |
 | `POST /api/v1/ai/tasks`（DEMAND_MATCHING） | AI 重排（12 §3.4） |
 | `GET /api/v1/categories` / `GET /api/v1/meeting-places` | 表单数据源 |
 | `POST /api/v1/conversations`（kind=ITEM） | 候选卡片“咨询” |
@@ -45,7 +45,7 @@
 | `POST /api/v1/admin/demands/{id}/reject` | 驳回（原因必填） |
 | `POST /api/v1/admin/demands/{id}/close` | 后台关闭（原因必填） |
 | `GET /api/v1/demands/{id}/matches` | Drawer 内候选预览（只读） |
-| `GET /api/v1/demands/{id}/contacts` | Drawer 内“物主回应”列表（只读） |
+| `GET /api/v1/demands/{id}/contacts` | Drawer 内“联系人回应”列表（只读） |
 
 ## 3. 页面设计
 
@@ -98,8 +98,8 @@
   - 关闭（PENDING/ACTIVE，同 3.3）；
   - “查看匹配” → `/demands/:id/matches`；
   - 被驳回：顶部红色横幅 `reviewReason`。
-- 他人需求（需求 ACTIVE 时）：只读 + 顶部「联系 TA」（物主用自己的在租商品联系，见 3.6）；底部“去商品市场找更多”→ `/items`。
-- 本人需求：新增“回应你的物主”卡片（`GET /demands/{id}/contacts`）：物主昵称/头像、商品标题与日租、联系时间、状态（已联系/已成交/已结束）、进入会话；需求结束后仍可回溯。
+- 他人需求（需求 ACTIVE 时）：只读 + 顶部「联系 TA」（任何认证用户可联系，见 3.6）；底部“去商品市场找更多”→ `/items`。
+- 本人需求：新增“联系你的人”卡片（`GET /demands/{id}/contacts`）：联系人昵称/头像、商品标题与日租（未选商品显示“未选商品（先沟通）”）、联系时间、状态（已联系/已成交/已结束）、进入会话；需求结束后仍可回溯。
 - 404：空状态。
 
 ### 3.5 匹配页 `/demands/:id/matches`
@@ -120,10 +120,14 @@
 
 ### 3.6 联系抽屉（求租墙 / 详情页共用）
 
-- 数据：`GET /items/mine`（客户端过滤：同品类、`forRent`、`reviewStatus=APPROVED`、`availability=AVAILABLE`）。
-- 表单：商品 Select（标题 + 日租）、可选招呼语（≤500，写入会话首条消息）。
-- 空态按原因区分：无商品 → “你还没有发布商品”；同品类无商品 → 说明“只能使用与需求同品类的商品”并列出当前商品品类；同品类有商品但不可租 → 逐件列出商品与原因（草稿未提交/待审核/审核未通过/未开启出租/已被占用/租出中/已售出/已下架），提供“去我的商品”与“去发布商品”入口。
-- 提交：`POST /demands/{id}/contact` → 跳 `/conversations/{conversationId}`；已存在联系记录返回原会话（不重复创建）。
+- 权限：任何认证用户（自己发布的需求不显示入口）。
+- 数据：`GET /items/mine`（可选商品，不做品类限制；仅 `forRent`、`reviewStatus=APPROVED`、`availability=AVAILABLE` 可带）。
+- 表单：商品 Select（选填，标题 + 日租 + 品类）、招呼语（选填，≤500，写入会话首条消息）。
+- 无可用商品时：提示“可以先联系沟通；达成交易前再准备商品”，仍可提交联系（不阻塞）。
+- 提交：`POST /demands/{id}/contact {itemId?, message?}`：
+  - 不带商品 → 建立 `DEMAND` 求租沟通会话，跳 `/conversations/:id`；
+  - 带商品 → 建立 `ITEM` 商品会话；
+  - 已存在联系记录返回原会话（不重复创建）；原记录未带商品时再带商品会升级为商品会话（原沟通会话收到系统消息，求租者收到“对方选择了商品”通知）。
 - 错误：`VERIFICATION_REQUIRED` → 认证入口；`DEMAND_NOT_ACTIVE` → “该求租已结束”；`ITEM_OCCUPIED`/`ITEM_NOT_AVAILABLE` → 刷新在租商品列表。
 
 ### 3.7 管理端求租审核 `/admin/demands`
@@ -138,7 +142,7 @@
   - 需求全量字段（purpose、requiredAttrs、面交点、押金预算、有效期）；
   - 发布者信息（用户入口 `/admin/users/:id`）；
   - 匹配候选预览：`GET /demands/{id}/matches` 只读列表（标题、日租、matchReasons 摘要），用于审核参考；
-  - 物主回应：`GET /demands/{id}/contacts` 只读列表（物主、商品、状态、时间、会话入口 `/admin/conversations/:id`）；
+  - 联系人回应：`GET /demands/{id}/contacts` 只读列表（联系人、商品或“未选商品（先沟通）”、状态、时间、会话入口 `/admin/conversations/:id`）；
   - 审核信息：`reviewReason`、审核人/时间。
 - 操作成功后刷新列表 + Drawer。
 
@@ -149,9 +153,9 @@
 - 规则候选全部满足硬性条件（出租启用、可交易、日租 ≤ 预算、租期在 min/max 内、requiredAttrs 逐项满足）；缺失属性不进入候选；无匹配时明确空态，不放宽条件。
 - 软条件（押金超预算、面交点不一致）只出现在 `unmet` 提示，不拦截。
 - AI 重排只在规则候选集内；AI 失败/未配置时无感降级为规则排序。
-- 物主在求租墙/详情点「联系」→ 选在租商品 → 会话建立、求租者收到通知；重复点击返回原会话。
+- 任何认证用户在求租墙/详情点「联系」→ 可直接沟通或带商品 → 会话建立、求租者收到通知；重复点击返回原会话。
 - 非本人商品、不可租商品、非 ACTIVE 需求、自己的需求 → 明确报错；未认证先提示认证。
 - 由候选进入会话发送约定携带 `sourceDemandId`；反向联系建立的会话在头部显示“来自求租”，需求结束后显示结束横幅并禁用发起约定（仍可聊天）。
-- 任一来源求租的订单完成 → 需求 RESOLVED，其他物主会话订单自动取消并收到通知；发布者详情页“回应你的物主”显示已成交/已结束。
+- 任一来源求租的订单完成 → 需求 RESOLVED，其他联系人会话中的订单自动取消并收到通知；发布者详情页“联系你的人”显示已成交/已结束。
 - 编辑 ACTIVE 需求回到 PENDING 并有提示；驳回需求修改后可重新提交（`reviewReason` 清空）。
 - 管理端通过/驳回/关闭即时反映学生端；驳回原因必填且学生端可见。

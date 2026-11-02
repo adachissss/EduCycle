@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, Button, Card, Image, List, Space, Typography } from 'antd';
+import { Badge, Button, Card, Image, List, Space, Tag, Typography } from 'antd';
 import { RightOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { listConversations } from '@educycle/api';
@@ -147,6 +147,18 @@ function ConversationTarget({ conv }: { conv: Conversation }) {
       <Typography.Text type="secondary" ellipsis style={{ fontSize: 12, maxWidth: '100%' }}>
         订单 {conv.order.orderNo || conv.order.id}
       </Typography.Text>
+    );
+  }
+  if (conv.sourceDemand) {
+    return (
+      <Space size={6} style={{ maxWidth: '100%', minWidth: 0 }}>
+        <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+          求租
+        </Tag>
+        <Typography.Text type="secondary" ellipsis style={{ maxWidth: 220, minWidth: 0, fontSize: 12 }}>
+          {conv.sourceDemand.title}
+        </Typography.Text>
+      </Space>
     );
   }
   return null;

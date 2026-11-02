@@ -543,8 +543,8 @@ export interface DemandMatchResponse {
 
 /** POST /demands/{id}/contact */
 export interface DemandContactRequest {
-  /** 本人在租且可用、与需求同品类的商品。 */
-  itemId: string;
+  /** 可选带上的商品（本人所有、审核通过、启用出租、当前可租）；不传则先建立求租沟通会话。 */
+  itemId?: string;
   /** 可选招呼语（写入会话首条消息）。 */
   message?: string;
 }
@@ -559,12 +559,13 @@ export interface DemandContactResponse {
 export interface DemandContactItem {
   id: string;
   owner: DemandPublisher;
+  /** 联系时可选带上的商品；先沟通未选商品时为 null。 */
   item: {
     id: string;
     title: string;
     image: string | null;
     dailyRentCents: number | null;
-  };
+  } | null;
   conversationId: string;
   status: 'OPEN' | 'ORDERED' | 'CLOSED';
   orderId: string | null;
@@ -1329,12 +1330,12 @@ export interface AppealReviewRequest {
 // —— 会话（04 详情页“联系物主”；05 会话与通知） ——
 export interface Conversation {
   id: string;
-  kind: 'ITEM' | 'ORDER';
+  kind: 'ITEM' | 'ORDER' | 'DEMAND';
   partner: { id: string; nickname: string; avatarFileId: string };
   item: { id: string; title: string; imageFileId: string | null } | null;
   order: { id: string; orderNo: string; orderType: string; stage: string } | null;
-  /** 来源求租（物主主动联系求租者建立的会话）；无则缺省。 */
-  sourceDemand?: { id: string; title: string; status: DemandStatus } | null;
+  /** 来源求租（求租沟通 / 需求匹配进入的商品会话）；无则缺省。 */
+  sourceDemand?: { id: string; title: string; status: DemandStatus; publisherId: string } | null;
   /** 学生端 HIDDEN 消息 text/fileId 不下发（NON_NULL）。 */
   lastMessage: {
     id: string;
@@ -1352,6 +1353,8 @@ export interface ConversationCreateRequest {
   kind: 'ITEM' | 'ORDER';
   itemId?: string;
   orderId?: string;
+  /** 从求租匹配进入时携带，固化会话来源需求。 */
+  sourceDemandId?: string;
 }
 
 export interface ConversationListParams {
@@ -1397,19 +1400,19 @@ export interface ConversationMessageQuery {
 /** 后台会话排查列表项（双参与者）。 */
 export interface AdminConversationItem {
   id: string;
-  kind: 'ITEM' | 'ORDER';
+  kind: 'ITEM' | 'ORDER' | 'DEMAND';
   participant1: { id: string; nickname: string; avatarFileId: string };
   participant2: { id: string; nickname: string; avatarFileId: string };
   item: { id: string; title: string; imageFileId: string | null } | null;
   order: { id: string; orderNo: string; orderType: string; stage: string } | null;
-  sourceDemand?: { id: string; title: string; status: DemandStatus } | null;
+  sourceDemand?: { id: string; title: string; status: DemandStatus; publisherId: string } | null;
   lastMessage: Conversation['lastMessage'];
   status: string;
   createdAt: string;
 }
 
 export interface AdminConversationListParams {
-  kind?: 'ITEM' | 'ORDER';
+  kind?: 'ITEM' | 'ORDER' | 'DEMAND';
   participantId?: string;
   page: number;
   size: number;
