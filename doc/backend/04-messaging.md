@@ -80,7 +80,7 @@ create index idx_notification_user on notification (user_id, created_at desc);
 
 说明：
 
-- 会话参与者固定两人，`participant1_id < participant2_id` 保证唯一表示；ITEM 会话按“商品 + 两人”去重（同一咨询者对同一商品只有一个会话），ORDER 会话按订单唯一（订单创建时由 05 同事务建立）；DEMAND 会话按“需求 + 两人”唯一，无会话商品，用于求租沟通；双方可在该会话内选择商品发起约定，订单来源会话即该 DEMAND 会话（一笔交易一个会话）。
+- 会话参与者固定两人，`participant1_id < participant2_id` 保证唯一表示；ITEM 会话按“商品 + 两人”去重（同一咨询者对同一商品只有一个会话）；DEMAND 会话按“需求 + 两人”唯一，无会话商品，用于求租沟通；双方可在该会话内选择商品发起约定，订单来源会话即该 DEMAND 会话（一笔交易一个会话）。ORDER 会话为历史兼容（新流程不再创建，交易使用来源 ITEM/DEMAND 会话）。
 - `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
 - `source_demand_id`：来源求租（08 §4）；联系求租者建立的 DEMAND 会话与匹配进入的 ITEM 会话均写入，需求结束后会话仍可聊天；不能再发起约定。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
@@ -103,7 +103,7 @@ create index idx_notification_user on notification (user_id, created_at desc);
 #### POST /api/v1/conversations — 获取或创建会话
 - 请求：`{kind: ITEM|ORDER, itemId? | orderId?, sourceDemandId?}`（二选一，与 kind 匹配；ITEM 可带来源需求并固化到会话）
 - 响应：会话对象（同列表元素，`unreadCount: 0`）
-- 规则：需认证通过；ITEM 会话中商品须为 APPROVED 且非 SOLD（否则 404/ITEM_NOT_AVAILABLE）；ORDER 会话须为订单参与者；幂等（已存在则返回原会话）。
+- 规则：需认证通过；ITEM 会话中商品须为 APPROVED 且非 SOLD（否则 404/ITEM_NOT_AVAILABLE）；ORDER 会话须为订单参与者（历史兼容，新流程不再创建）；幂等（已存在则返回原会话）。
 
 #### GET /api/v1/conversations/{id}/messages — 消息查询
 - 查询参数：`beforeId`（取该 ID 更早的消息，按 ID 倒序翻页历史）、`afterId`（取该 ID 更新的消息，按 ID 正序拉新）、`limit`（≤ 50，默认 20）；两者互斥，均不传 = 最新 limit 条。
