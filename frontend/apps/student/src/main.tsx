@@ -6,8 +6,13 @@ import { App as AntdApp, ConfigProvider } from 'antd';
 import 'antd/dist/reset.css';
 import './styles/picker-mobile.css';
 import zhCN from 'antd/locale/zh_CN';
+import dayjs from 'dayjs';
+// dayjs 语言包：DatePicker 面板的月份/星期名取自 dayjs locale，缺了会回退英文（如 "Nov"）
+import 'dayjs/locale/zh-cn';
 import App from './App';
 import { queryClient } from './query';
+
+dayjs.locale('zh-cn');
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
