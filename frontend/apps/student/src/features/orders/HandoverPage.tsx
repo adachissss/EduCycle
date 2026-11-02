@@ -15,8 +15,8 @@ import {
   Typography,
   message,
 } from 'antd';
-import { ArrowLeftOutlined, RobotOutlined } from '@ant-design/icons';
-import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeftOutlined, CheckCircleOutlined, FormOutlined, RobotOutlined } from '@ant-design/icons';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   confirmHandover,
   createAiTask,
@@ -64,6 +64,7 @@ interface RowState {
  */
 export function HandoverPage() {
   const { id, kind } = useParams<{ id: string; kind: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const myId = useSession((s) => s.user?.id);
@@ -124,7 +125,9 @@ export function HandoverPage() {
   const [deductReason, setDeductReason] = useState('');
   const [showValidation, setShowValidation] = useState(false);
   const settlementRef = useRef<HTMLDivElement>(null);
+  const actionBarRef = useRef<HTMLDivElement>(null);
   const aiTimerRef = useRef<number | null>(null);
+  const focusConfirm = searchParams.get('focus') === 'confirm';
 
   /** RETURN 且押金>0：需填写押金处理明细。 */
   const depositCents = k === 'RETURN' && iAmOwner ? (order?.amounts.depositCents ?? 0) : 0;
@@ -297,6 +300,19 @@ export function HandoverPage() {
     },
   });
 
+  // 从订单详情“确认交接单”进入：自动滚动到确认操作栏
+  useEffect(() => {
+    if (!focusConfirm || !detail) return;
+    const confirmedByMe = (detail.confirmedBy ?? []).includes(myId ?? '');
+    const bothConfirmed =
+      detail.status === 'CONFIRMED' || (detail.confirmedBy ?? []).length >= 2;
+    if (detail.submittedBy === myId || confirmedByMe || bothConfirmed) return;
+    const timer = window.setTimeout(() => {
+      actionBarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [focusConfirm, detail, myId]);
+
   if (orderQ.isLoading || templateQ.isLoading || (listQ.data && detailQ.isLoading))
     return <LoadingBlock tip="交接单加载中" />;
   if (orderQ.isError || templateQ.isError)
@@ -323,6 +339,10 @@ export function HandoverPage() {
     ((detail.status === 'CONFIRMED') ||
       (detail.confirmedBy ?? []).length >= 2);
   const readOnly = detail != null && !editing;
+  const canSubmitNow = !readOnly && canSubmit && !stageMismatch;
+  const canEditRevision = !!detail && iAmSubmitter && !bothConfirmed && !editing && !stageMismatch;
+  const canConfirmNow = !!detail && !iAmSubmitter && !iConfirmed && !bothConfirmed && !stageMismatch;
+  const showActionBar = canSubmitNow || canEditRevision || canConfirmNow;
 
   const checklistForSubmit = (): HandoverChecklistItem[] =>
     allItems
@@ -403,6 +423,15 @@ export function HandoverPage() {
           showIcon
           message="等待对方确认"
           description={editing ? '修订后生成新版本，对方需重新确认。' : undefined}
+          style={{ marginBottom: 12 }}
+        />
+      )}
+      {detail && !iAmSubmitter && !iConfirmed && !bothConfirmed && (
+        <Alert
+          type="warning"
+          showIcon
+          message="对方已提交交接单，等待你确认"
+          description="核对检查项、附件与线下款项声明后确认；确认后内容冻结。"
           style={{ marginBottom: 12 }}
         />
       )}
@@ -728,38 +757,6 @@ export function HandoverPage() {
           </Space>
         </div>
 
-        {/* 操作区 */}
-        {!readOnly && canSubmit && !stageMismatch && (
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            {detail && iAmSubmitter && (
-              <Button onClick={() => setEditing(false)}>取消修订</Button>
-            )}
-            <Button type="primary" size="large" loading={submitMut.isPending} onClick={doSubmit}>
-              {detail && iAmSubmitter ? '提交修订（新版本）' : '提交交接单'}
-            </Button>
-          </div>
-        )}
-        {detail && iAmSubmitter && !bothConfirmed && !editing && !stageMismatch && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Button size="large" onClick={() => setEditing(true)}>
-              修订交接单
-            </Button>
-          </div>
-        )}
-        {detail && !iAmSubmitter && !iConfirmed && !bothConfirmed && !stageMismatch && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Popconfirm
-              title="确认交接单？"
-              description="确认后交接内容冻结，双方不可再修订。"
-              onConfirm={() => confirmMut.mutate()}
-            >
-              <Button type="primary" size="large" loading={confirmMut.isPending}>
-                确认交接单
-              </Button>
-            </Popconfirm>
-          </div>
-        )}
-
         {/* 版本列表 */}
         {(listQ.data ?? []).filter((h) => h.kind === k).length > 1 && (
           <div style={{ background: '#fff', borderRadius: 12, padding: 16 }}>
@@ -796,6 +793,50 @@ export function HandoverPage() {
         )}
       </Space>
 
+      {/* 底部固定操作栏：提交/修订/确认始终在手机首屏可达 */}
+      {showActionBar && (
+        <div
+          ref={actionBarRef}
+          style={{
+            position: 'sticky',
+            bottom: 0,
+            zIndex: 10,
+            marginTop: 12,
+            padding: '10px 14px',
+            background: 'rgba(255,255,255,0.98)',
+            border: '1px solid #f0f0f0',
+            borderRadius: 12,
+            boxShadow: '0 -4px 12px rgba(0,0,0,0.06)',
+            display: 'flex',
+            gap: 10,
+            justifyContent: 'flex-end',
+            flexWrap: 'wrap',
+          }}
+        >
+          {canSubmitNow && detail && iAmSubmitter && (
+            <Button onClick={() => setEditing(false)}>取消修订</Button>
+          )}
+          {canEditRevision && (
+            <Button onClick={() => setEditing(true)}>修订交接单</Button>
+          )}
+          {canSubmitNow && (
+            <Button type="primary" size="large" icon={<FormOutlined />} loading={submitMut.isPending} onClick={doSubmit}>
+              {detail && iAmSubmitter ? '提交修订（新版本）' : '提交交接单'}
+            </Button>
+          )}
+          {canConfirmNow && (
+            <Popconfirm
+              title="确认交接单？"
+              description="确认后交接内容冻结，双方不可再修订。"
+              onConfirm={() => confirmMut.mutate()}
+            >
+              <Button type="primary" size="large" icon={<CheckCircleOutlined />} loading={confirmMut.isPending}>
+                确认交接单
+              </Button>
+            </Popconfirm>
+          )}
+        </div>
+      )}
     </div>
   );
 }

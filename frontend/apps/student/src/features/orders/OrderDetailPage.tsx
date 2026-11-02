@@ -19,7 +19,7 @@ import {
   Typography,
   message,
 } from 'antd';
-import { ArrowLeftOutlined, MessageOutlined, WarningOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, CheckCircleOutlined, FormOutlined, MessageOutlined, WarningOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -106,6 +106,108 @@ function StageSteps({ order }: { order: OrderDetail }) {
       status={order.stage === 'COMPLETED' ? 'finish' : 'process'}
     />
   );
+}
+
+/** 订单“下一步”行动条：按阶段、交接单与本人身份给出唯一主操作（前后端同一份 allowedActions/手交数据）。 */
+interface NextStep {
+  text: string;
+  hint?: string;
+  action?: 'confirmAgreement' | 'submitHandover' | 'confirmHandover';
+  button?: string;
+  handoverKind?: string;
+}
+
+function nextStepOf(
+  order: OrderDetail,
+  handovers: HandoverListItem[],
+  myId: string | undefined,
+): NextStep | null {
+  const actions = order.allowedActions ?? [];
+  const latestOf = (kind: string) =>
+    handovers.filter((h) => h.kind === kind).sort((a, b) => b.revision - a.revision)[0];
+  const iAmOwner = order.owner.id === myId;
+
+  switch (order.stage) {
+    case 'PENDING_RESPONSE': {
+      const meConfirmed = iAmOwner ? order.agreement.ownerConfirmed : order.agreement.buyerConfirmed;
+      if (actions.includes('confirm')) {
+        return {
+          text: '下一步：确认对方发起的交易约定',
+          hint: '双方确认同一修订后商品锁定；修改约定会清空双方确认。',
+          action: 'confirmAgreement',
+          button: '确认约定',
+        };
+      }
+      return {
+        text: meConfirmed ? '已确认当前修订，等待对方确认' : '等待对方确认交易约定',
+        hint: '对方确认同一修订后锁定商品；你仍可修改或撤回。',
+      };
+    }
+    case 'AWAITING_HANDOVER': {
+      const kind = order.orderType === 'RENTAL' ? 'RENT_OUT' : 'SALE';
+      const latest = latestOf(kind);
+      if (!latest) {
+        return actions.includes('submitHandover')
+          ? {
+              text: '下一步：完成面交后提交交接单',
+              hint: '拍照留痕并填写检查项；对方确认后进入下一阶段。',
+              action: 'submitHandover',
+              button: '提交交接单',
+              handoverKind: kind,
+            }
+          : { text: '等待对方提交交接单', hint: '对方提交后你确认，交接即完成。' };
+      }
+      if (latest.status === 'SUBMITTED') {
+        return latest.submittedBy !== myId
+          ? {
+              text: '对方已提交交接单，等待你确认',
+              hint: '核对检查项与附件后确认；确认后交接内容冻结。',
+              action: 'confirmHandover',
+              button: '确认交接单',
+              handoverKind: kind,
+            }
+          : { text: '已提交交接单，等待对方确认' };
+      }
+      return { text: '交接已确认，等待阶段推进' };
+    }
+    case 'RENTING': {
+      const latest = latestOf('RETURN');
+      if (!latest) {
+        return actions.includes('submitHandover')
+          ? {
+              text: '下一步：归还时提交归还交接单',
+              hint: '归还交接双方确认后订单完成，商品按物品状态恢复。',
+              action: 'submitHandover',
+              button: '提交归还交接单',
+              handoverKind: 'RETURN',
+            }
+          : { text: '等待物主发起归还交接' };
+      }
+      if (latest.status === 'SUBMITTED' && latest.submittedBy !== myId) {
+        return {
+          text: '对方已提交归还交接单，等待你确认',
+          action: 'confirmHandover',
+          button: '确认交接单',
+          handoverKind: 'RETURN',
+        };
+      }
+      return { text: '已提交归还交接单，等待对方确认' };
+    }
+    case 'AWAITING_RETURN': {
+      const latest = latestOf('RETURN');
+      if (latest?.status === 'SUBMITTED' && latest.submittedBy !== myId) {
+        return {
+          text: '对方已提交归还交接单，等待你确认',
+          action: 'confirmHandover',
+          button: '确认交接单',
+          handoverKind: 'RETURN',
+        };
+      }
+      return { text: '等待双方确认归还交接单' };
+    }
+    default:
+      return null;
+  }
 }
 
 /** 变更提议内容摘要。 */
@@ -293,6 +395,7 @@ export function OrderDetailPage() {
         : null;
 
   const myReview = reviewsQ.data?.items.find((r) => r.reviewerNickname === myNick);
+  const nextStep = nextStepOf(order, handoversQ.data ?? [], myId);
   const openChange = (t: 'CANCEL') => {
     setChangeType(t);
     setCReason('');
@@ -331,6 +434,57 @@ export function OrderDetailPage() {
         <Card size="small" style={{ borderRadius: 12 }}>
           <StageSteps order={order} />
         </Card>
+
+        {/* ①.5 下一步行动条：首屏可见最重要的一件事 */}
+        {nextStep && !terminal && (
+          <Card
+            size="small"
+            style={{ borderRadius: 12, borderColor: '#91caff', background: '#f0f8ff' }}
+            styles={{ body: { padding: 14 } }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <Typography.Text strong style={{ fontSize: 14 }}>
+                  {nextStep.text}
+                </Typography.Text>
+                {nextStep.hint && (
+                  <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>{nextStep.hint}</div>
+                )}
+              </div>
+              {nextStep.action === 'confirmAgreement' && (
+                <Popconfirm
+                  title="确认当前修订的约定？"
+                  description="双方确认同一修订后商品锁定，请按约定时间完成面交。"
+                  onConfirm={() => orderAct.mutate({ action: 'accept' })}
+                >
+                  <Button type="primary" size="large" icon={<CheckCircleOutlined />} loading={orderAct.isPending}>
+                    确认约定
+                  </Button>
+                </Popconfirm>
+              )}
+              {nextStep.action === 'submitHandover' && nextStep.handoverKind && (
+                <Button
+                  type="primary"
+                  size="large"
+                  icon={<CheckCircleOutlined />}
+                  onClick={() => navigate(`/orders/${order.id}/handover/${nextStep.handoverKind}`)}
+                >
+                  {nextStep.button}
+                </Button>
+              )}
+              {nextStep.action === 'confirmHandover' && nextStep.handoverKind && (
+                <Button
+                  type="primary"
+                  size="large"
+                  icon={<CheckCircleOutlined />}
+                  onClick={() => navigate(`/orders/${order.id}/handover/${nextStep.handoverKind}?focus=confirm`)}
+                >
+                  确认交接单
+                </Button>
+              )}
+            </div>
+          </Card>
+        )}
 
         {/* ② 商品快照 + 金额 + 安排 */}
         <Card size="small" style={{ borderRadius: 12 }}>
@@ -418,75 +572,88 @@ export function OrderDetailPage() {
                 }
               />
             )}
-            <Space wrap size={10}>
-              {actions.includes('confirm') && (
-                <Popconfirm
-                  title="确认当前修订的约定？"
-                  description="双方确认同一修订后商品锁定，请按约定时间完成面交。"
-                  onConfirm={() => orderAct.mutate({ action: 'accept' })}
-                >
-                  <Button type="primary" loading={orderAct.isPending}>
-                    确认约定
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              {/* 主操作：实心 primary + large + 图标 */}
+              <Space wrap size={10}>
+                {actions.includes('confirm') && (
+                  <Popconfirm
+                    title="确认当前修订的约定？"
+                    description="双方确认同一修订后商品锁定，请按约定时间完成面交。"
+                    onConfirm={() => orderAct.mutate({ action: 'accept' })}
+                  >
+                    <Button type="primary" size="large" icon={<CheckCircleOutlined />} loading={orderAct.isPending}>
+                      确认约定
+                    </Button>
+                  </Popconfirm>
+                )}
+                {actions.includes('submitHandover') && handoverKind && (
+                  <Button
+                    type="primary"
+                    size="large"
+                    icon={<FormOutlined />}
+                    onClick={() => navigate(`/orders/${order.id}/handover/${handoverKind}`)}
+                  >
+                    填写{HANDOVER_KIND_META[handoverKind]?.label ?? '交接单'}
                   </Button>
-                </Popconfirm>
-              )}
-              {actions.includes('reject') && (
+                )}
+                {actions.includes('withdraw') && (
+                  <Popconfirm
+                    title="撤回该约定？"
+                    description="撤回后商品不锁定，可修改条件重新发起。"
+                    onConfirm={() => orderAct.mutate({ action: 'withdraw' })}
+                  >
+                    <Button loading={orderAct.isPending}>撤回约定</Button>
+                  </Popconfirm>
+                )}
+                <Button icon={<MessageOutlined />} onClick={goContact}>
+                  联系对方
+                </Button>
+                {order.sourceConversationId && (
+                  <Button
+                    type="text"
+                    onClick={() => navigate(`/conversations/${order.sourceConversationId}`)}
+                  >
+                    查看协商记录
+                  </Button>
+                )}
+              </Space>
+              <div style={{ flex: 1 }} />
+              {/* 破坏性操作：text + 靠右 */}
+              <Space wrap size={6}>
+                {actions.includes('reject') && (
+                  <Button
+                    type="text"
+                    danger
+                    loading={orderAct.isPending}
+                    onClick={async () => {
+                      const r = await reasonModal.open({
+                        title: '拒绝该约定',
+                        danger: true,
+                        content: '拒绝后约定不成立，对方可修改条件重新发起。',
+                      });
+                      if (r) orderAct.mutate({ action: 'reject', reason: r });
+                    }}
+                  >
+                    拒绝约定
+                  </Button>
+                )}
+                {actions.includes('proposeCancel') && (
+                  <Button type="text" danger onClick={() => openChange('CANCEL')}>
+                    申请取消
+                  </Button>
+                )}
                 <Button
+                  icon={<WarningOutlined />}
                   danger
-                  loading={orderAct.isPending}
-                  onClick={async () => {
-                    const r = await reasonModal.open({
-                      title: '拒绝该约定',
-                      danger: true,
-                      content: '拒绝后约定不成立，对方可修改条件重新发起。',
-                    });
-                    if (r) orderAct.mutate({ action: 'reject', reason: r });
-                  }}
-                >
-                  拒绝约定
-                </Button>
-              )}
-              {actions.includes('withdraw') && (
-                <Popconfirm
-                  title="撤回该约定？"
-                  description="撤回后商品不锁定，可修改条件重新发起。"
-                  onConfirm={() => orderAct.mutate({ action: 'withdraw' })}
-                >
-                  <Button loading={orderAct.isPending}>撤回约定</Button>
-                </Popconfirm>
-              )}
-              {actions.includes('proposeCancel') && (
-                <Button danger onClick={() => openChange('CANCEL')}>
-                  申请取消
-                </Button>
-              )}
-              {actions.includes('submitHandover') && handoverKind && (
-                <Button type="primary" ghost onClick={() => navigate(`/orders/${order.id}/handover/${handoverKind}`)}>
-                  填写{HANDOVER_KIND_META[handoverKind]?.label ?? '交接单'}
-                </Button>
-              )}
-              <Button icon={<MessageOutlined />} onClick={goContact}>
-                联系对方
-              </Button>
-              {order.sourceConversationId && (
-                <Button
                   type="text"
-                  onClick={() => navigate(`/conversations/${order.sourceConversationId}`)}
+                  onClick={() =>
+                    setCasePreset({ kind: 'DISPUTE', targetType: 'ORDER', targetId: order.id, summary: order.orderNo })
+                  }
                 >
-                  查看协商记录
+                  发起纠纷
                 </Button>
-              )}
-              <Button
-                icon={<WarningOutlined />}
-                danger
-                type="text"
-                onClick={() =>
-                  setCasePreset({ kind: 'DISPUTE', targetType: 'ORDER', targetId: order.id, summary: order.orderNo })
-                }
-              >
-                发起纠纷
-              </Button>
-            </Space>
+              </Space>
+            </div>
           </Card>
         )}
 
