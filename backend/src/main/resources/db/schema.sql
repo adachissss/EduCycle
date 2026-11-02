@@ -308,6 +308,8 @@ create table if not exists trade_order (
     meeting_time          timestamptz,
     return_meeting_place_id bigint references meeting_place(id),
     return_meeting_time   timestamptz,
+    effective_return_at   timestamptz,
+    effective_return_place_id bigint references meeting_place(id),
     snapshot              jsonb not null,
     idempotency_key       varchar(64) not null,
     response_deadline_at  timestamptz not null,
@@ -341,6 +343,8 @@ create table if not exists trade_order (
 );
 -- 已有库结构演进（幂等，新库建表即满足；须先于引用新列的索引）
 alter table trade_order add column if not exists source_conversation_id bigint;
+alter table trade_order add column if not exists effective_return_at timestamptz;
+alter table trade_order add column if not exists effective_return_place_id bigint references meeting_place(id);
 alter table trade_order alter column unit_price_cents drop not null;
 alter table trade_order add column if not exists agreement_revision int not null default 0;
 alter table trade_order add column if not exists owner_confirmed_at timestamptz;

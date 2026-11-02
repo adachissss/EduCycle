@@ -681,8 +681,10 @@ export interface OrderAmounts {
 export interface OrderSchedule {
   startDate: string | null;
   returnDueDate: string | null;
+  meetingPlaceId: string | null;
   meetingPlace: string | null;
   meetingTime: string | null;
+  returnMeetingPlaceId: string | null;
   returnMeetingPlace: string | null;
   returnMeetingTime: string | null;
 }
@@ -748,7 +750,7 @@ export interface OrderDetail {
   handovers: OrderHandoverInline[];
   changes: OrderChangeInline[];
   timeline: OrderEvent[];
-  /** 后端按阶段与身份给出：confirm/edit/reject/withdraw/submitHandover/proposeCancel。 */
+  /** 后端按阶段与身份给出：confirm/edit/reject/withdraw/submitHandover/requestReturnChange/proposeCancel。 */
   allowedActions: string[];
 }
 

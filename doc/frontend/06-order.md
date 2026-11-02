@@ -1,6 +1,6 @@
-# 校循环 AI 前端 · 06 订单模块（列表、详情、确认约定、取消协商）
+# 校循环 AI 前端 · 06 订单模块（列表、详情、确认约定、变更协商）
 
-阶段 C/D。覆盖范围：订单列表、订单详情（阶段步骤条、商品快照与金额、确认约定/拒绝/撤回、取消协商、交接摘要、线下结算说明、评价入口、发起纠纷）；管理端订单监控（列表/详情/异常关单）。
+阶段 C/D。覆盖范围：订单列表、订单详情（阶段步骤条、商品快照与金额、确认约定/拒绝/撤回、变更协商（取消/提前延期归还）、交接摘要、线下结算说明、评价入口、发起纠纷）；管理端订单监控（列表/详情/异常关单）。
 
 边界：订单由商品会话任一参与者（物主或买方）发送交易约定创建（抽屉与约定卡在 [05](05-messaging.md) §3.2）；本模块只消费订单视图（`GET /orders/{id}` 含 `agreement` 快照与 `initiatorId`/`initiatedBy`）。交接单页（`/orders/:id/handover/:kind`）在 [07](07-handover.md)；评价提交在订单详情内完成（数据接口属 10），用户公开评价页在 10；聊天只留痕不改订单。款项全部线下处理，无逐笔款项接口与交互。
 
@@ -25,7 +25,7 @@
 | `POST /api/v1/orders/{id}/accept`（`{revision}`） | 详情动作区“确认约定”（买卖双方均可） |
 | `POST /api/v1/orders/{id}/reject`（`{reason}`） | 详情动作区“拒绝约定”（买方） |
 | `POST /api/v1/orders/{id}/withdraw` | 详情动作区“撤回约定”（物主） |
-| `POST /api/v1/orders/changes`（`changeType: "CANCEL"`） | 详情“申请取消” |
+| `POST /api/v1/orders/changes`（`changeType: "CANCEL"` / `"RETURN_SCHEDULE"`） | 详情“申请取消” / “调整归还时间” |
 | `POST /api/v1/orders/changes/{id}/accept` / `reject` / `withdraw` | 变更协商区 |
 | `GET /api/v1/orders/{id}/handovers` | 详情交接摘要（07 负责页面） |
 | `GET /api/v1/meeting-places` | 变更提议摘要的面交点名称解析 |
@@ -72,7 +72,7 @@
 | AWAITING_HANDOVER | 未提交 | 下一步：完成面交后提交交接单 | 提交交接单 |
 | AWAITING_HANDOVER | 对方已提交、我未确认 | 对方已提交交接单，等待你确认 | 确认交接单（跳交接单页 `?focus=confirm`） |
 | AWAITING_HANDOVER | 我已提交 | 已提交交接单，等待对方确认 | 无 |
-| RENTING | 未提交归还 | 下一步：归还时提交归还交接单 | 提交归还交接单 |
+| RENTING | 未提交归还 | 下一步：归还时提交归还交接单；可调整归还时间 | 提交归还交接单（次要：调整归还时间） |
 | RENTING / AWAITING_RETURN | 对方已提交归还单 | 对方已提交归还交接单，等待你确认 | 确认交接单（跳 `?focus=confirm`） |
 
 - 判断输入仅用订单详情 `handovers`（kind/status/submittedBy）与 `allowedActions`，不新增后端接口。
@@ -90,6 +90,7 @@
 | PENDING_RESPONSE + `confirm`（买卖双方均可） | 确认约定（Popconfirm“双方确认同一修订后商品锁定，请按约定时间完成面交”）→ `accept {revision}`（取 `agreement.revision` 当前值） |
 | PENDING_RESPONSE + `reject`（非发起方） | 拒绝约定（`ReasonModal` 必填；“拒绝后约定不成立，对方可修改条件重新发起”） |
 | PENDING_RESPONSE + `withdraw`（发起方） | 撤回约定（Popconfirm；撤回后商品不锁定，可修改条件重新发起） |
+| `requestReturnChange` | 调整归还时间（租赁 RENTING 双方可见，存在待确认变更时隐藏；Modal：新归还时间、面交点、租金调整、备注） |
 | `proposeCancel` | 申请取消（Modal：原因必填；“取消需对方同意；已确认的交接/归还不受影响，商品占用将在取消后释放。”） |
 | `submitHandover` + `AWAITING_HANDOVER` | 填写交接单 → `/orders/:id/handover/SALE` 或 `/RENT_OUT` |
 | `RENTING`/`AWAITING_RETURN` | 填写归还交接单 → `/orders/:id/handover/RETURN` |
@@ -101,7 +102,7 @@
 
 - 每条：类型标签（当前仅“取消订单”）+ 状态标签（待对方确认/已接受/已拒绝/已撤回）+ 发起人 + 时间；提议摘要（CANCEL → 原因）。
 - PENDING 行动作：我是对方 → 接受（Popconfirm）/ 拒绝（原因必填）；我是提议人 → 撤回（Popconfirm）。
-- 同类型已有 PENDING 时后端拒绝（`CONFLICT` → toast“已有同类变更待处理”）。
+- 同一订单已有 PENDING 变更时后端拒绝（`ORDER_STATE_CONFLICT` → toast“已有未处理的变更”）；待确认变更存在时隐藏 `submitHandover/requestReturnChange/proposeCancel`。
 - 接受/拒绝/撤回后刷新详情与列表。
 
 **⑤ 交接区**：交接单列表（类型标签 + 版本 + 状态 + 提交人 + 时间）→ 点击行进入交接单页（07）。无交接单时按阶段显示引导（“尚未提交交接单。”/“当前阶段暂无交接单。”）。
@@ -152,7 +153,9 @@
 - 待响应订单：发起方发送/修改即确认自己那一份，对方“确认约定”调用 `accept {revision}`；任一方修改约定后旧确认清空（`QUOTE_CHANGED` 分支可见提示）；双方确认同一修订后商品 OCCUPIED。
 - 拒绝必须填原因（仅非发起方）；撤回仅发起方；两者均释放待确认态、商品不占用，拒绝/撤回后任一方可重新发起。
 - 倒计时纯展示：超时后以接口为准（自动取消可见 `CANCELLED` + 原因“超时”）。
-- 取消协商：仅 CANCEL 类型；同类型仅一个 PENDING；对方拒绝后订单状态不变；接受后订单 `CANCELLED`、占用释放。
+- 取消协商：CANCEL 类型；同一订单仅一个 PENDING；对方拒绝后订单状态不变；接受后订单 `CANCELLED`、占用释放。
+- 归还变更：RETURN_SCHEDULE 仅 `RENTING` 租赁订单；新时间早于当前生效归还时间=提前（租金调整 ≤0），晚于=延期（≥0）；双方确认后更新订单生效归还时间/地点，原约定快照不变；存在待确认归还变更时不能提交归还交接。
+- 订单详情的 `schedule.returnDueDate/returnMeetingTime/returnMeetingPlace` 使用生效归还时间；变更历史保留每次提议。
 - 争议（`dispute_flag`）期间订单不自动完成：时间线可见“争议开启”，解决后恢复。
 - 完成订单可互评、每人一次、只能评对方；评价后对方评价页聚合更新。
 - 管理端异常关单字段齐全、终态不可再操作；物品去向与资金说明在详情可查。

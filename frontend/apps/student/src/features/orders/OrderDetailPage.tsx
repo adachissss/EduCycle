@@ -126,6 +126,14 @@ function nextStepOf(
   const latestOf = (kind: string) =>
     handovers.filter((h) => h.kind === kind).sort((a, b) => b.revision - a.revision)[0];
   const iAmOwner = order.owner.id === myId;
+  const pendingChange = order.changes?.find((c) => c.status === 'PENDING');
+  if (pendingChange) {
+    const mine = pendingChange.proposedById === myId;
+    return {
+      text: mine ? '变更待对方确认' : '对方发起变更，请处理',
+      hint: '请在下方“变更协商”中确认、拒绝或撤回。',
+    };
+  }
 
   switch (order.stage) {
     case 'PENDING_RESPONSE': {
@@ -222,14 +230,18 @@ function ProposalText({ c, placeName }: { c: OrderChangeInline; placeName: (id: 
           新面交点：{placeName(String(p.meetingPlaceId ?? ''))} · 新时间：{formatDateTime(p.meetingTime as string)}
         </span>
       );
-    case 'RETURN_SCHEDULE':
+    case 'RETURN_SCHEDULE': {
+      const adj = Number(p.rentAdjustmentCents ?? 0);
+      const dir = p.direction === 'EARLY' ? '提前归还' : '延期归还';
       return (
         <span>
-          归还日期：{String(p.returnDate ?? '—')} · {placeName(String(p.returnMeetingPlaceId ?? ''))} ·{' '}
+          {dir} · 归还日期：{String(p.returnDate ?? '—')} · {placeName(String(p.returnMeetingPlaceId ?? ''))} ·{' '}
           {formatDateTime(p.returnMeetingTime as string)}
+          {adj !== 0 && ` · 租金${adj > 0 ? '补收' : '退还'} ${formatCentsYuan(Math.abs(adj))}（线下）`}
           {p.note ? ` · 备注：${String(p.note)}` : ''}
         </span>
       );
+    }
     case 'AMOUNT_ADJUST': {
       const amt = typeof p.amountCents === 'number' ? formatCentsYuan(p.amountCents as number) : '—';
       return (
@@ -304,15 +316,29 @@ export function OrderDetailPage() {
     },
   });
   // —— 变更（已锁定约定仅支持取消申请） ——
-  const [changeType, setChangeType] = useState<'CANCEL' | null>(null);
+  const [changeType, setChangeType] = useState<'CANCEL' | 'RETURN_SCHEDULE' | null>(null);
   const [cReason, setCReason] = useState('');
+  const [returnAt, setReturnAt] = useState<dayjs.Dayjs | null>(null);
+  const [returnPlaceId, setReturnPlaceId] = useState<string | undefined>(undefined);
+  const [rentAdjustmentYuan, setRentAdjustmentYuan] = useState<number | null>(0);
+  const [returnNote, setReturnNote] = useState('');
 
   const changeMut = useMutation({
-    mutationFn: (a: { action: 'propose' | 'accept' | 'reject' | 'withdraw'; change?: OrderChangeInline; reason?: string }) => {
+    mutationFn: (a: {
+      action: 'propose' | 'accept' | 'reject' | 'withdraw';
+      change?: OrderChangeInline;
+      reason?: string;
+      changeType?: 'CANCEL' | 'RETURN_SCHEDULE';
+      proposal?: Record<string, unknown>;
+    }) => {
       if (a.action === 'accept' && a.change) return acceptChange(a.change.id);
       if (a.action === 'reject' && a.change) return rejectChange(a.change.id, a.reason ?? '');
       if (a.action === 'withdraw' && a.change) return withdrawChange(a.change.id);
-      return proposeChange({ orderId: id!, changeType: 'CANCEL', proposal: { reason: cReason } });
+      return proposeChange({
+        orderId: id!,
+        changeType: a.changeType ?? 'CANCEL',
+        proposal: a.proposal ?? { reason: cReason },
+      });
     },
     onSuccess: () => {
       message.success('操作成功');
@@ -397,9 +423,38 @@ export function OrderDetailPage() {
 
   const myReview = reviewsQ.data?.items.find((r) => r.reviewerNickname === myNick);
   const nextStep = nextStepOf(order, handoversQ.data ?? [], myId);
-  const openChange = (t: 'CANCEL') => {
+  const openChange = (t: 'CANCEL' | 'RETURN_SCHEDULE') => {
     setChangeType(t);
+    if (t === 'RETURN_SCHEDULE' && order) {
+      const base = order.schedule.returnMeetingTime ? dayjs(order.schedule.returnMeetingTime) : dayjs();
+      setReturnAt(base.isAfter(dayjs()) ? base.add(1, 'day') : dayjs().add(1, 'day').hour(10).minute(0));
+      setReturnPlaceId(order.schedule.returnMeetingPlaceId ?? undefined);
+      setRentAdjustmentYuan(0);
+      setReturnNote('');
+    }
     setCReason('');
+  };
+
+  const submitChange = () => {
+    if (changeType === 'RETURN_SCHEDULE') {
+      if (!returnAt || !returnPlaceId) {
+        message.warning('请选择新的归还时间和归还面交点');
+        return;
+      }
+      changeMut.mutate({
+        action: 'propose',
+        changeType: 'RETURN_SCHEDULE',
+        proposal: {
+          returnDate: returnAt.format('YYYY-MM-DD'),
+          returnMeetingTime: returnAt.toISOString(),
+          returnMeetingPlaceId: returnPlaceId,
+          rentAdjustmentCents: Math.round((rentAdjustmentYuan ?? 0) * 100),
+          ...(returnNote.trim() ? { note: returnNote.trim() } : {}),
+        },
+      });
+      return;
+    }
+    changeMut.mutate({ action: 'propose', changeType: 'CANCEL', proposal: { reason: cReason } });
   };
 
   return (
@@ -638,6 +693,11 @@ export function OrderDetailPage() {
                     拒绝约定
                   </Button>
                 )}
+                {actions.includes('requestReturnChange') && (
+                  <Button type="text" onClick={() => openChange('RETURN_SCHEDULE')}>
+                    调整归还时间
+                  </Button>
+                )}
                 {actions.includes('proposeCancel') && (
                   <Button type="text" danger onClick={() => openChange('CANCEL')}>
                     申请取消
@@ -817,14 +877,18 @@ export function OrderDetailPage() {
 
       {reasonModal.node}
 
-      {/* 变更表单（已锁定约定仅支持取消申请） */}
+      {/* 变更表单：取消 / 提前或延期归还 */}
       <Modal
         title={changeType ? CHANGE_TYPE_META[changeType]?.label : ''}
         open={changeType != null}
         onCancel={() => setChangeType(null)}
-        onOk={() => changeMut.mutate({ action: 'propose' })}
+        onOk={submitChange}
         confirmLoading={changeMut.isPending}
         okText="提交申请"
+        okButtonProps={{
+          disabled:
+            changeType === 'RETURN_SCHEDULE' && (!returnAt || !returnPlaceId),
+        }}
       >
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
           {changeType === 'CANCEL' && (
@@ -832,6 +896,57 @@ export function OrderDetailPage() {
               <Input.TextArea value={cReason} onChange={(e) => setCReason(e.target.value)} placeholder="取消原因（必填）" rows={3} maxLength={255} />
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 取消需对方同意；已确认的交接/归还不受影响，商品占用将在取消后释放。
+              </Typography.Text>
+            </>
+          )}
+          {changeType === 'RETURN_SCHEDULE' && (
+            <>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                当前归还时间：{formatDateTime(order?.schedule.returnMeetingTime, true)}
+                {order?.schedule.returnMeetingPlace ? ` · ${order.schedule.returnMeetingPlace}` : ''}
+              </Typography.Text>
+              <div>
+                <Typography.Text strong>新的归还时间</Typography.Text>
+                <DatePicker
+                  showTime
+                  style={{ width: '100%', marginTop: 4 }}
+                  value={returnAt}
+                  onChange={setReturnAt}
+                  disabledDate={(d) => d.isBefore(dayjs().startOf('day'))}
+                  placeholder="选择新的归还日期和时间"
+                />
+              </div>
+              <Select
+                style={{ width: '100%' }}
+                placeholder="归还面交点"
+                value={returnPlaceId}
+                onChange={setReturnPlaceId}
+                loading={placesQ.isLoading}
+                options={(placesQ.data ?? []).map((p) => ({
+                  value: p.id,
+                  label: p.area ? `${p.name}（${p.area}）` : p.name,
+                }))}
+              />
+              <div>
+                <Typography.Text strong>租金调整（元）</Typography.Text>
+                <InputNumber
+                  style={{ width: '100%', marginTop: 4 }}
+                  step={1}
+                  precision={2}
+                  value={rentAdjustmentYuan}
+                  onChange={setRentAdjustmentYuan}
+                  placeholder="正数=补收，负数=退还，0=不调整"
+                />
+              </div>
+              <Input.TextArea
+                value={returnNote}
+                onChange={(e) => setReturnNote(e.target.value)}
+                placeholder="说明（选填，≤200 字）"
+                rows={2}
+                maxLength={200}
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                提前归还可填负数或 0；延期归还可填正数或 0。租金调整由双方线下处理，平台不代收。
               </Typography.Text>
             </>
           )}

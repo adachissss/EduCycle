@@ -18,7 +18,10 @@ import com.educycle.trade.domain.HandoverStatus;
 import com.educycle.trade.domain.OrderStage;
 import com.educycle.trade.domain.TradeOrder;
 import com.educycle.trade.repository.HandoverConfirmationRepository;
+import com.educycle.trade.domain.ChangeStatus;
+import com.educycle.trade.domain.ChangeType;
 import com.educycle.trade.repository.HandoverRecordRepository;
+import com.educycle.trade.repository.OrderChangeRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -36,6 +39,7 @@ import java.util.Map;
 public class HandoverService {
 
     private final HandoverRecordRepository handoverRepository;
+    private final OrderChangeRepository changeRepository;
     private final HandoverConfirmationRepository confirmationRepository;
     private final FileAttachmentRepository attachmentRepository;
     private final FileObjectRepository fileRepository;
@@ -47,6 +51,7 @@ public class HandoverService {
     private final com.educycle.ai.service.AiSuggestionService aiSuggestionService;
 
     public HandoverService(HandoverRecordRepository handoverRepository,
+                           OrderChangeRepository changeRepository,
                            HandoverConfirmationRepository confirmationRepository,
                            FileAttachmentRepository attachmentRepository,
                            FileObjectRepository fileRepository,
@@ -57,6 +62,7 @@ public class HandoverService {
                            TradeCompletionService completionService,
                            com.educycle.ai.service.AiSuggestionService aiSuggestionService) {
         this.handoverRepository = handoverRepository;
+        this.changeRepository = changeRepository;
         this.confirmationRepository = confirmationRepository;
         this.attachmentRepository = attachmentRepository;
         this.fileRepository = fileRepository;
@@ -74,6 +80,11 @@ public class HandoverService {
         TradeOrder order = orderService.requireTrader(orderId, actorId, true);
         HandoverKind kind = parseKind(req.kind());
         requireStageForKind(order, kind);
+        if (kind == HandoverKind.RETURN
+                && changeRepository.findFirstByOrderIdAndChangeTypeAndStatus(
+                        orderId, ChangeType.RETURN_SCHEDULE, ChangeStatus.PENDING).isPresent()) {
+            throw new BizException(ErrorCode.ORDER_STATE_CONFLICT, "请先处理待确认的归还变更");
+        }
         boolean isOwner = order.getOwnerId().equals(actorId);
         if (kind == HandoverKind.RETURN && isOwner && !StringUtils.hasText(req.itemState())) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "物主提交归还交接需填写商品状态");

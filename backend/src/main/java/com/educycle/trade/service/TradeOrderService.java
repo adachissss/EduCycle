@@ -399,9 +399,9 @@ public class TradeOrderService {
                 o.getInitiatorId(), o.initiatedBy(),
                 new OrderDto.Amounts(o.getUnitPriceCents(), o.getRentDays(), o.getBaseRentCents(),
                         o.getDepositCents(), totalCents(o)),
-                new OrderDto.Schedule(o.getStartDate(), o.getReturnDueDate(),
-                        placeName(o.getMeetingPlaceId()), o.getMeetingTime(),
-                        placeName(o.getReturnMeetingPlaceId()), o.getReturnMeetingTime()),
+                new OrderDto.Schedule(o.getStartDate(), effectiveReturnDate(o),
+                        o.getMeetingPlaceId(), placeName(o.getMeetingPlaceId()), o.getMeetingTime(),
+                        effectiveReturnPlaceId(o), placeName(effectiveReturnPlaceId(o)), effectiveReturnAt(o)),
                 agreement, handoverItems(o), changeItems, timeline,
                 allowedActions(o, viewerId, backend));
     }
@@ -639,6 +639,19 @@ public class TradeOrderService {
         }
     }
 
+    private static java.time.Instant effectiveReturnAt(TradeOrder o) {
+        return o.getEffectiveReturnAt() != null ? o.getEffectiveReturnAt() : o.getReturnMeetingTime();
+    }
+
+    private static Long effectiveReturnPlaceId(TradeOrder o) {
+        return o.getEffectiveReturnPlaceId() != null ? o.getEffectiveReturnPlaceId() : o.getReturnMeetingPlaceId();
+    }
+
+    private static java.time.LocalDate effectiveReturnDate(TradeOrder o) {
+        java.time.Instant at = effectiveReturnAt(o);
+        return at != null ? at.atZone(ZONE).toLocalDate() : o.getReturnDueDate();
+    }
+
     public String placeName(Long placeId) {
         if (placeId == null) {
             return null;
@@ -688,6 +701,9 @@ public class TradeOrderService {
         }
         boolean isOwner = o.getOwnerId().equals(viewerId);
         boolean isInitiator = o.getInitiatorId().equals(viewerId);
+        boolean hasPendingChange = changeRepository
+                .findFirstByOrderIdAndStatus(o.getId(), com.educycle.trade.domain.ChangeStatus.PENDING)
+                .isPresent();
         return switch (o.getStage()) {
             case PENDING_RESPONSE -> {
                 // 已确认当前修订（修改会清空）→ 不再重复确认
@@ -704,13 +720,28 @@ public class TradeOrderService {
                 }
                 yield meConfirmed ? List.of("edit") : List.of("confirm", "edit", "reject");
             }
-            case AWAITING_HANDOVER -> isOwner
-                    ? List.of("submitHandover", "proposeCancel")
-                    : List.of("proposeCancel");
-            case RENTING -> isOwner
-                    ? List.of("submitHandover", "proposeCancel")
-                    : List.of("proposeCancel");
-            case AWAITING_RETURN -> List.of("proposeCancel");
+            case AWAITING_HANDOVER -> {
+                List<String> actions = new ArrayList<>();
+                if (isOwner && !hasPendingChange) {
+                    actions.add("submitHandover");
+                }
+                if (!hasPendingChange) {
+                    actions.add("proposeCancel");
+                }
+                yield List.copyOf(actions);
+            }
+            case RENTING -> {
+                List<String> actions = new ArrayList<>();
+                if (isOwner && !hasPendingChange) {
+                    actions.add("submitHandover");
+                }
+                if (!hasPendingChange) {
+                    actions.add("requestReturnChange");
+                    actions.add("proposeCancel");
+                }
+                yield List.copyOf(actions);
+            }
+            case AWAITING_RETURN -> hasPendingChange ? List.of() : List.of("proposeCancel");
             default -> List.of();
         };
     }

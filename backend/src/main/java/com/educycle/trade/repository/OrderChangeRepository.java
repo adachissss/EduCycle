@@ -18,6 +18,8 @@ public interface OrderChangeRepository extends JpaRepository<OrderChange, Long> 
 
     Optional<OrderChange> findFirstByOrderIdAndChangeTypeAndStatus(long orderId, ChangeType type, ChangeStatus status);
 
+    Optional<OrderChange> findFirstByOrderIdAndStatus(long orderId, ChangeStatus status);
+
     /** 悲观行锁：并发 accept/reject/withdraw 串行化，防止重复生效（05 §3.4）。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from OrderChange c where c.id = :id")

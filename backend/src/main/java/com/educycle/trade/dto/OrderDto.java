@@ -54,8 +54,10 @@ public final class OrderDto {
     public record Schedule(
             LocalDate startDate,
             LocalDate returnDueDate,
+            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
             String meetingPlace,
             Instant meetingTime,
+            @JsonSerialize(using = ToStringSerializer.class) Long returnMeetingPlaceId,
             String returnMeetingPlace,
             Instant returnMeetingTime) {
     }

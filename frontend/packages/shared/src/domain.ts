@@ -241,7 +241,7 @@ export const ORDER_EVENT_META: Record<string, string> = {
 export const CHANGE_TYPE_META: Record<string, EnumMeta> = {
   CANCEL: { label: '取消订单', color: 'default' },
   RESCHEDULE: { label: '改约面交', color: 'blue' },
-  RETURN_SCHEDULE: { label: '归还安排', color: 'cyan' },
+  RETURN_SCHEDULE: { label: '归还变更', color: 'cyan' },
   AMOUNT_ADJUST: { label: '金额调整', color: 'gold' },
 };
 

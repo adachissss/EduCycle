@@ -31,6 +31,8 @@ create table if not exists trade_order (
     meeting_time          timestamptz,
     return_meeting_place_id bigint references meeting_place(id),
     return_meeting_time   timestamptz,
+    effective_return_at   timestamptz,
+    effective_return_place_id bigint references meeting_place(id),
     snapshot              jsonb not null,
     idempotency_key       varchar(64) not null,
     response_deadline_at  timestamptz not null,
@@ -98,6 +100,7 @@ create table if not exists order_change (
     responded_by  bigint references app_user(id),
     responded_at  timestamptz,
     created_at    timestamptz not null default now(),
+    constraint ck_change_type check (change_type in ('CANCEL','RESCHEDULE','RETURN_SCHEDULE','AMOUNT_ADJUST')),
     constraint ck_change_status check (status in ('PENDING','ACCEPTED','REJECTED','WITHDRAWN'))
 );
 create unique index if not exists uk_change_pending on order_change (order_id, change_type) where status = 'PENDING';
@@ -142,7 +145,7 @@ create table if not exists handover_confirmation (
 - `uk_order_idempotency (initiator_id, idempotency_key)`：幂等键归发起方。
 - `agreement_revision` / `owner_confirmed_at` / `buyer_confirmed_at`：约定修订号与双方确认时间；修改约定时修订号 +1 并清空两个确认时间。双方确认**同一修订**才锁定。
 - `snapshot`（约定快照，不被后续商品编辑覆盖）：商品与价格快照 + `snapshot.agreement`（约定条件：listPriceCents、finalPriceCents、baseRentCents、depositCents、rentDays、startDate、returnDueDate、meetingPlaceId/Time、returnMeetingPlaceId/Time、dueAtHandoverCents、dueAtReturnCents、agreementNote）。出售订单 `unit_price_cents` = 最终价；租赁订单 `unit_price_cents` 为空。
-- `order_change.proposal`：仅 CANCEL，`{reason}`。
+- `order_change.proposal`：CANCEL `{reason}`；RETURN_SCHEDULE `{direction, returnDate, returnMeetingTime, returnMeetingPlaceId, rentAdjustmentCents, note?}`。
 - `handover_record.checklist`：`[{label, result: OK|BAD|NA, note?}]`；照片/短视频经 `file_attachment`（`handover_photo` / `handover_video`，`business_id` 为交接单 ID）。
 - `handover_record.settlement_summary`：线下款项处理声明 `{offlineSettled: boolean, depositRefundCents?, depositDeductionCents?, deductionReason?}`。RETURN 且押金 > 0 时物主必填退还/扣减明细，且 `depositRefundCents + depositDeductionCents == deposit_cents`、扣减 > 0 时 `deductionReason` 必填。
 - 历史表 `fund_record` / `fund_confirmation` 保留（台账服务费的取数与历史数据），订单流程不再产生订单款项行。
@@ -216,7 +219,7 @@ stateDiagram-v2
 #### GET /api/v1/conversations/{id}/agreements — 约定记录
 - 查询参数 `page/size`；参与者。
 - 响应 `{records: Page<Summary>, currentPending: Summary|null}`；`Summary`：`{id, orderNo, orderType, stage, terms{listPriceCents, finalPriceCents, baseRentCents, depositCents, rentDays, startDate, returnDueDate, meetingPlaceId/Time, returnMeetingPlaceId/Time, dueAtHandoverCents, responseDeadlineAt, agreementNote}, itemId, itemTitle, agreementRevision, initiatorId, initiatedBy, ownerConfirmed, buyerConfirmed, locked, createdAt, allowedActions}`。
-- `allowedActions`（PENDING_RESPONSE）：发起方 `[withdraw, edit]`（对方修改导致本人确认失效时补 `confirm`），对方 `[confirm, edit, reject]`（已确认则 `[edit]`）；AWAITING_HANDOVER / RENTING / AWAITING_RETURN：双方 `[submitHandover?, proposeCancel]`（submitHandover 仅可提交方）；终态 `[]`。
+- `allowedActions`：PENDING_RESPONSE 发起方 `[withdraw, edit]`（对方修改导致本人确认失效时补 `confirm`），对方 `[confirm, edit, reject]`（已确认则 `[edit]`）；AWAITING_HANDOVER 物主 `[submitHandover, proposeCancel]`、对方 `[proposeCancel]`；RENTING 物主 `[submitHandover, requestReturnChange, proposeCancel]`、承租方 `[requestReturnChange, proposeCancel]`；AWAITING_RETURN 双方 `[proposeCancel]`；存在 PENDING 变更时隐藏 `submitHandover/requestReturnChange/proposeCancel`，由变更卡片操作；终态 `[]`。
 - `currentPending` = 该会话当前待双方确认的约定（至多 1 条）。
 
 #### GET /api/v1/admin/conversations/{id}/agreements — 后台约定记录
@@ -282,23 +285,32 @@ stateDiagram-v2
 - 确认后超过面交时间只提醒和标记待跟进，不自动视为完成、违约或无人持有物品。
 - 不提供可任意写订单状态的通用接口；每个动作有独立的业务入口与前置校验。
 
-### 3.4 订单变更（双方确认，仅 CANCEL）
+### 3.4 订单变更（双方确认：CANCEL / RETURN_SCHEDULE）
 
-#### POST /api/v1/orders/changes — 提出取消
-- 请求：`{orderId, changeType: "CANCEL", proposal: {reason?}}`
-- 响应：201 `{id, status: "PENDING"}`
-- 阶段约束：已锁定后的非终态（AWAITING_HANDOVER / RENTING / AWAITING_RETURN）；且不存在已确认交接单（否则 `ORDER_STATE_CONFLICT`，提示先处理交接）。
-- 同一订单同类型只允许一个 PENDING 提议（唯一约束），重复提议 `CONFLICT`。
-- 效果：事件 `CHANGE_PROPOSED` + 通知对方。
+#### POST /api/v1/orders/changes — 提出变更
+- 请求：`{orderId, changeType: "CANCEL"|"RETURN_SCHEDULE", proposal}`
+- `CANCEL`：`proposal:{reason?}`；阶段 AWAITING_HANDOVER / RENTING / AWAITING_RETURN；不存在已确认交接单（否则 `ORDER_STATE_CONFLICT`）。
+- `RETURN_SCHEDULE`（提前/延期归还）：仅 RENTING、租赁订单；`proposal:{returnDate:"YYYY-MM-DD", returnMeetingTime:ISO, returnMeetingPlaceId, rentAdjustmentCents, note?}`。
+  - 新归还时间必须晚于当前时间且不同于当前生效归还时间；早于当前生效时间为提前归还，`rentAdjustmentCents ≤ 0`；晚于为延期归还，`rentAdjustmentCents ≥ 0`（分，负数=退还，正数=补收，线下处理）。
+  - 归还面交点必须启用；备注 ≤200。
+- 同一订单同时只允许一条 PENDING 变更（任意类型）；重复提议 `ORDER_STATE_CONFLICT`。
+- 效果：事件 `CHANGE_PROPOSED` + 通知对方；不改订单时间/金额。
 
 #### POST /api/v1/orders/changes/{id}/accept — 对方接受
-- 仅对方（非提议人）。效果：订单 CANCELLED + 释放占用 + 商品恢复 AVAILABLE（审核状态非 APPROVED 时保持原展示规则）+ 事件 + 通知。
+- 仅对方（非提议人）。
+- `CANCEL`：订单 CANCELLED + 释放占用 + 商品恢复 AVAILABLE（审核状态非 APPROVED 时保持原展示规则）+ 事件 + 通知。
+- `RETURN_SCHEDULE`：重查仍为 RENTING；写 `trade_order.effective_return_at` / `effective_return_place_id`；原约定快照不变；事件 `CHANGE_ACCEPTED` + 通知 + 会话系统消息。
+- 新归还时间已过 → `VALIDATION_ERROR`，需重新申请。
 
 #### POST /api/v1/orders/changes/{id}/reject — 对方拒绝
-- 请求 `{reason}`；status → REJECTED + 事件 + 通知。
+- 请求 `{reason}`；status → REJECTED + 事件 + 通知；订单生效归还时间不变。
 
 #### POST /api/v1/orders/changes/{id}/withdraw — 提议人撤回
-- 仅 PENDING；status → WITHDRAWN + 事件。
+- 仅 PENDING；status → WITHDRAWN + 事件 + 通知。
+
+#### 生效归还时间
+- `effective_return_at` / `effective_return_place_id` 为空时使用约定快照的 `return_meeting_time` / `return_meeting_place_id`；确认归还变更后改用生效值。
+- 订单详情 `schedule.returnDueDate/returnMeetingTime/returnMeetingPlace/returnMeetingPlaceId` 返回生效值；交接页、下一步提示均按生效时间展示。
 
 ### 3.5 交接
 
@@ -311,6 +323,7 @@ stateDiagram-v2
 
 #### POST /api/v1/orders/{id}/handovers — 提交/修订交接单
 - 请求：`{kind: SALE|RENT_OUT|RETURN, checklist:[{label, result: OK|BAD|NA, note?}], flaws?, accessories[], fileIds[], note?, itemState?（RETURN 物主必填）, settlementSummary: {offlineSettled, depositRefundCents?, depositDeductionCents?, deductionReason?}}`
+- RETURN 存在待确认的 `RETURN_SCHEDULE` 变更 → `ORDER_STATE_CONFLICT`“请先处理待确认的归还变更”。
 - 响应：201 交接单对象
 - 阶段约束：
   - SALE：出售订单的 AWAITING_HANDOVER。

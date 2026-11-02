@@ -211,17 +211,17 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | GET | /api/v1/orders | 登录 | 我的订单：`tab?`（买方/物主分组）、`stage?` |
-| GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/约定/交接/阶段；款项线下处理无逐笔款项接口） |
+| GET | /api/v1/orders/{id} | 登录 | 详情（参与者；含商品/双方/约定/交接/阶段、生效归还时间 `schedule.returnMeetingTime/returnMeetingPlaceId`、变更历史 `changes`；款项线下处理无逐笔款项接口） |
 | POST | /api/v1/orders/{id}/accept | 登录 | 确认约定 `{revision}`：买卖双方均可；修订号过期 → `QUOTE_CHANGED`；双方确认同一修订后锁定并占用商品（超时 `ORDER_RESPONSE_EXPIRED`） |
 | POST | /api/v1/orders/{id}/reject | 登录 | 拒绝约定 `{reason}`（仅非发起方，仅 PENDING_RESPONSE） |
 | POST | /api/v1/orders/{id}/withdraw | 登录 | 撤回约定（仅发起方，仅 PENDING_RESPONSE，双方确认前） |
-| POST | /api/v1/orders/changes | 登录 | 发起取消协商 `{orderId, changeType: "CANCEL", proposal:{reason}}`（仅 CANCEL） |
-| POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受取消 |
+| POST | /api/v1/orders/changes | 登录 | 发起变更 `{orderId, changeType: "CANCEL"\|"RETURN_SCHEDULE", proposal}`：CANCEL `{reason?}`；RETURN_SCHEDULE（仅 RENTING 租赁）`{returnDate, returnMeetingTime, returnMeetingPlaceId, rentAdjustmentCents, note?}`（提前 ≤0 / 延期 ≥0；同一订单仅一条 PENDING） |
+| POST | /api/v1/orders/changes/{id}/accept | 登录 | 对方接受：CANCEL 取消订单；RETURN_SCHEDULE 更新订单生效归还时间/地点 |
 | POST | /api/v1/orders/changes/{id}/reject | 登录 | 对方拒绝 `{reason?}` |
 | POST | /api/v1/orders/changes/{id}/withdraw | 登录 | 发起方撤回 |
 | GET | /api/v1/orders/{id}/handovers | 登录 | 交接单列表 |
 | GET | /api/v1/handovers/template?orderId=&kind= | 登录 | 交接模板 `{baseChecklist[], defects[], accessories[], aiExtraItems[], shootHints[]}`（AI 建议见 §3.11） |
-| POST | /api/v1/orders/{id}/handovers | 登录 | 提交/修订交接单 `{kind: SALE\|RENT_OUT\|RETURN, checklist[], flaws?, accessories[], fileIds[], note?, itemState?: AVAILABLE\|OFF_SHELF（物主提交 RETURN 必填）, settlementSummary:{offlineSettled, depositRefundCents?, depositDeductionCents?, deductionReason?}}`（提交人自动确认；押金>0 的 RETURN 退还+扣减须等于约定押金；已确认后修订生成新版本，旧版 SUPERSEDED） |
+| POST | /api/v1/orders/{id}/handovers | 登录 | 提交/修订交接单 `{kind: SALE\|RENT_OUT\|RETURN, checklist[], flaws?, accessories[], fileIds[], note?, itemState?: AVAILABLE\|OFF_SHELF（物主提交 RETURN 必填）, settlementSummary:{offlineSettled, depositRefundCents?, depositDeductionCents?, deductionReason?}}`（提交人自动确认；押金>0 的 RETURN 退还+扣减须等于约定押金；已确认后修订生成新版本，旧版 SUPERSEDED；RETURN 有待确认归还变更 → `ORDER_STATE_CONFLICT`） |
 | GET | /api/v1/handovers/{id} | 登录 | 交接单详情（含双方确认、结算声明与附件） |
 | POST | /api/v1/handovers/{id}/confirm | 登录 | 对方确认（双方齐全 → 阶段推进/完成判定） |
 | GET | /api/v1/admin/orders | 后台 | 订单监控（阶段/状态/关键词筛选） |

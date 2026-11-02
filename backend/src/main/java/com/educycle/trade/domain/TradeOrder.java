@@ -104,6 +104,13 @@ public class TradeOrder {
     @Column(name = "return_meeting_time")
     private Instant returnMeetingTime;
 
+    /** 双方确认的归还变更；为空时使用约定快照的归还时间/地点。 */
+    @Column(name = "effective_return_at")
+    private Instant effectiveReturnAt;
+
+    @Column(name = "effective_return_place_id")
+    private Long effectiveReturnPlaceId;
+
     /** 下单快照（05 §1）：商品 + 价格 + 须知，不被后续编辑覆盖 */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false, columnDefinition = "jsonb")
