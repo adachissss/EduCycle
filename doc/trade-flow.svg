@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="1940" viewBox="0 0 1300 1940" font-family="'Noto Sans CJK SC','Noto Sans CJK','Microsoft YaHei',sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#94A3B8"/></marker></defs>
+<rect x="0" y="0" width="1300" height="1940" fill="#FFFFFF"/>
+<text x="40" y="52" font-size="30" font-weight="700" fill="#0F172A">校循环 AI · 交易全流程（从发布商品到完成）</text>
+<text x="40" y="82" font-size="15" fill="#64748B">平台不经手资金：货款、租金、押金全部线下当面结清；平台只负责状态流转、凭证留痕与评价。</text>
+<rect x="40" y="100" width="420" height="1810" rx="10" fill="#FFF8F1"/>
+<rect x="40" y="100" width="420" height="40" rx="10" fill="#FDBA74" opacity="0.55"/>
+<rect x="40" y="128" width="420" height="12" fill="#FDBA74" opacity="0.55"/>
+<text x="250.0" y="126" font-size="16" font-weight="700" fill="#EA580C" text-anchor="middle">卖方（物主）</text>
+<rect x="490" y="100" width="320" height="1810" rx="10" fill="#F5F7FF"/>
+<rect x="490" y="100" width="320" height="40" rx="10" fill="#A5B4FC" opacity="0.55"/>
+<rect x="490" y="128" width="320" height="12" fill="#A5B4FC" opacity="0.55"/>
+<text x="650.0" y="126" font-size="16" font-weight="700" fill="#4F46E5" text-anchor="middle">平台系统</text>
+<rect x="840" y="100" width="420" height="1810" rx="10" fill="#F1FBF5"/>
+<rect x="840" y="100" width="420" height="40" rx="10" fill="#86EFAC" opacity="0.55"/>
+<rect x="840" y="128" width="420" height="12" fill="#86EFAC" opacity="0.55"/>
+<text x="1050.0" y="126" font-size="16" font-weight="700" fill="#059669" text-anchor="middle">买方（承租方）</text>
+<path d="M 250.0 232.0 L 250.0 250.0 L 650.0 250.0 L 650.0 262.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 650.0 354.0 L 650.0 372.0 L 1050.0 372.0 L 1050.0 384.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 1050.0 476.0 L 1050.0 494.0 L 250.0 494.0 L 250.0 506.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 250.0 618.0 L 250.0 636.0 L 650.0 636.0 L 650.0 648.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 650.0 740.0 L 650.0 758.0 L 1050.0 758.0 L 1050.0 770.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 1050.0 862.0 L 1050.0 880.0 L 250.0 880.0 L 250.0 892.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 250.0 984.0 L 250.0 1002.0 L 650.0 1002.0 L 650.0 1014.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 650.0 1106.0 L 650.0 1136.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 650.0 1208.0 L 650.0 1238.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 650.0 1330.0 L 650.0 1360.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 650.0 1452.0 L 650.0 1470.0 L 250.0 1470.0 L 250.0 1492.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="424.0" y="1468" width="52" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="450.0" y="1484" font-size="13" fill="#475569" text-anchor="middle">出售</text>
+<path d="M 650.0 1452.0 L 650.0 1470.0 L 1050.0 1470.0 L 1050.0 1492.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="824.0" y="1468" width="52" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1"/>
+<text x="850.0" y="1484" font-size="13" fill="#475569" text-anchor="middle">租赁</text>
+<path d="M 250.0 1604.0 L 250.0 1622.0 L 650.0 1622.0 L 650.0 1684.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<path d="M 1050.0 1644.0 L 1050.0 1662.0 L 650.0 1662.0 L 650.0 1684.0" fill="none" stroke="#94A3B8" stroke-width="1.8" stroke-linejoin="round" marker-end="url(#arrow)"/>
+<rect x="60" y="140" width="380" height="92" rx="8" fill="#FFFFFF" stroke="#FDBA74" stroke-width="1.6"/>
+<circle cx="86" cy="166" r="13" fill="#EA580C"/>
+<text x="86" y="171" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="110" y="172" font-size="17" font-weight="700" fill="#0F172A">创建商品</text>
+<text x="84" y="198" font-size="13.5" fill="#475569">选品类，填属性、成色、瑕疵、配件</text>
+<text x="84" y="218" font-size="13.5" fill="#475569">设售价或日租+押金，传图后提交审核</text>
+<rect x="510" y="262" width="280" height="92" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.6"/>
+<circle cx="536" cy="288" r="13" fill="#4F46E5"/>
+<text x="536" y="293" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="560" y="294" font-size="17" font-weight="700" fill="#0F172A">平台审核</text>
+<text x="534" y="320" font-size="13.5" fill="#475569">通过 → 上架（AVAILABLE）</text>
+<text x="534" y="340" font-size="13.5" fill="#475569">未通过 → 退回修改</text>
+<rect x="860" y="384" width="380" height="92" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.6"/>
+<circle cx="886" cy="410" r="13" fill="#059669"/>
+<text x="886" y="415" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="910" y="416" font-size="17" font-weight="700" fill="#0F172A">浏览并咨询</text>
+<text x="884" y="442" font-size="13.5" fill="#475569">搜索/筛选 → 商品详情页</text>
+<text x="884" y="462" font-size="13.5" fill="#475569">在商品会话里问细节、约看</text>
+<rect x="60" y="506" width="380" height="112" rx="8" fill="#FFFFFF" stroke="#FDBA74" stroke-width="1.6"/>
+<circle cx="86" cy="532" r="13" fill="#EA580C"/>
+<text x="86" y="537" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="110" y="538" font-size="17" font-weight="700" fill="#0F172A">回复并发送约定</text>
+<text x="84" y="564" font-size="13.5" fill="#475569">答复库存与成色，协商价格和时间</text>
+<text x="84" y="584" font-size="13.5" fill="#475569">在会话内发送交易约定（租或售）</text>
+<text x="84" y="604" font-size="13.5" fill="#475569">成交价、押金/租期、面交点与时间</text>
+<rect x="510" y="648" width="280" height="92" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.6"/>
+<circle cx="536" cy="674" r="13" fill="#4F46E5"/>
+<text x="536" y="679" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="560" y="680" font-size="17" font-weight="700" fill="#0F172A">生成订单（待确认）</text>
+<text x="534" y="706" font-size="13.5" fill="#475569">PENDING_RESPONSE，24h 响应窗口</text>
+<text x="534" y="726" font-size="13.5" fill="#475569">商品仍可被别人约定，暂不占用</text>
+<rect x="860" y="770" width="380" height="92" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.6"/>
+<circle cx="886" cy="796" r="13" fill="#059669"/>
+<text x="886" y="801" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="910" y="802" font-size="17" font-weight="700" fill="#0F172A">确认约定</text>
+<text x="884" y="828" font-size="13.5" fill="#475569">确认 / 要求修改（修订+1 需重确认）</text>
+<text x="884" y="848" font-size="13.5" fill="#475569">也可以拒绝，订单直接取消</text>
+<rect x="60" y="892" width="380" height="92" rx="8" fill="#FFFFFF" stroke="#FDBA74" stroke-width="1.6"/>
+<circle cx="86" cy="918" r="13" fill="#EA580C"/>
+<text x="86" y="923" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="110" y="924" font-size="17" font-weight="700" fill="#0F172A">确认同一修订</text>
+<text x="84" y="950" font-size="13.5" fill="#475569">双方确认同一版本才生效</text>
+<text x="84" y="970" font-size="13.5" fill="#475569">改过价，之前的确认全部作废</text>
+<rect x="510" y="1014" width="280" height="92" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.6"/>
+<circle cx="536" cy="1040" r="13" fill="#4F46E5"/>
+<text x="536" y="1045" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">8</text>
+<text x="560" y="1046" font-size="17" font-weight="700" fill="#0F172A">锁定商品</text>
+<text x="534" y="1072" font-size="13.5" fill="#475569">订单 → 待交接（AWAITING_HANDOVER）</text>
+<text x="534" y="1092" font-size="13.5" fill="#475569">商品 → OCCUPIED，写占用记录</text>
+<rect x="40" y="1136" width="1220" height="72" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+<circle cx="66" cy="1162" r="13" fill="#475569"/>
+<text x="66" y="1167" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">9</text>
+<text x="90" y="1168" font-size="17" font-weight="700" fill="#0F172A">线下面交（关键一步）</text>
+<text x="64" y="1194" font-size="13.5" fill="#475569">按约定时间到面交点，当面验货、当面付款 —— 平台不经手任何资金</text>
+<rect x="40" y="1238" width="1220" height="92" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+<circle cx="66" cy="1264" r="13" fill="#475569"/>
+<text x="66" y="1269" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">10</text>
+<text x="90" y="1270" font-size="17" font-weight="700" fill="#0F172A">签署电子交接单</text>
+<text x="64" y="1296" font-size="13.5" fill="#475569">任一方提交：检查项逐条勾选 + 瑕疵/配件 + 现场照片或视频 + 线下结算声明</text>
+<text x="64" y="1316" font-size="13.5" fill="#475569">对方确认后冻结；确认前可改，改后需重新确认</text>
+<rect x="510" y="1360" width="280" height="92" rx="8" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.6"/>
+<circle cx="536" cy="1386" r="13" fill="#4F46E5"/>
+<text x="536" y="1391" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">11</text>
+<text x="560" y="1392" font-size="17" font-weight="700" fill="#0F172A">平台判定</text>
+<text x="534" y="1418" font-size="13.5" fill="#475569">出售：SALE 交接确认 → 订单完成</text>
+<text x="534" y="1438" font-size="13.5" fill="#475569">租赁：RENT_OUT 交接确认 → 进入租期</text>
+<rect x="60" y="1492" width="380" height="112" rx="8" fill="#FFFFFF" stroke="#FDBA74" stroke-width="1.6"/>
+<circle cx="86" cy="1518" r="13" fill="#EA580C"/>
+<text x="86" y="1523" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">A</text>
+<text x="110" y="1524" font-size="17" font-weight="700" fill="#0F172A">出售 SALE</text>
+<text x="84" y="1550" font-size="13.5" fill="#475569">订单 COMPLETED</text>
+<text x="84" y="1570" font-size="13.5" fill="#475569">商品 → SOLD，释放占用</text>
+<text x="84" y="1590" font-size="13.5" fill="#475569">不再重新上架</text>
+<rect x="860" y="1492" width="380" height="152" rx="8" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.6"/>
+<circle cx="886" cy="1518" r="13" fill="#059669"/>
+<text x="886" y="1523" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">B</text>
+<text x="910" y="1524" font-size="17" font-weight="700" fill="#0F172A">租赁 RENTAL</text>
+<text x="884" y="1550" font-size="13.5" fill="#475569">租出确认 → RENTING（RENTING_OUT）</text>
+<text x="884" y="1570" font-size="13.5" fill="#475569">到期：物主提交归还交接</text>
+<text x="884" y="1590" font-size="13.5" fill="#475569">押金按退还/扣减申报，两者之和=押金</text>
+<text x="884" y="1610" font-size="13.5" fill="#475569">承租方确认 → COMPLETED</text>
+<text x="884" y="1630" font-size="13.5" fill="#475569">商品按去向恢复上架或下架</text>
+<rect x="40" y="1684" width="1220" height="72" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.6"/>
+<circle cx="66" cy="1710" r="13" fill="#475569"/>
+<text x="66" y="1715" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">12</text>
+<text x="90" y="1716" font-size="17" font-weight="700" fill="#0F172A">双方互评</text>
+<text x="64" y="1742" font-size="13.5" fill="#475569">订单完成后互评：每人每单一次，对象只能是对方</text>
+<rect x="40" y="1796" width="1220" height="104" rx="8" fill="#FFFBEB" stroke="#FCD34D"/>
+<text x="60" y="1822" font-size="14" font-weight="700" fill="#92400E">分支与例外</text>
+<text x="60" y="1846" font-size="13" fill="#78350F">· 拒绝 / 撤回 / 24h 未确认 → 订单取消，商品恢复可售</text>
+<text x="60" y="1865" font-size="13" fill="#78350F">· 已锁定之后可发起取消，须对方同意才生效</text>
+<text x="60" y="1884" font-size="13" fill="#78350F">· 出现争议 → dispute_flag 暂停自动完成，转案件处理；管理员可异常关闭</text>
+</svg>
