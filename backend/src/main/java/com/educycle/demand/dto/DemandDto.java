@@ -29,6 +29,8 @@ public final class DemandDto {
             Map<String, String> requiredAttrs,
             Long depositBudgetCents,
             @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
+            /** 自定义面交点偏好（≤ 40 字）；与 meetingPlaceId 二选一，id 优先。 */
+            @Size(max = 40) String meetingPlaceText,
             Boolean submit) {
     }
 
@@ -67,6 +69,8 @@ public final class DemandDto {
             Long maxDailyRentCents,
             Map<String, String> requiredAttrs,
             Long depositBudgetCents,
+            @JsonSerialize(using = ToStringSerializer.class) Long meetingPlaceId,
+            String meetingPlaceText,
             String meetingPlaceName,
             Instant expiresAt,
             String status,

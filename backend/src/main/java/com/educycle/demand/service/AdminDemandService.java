@@ -75,10 +75,12 @@ public class AdminDemandService {
         RentalDemand demand = demandRepository.findById(demandId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"));
         AppUser publisher = userRepository.findById(demand.getPublisherId()).orElse(null);
-        String placeName = demand.getMeetingPlaceId() == null ? null
+        String placeName = demand.getMeetingPlaceText() != null && !demand.getMeetingPlaceText().isBlank()
+                ? demand.getMeetingPlaceText()
+                : (demand.getMeetingPlaceId() == null ? null
                 : meetingPlaceRepository.findById(demand.getMeetingPlaceId())
                         .map(MeetingPlace::getName)
-                        .orElse(null);
+                        .orElse(null));
         String reviewerName = demand.getReviewedBy() == null ? null
                 : userRepository.findById(demand.getReviewedBy()).map(AppUser::getNickname).orElse(null);
         return new DemandDto.AdminDetailResponse(

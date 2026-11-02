@@ -67,6 +67,10 @@ public class RentalDemand {
     @Column(name = "meeting_place_id")
     private Long meetingPlaceId;
 
+    /** 学生自行填写的偏好面交地点；与 meetingPlaceId 二选一。 */
+    @Column(name = "meeting_place_text", length = 40)
+    private String meetingPlaceText;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private DemandStatus status = DemandStatus.DRAFT;

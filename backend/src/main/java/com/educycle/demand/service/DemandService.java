@@ -324,13 +324,10 @@ public class DemandService {
         demand.setMaxDailyRentCents(req.maxDailyRentCents());
         demand.setRequiredAttrs(stringAttrs(req.requiredAttrs()));
         demand.setDepositBudgetCents(req.depositBudgetCents());
-        demand.setMeetingPlaceId(req.meetingPlaceId());
+        applyMeetingPlace(demand, req);
         validateDates(demand);
         validateAttrs(category, demand.getRequiredAttrs());
         validateDepositBudget(demand);
-        if (demand.getMeetingPlaceId() != null) {
-            requireMeetingPlace(demand.getMeetingPlaceId());
-        }
         // 有效期随租期变化重算：return_date + 7 天
         demand.setExpiresAt(demand.getReturnDate().plusDays(7).atStartOfDay(ZONE).toInstant());
     }
@@ -429,6 +426,22 @@ public class DemandService {
         }
     }
 
+    /** 面交点偏好（选填）：平台面交点 id 或自定义文本，id 优先。 */
+    private void applyMeetingPlace(RentalDemand demand, DemandDto.CreateRequest req) {
+        if (req.meetingPlaceId() != null) {
+            requireMeetingPlace(req.meetingPlaceId());
+            demand.setMeetingPlaceId(req.meetingPlaceId());
+            demand.setMeetingPlaceText(null);
+            return;
+        }
+        String text = req.meetingPlaceText() == null ? "" : req.meetingPlaceText().trim();
+        if (text.length() > 40) {
+            throw new BizException(ErrorCode.VALIDATION_ERROR, "面交点偏好不超过 40 字");
+        }
+        demand.setMeetingPlaceId(null);
+        demand.setMeetingPlaceText(text.isEmpty() ? null : text);
+    }
+
     private DemandDto.ListItem toListItem(RentalDemand d) {
         Category category = categoryRepository.findById(d.getCategoryId()).orElse(null);
         AppUser publisher = userRepository.findById(d.getPublisherId()).orElse(null);
@@ -449,16 +462,19 @@ public class DemandService {
     private DemandDto.DetailResponse toDetail(RentalDemand d) {
         Category category = categoryRepository.findById(d.getCategoryId()).orElse(null);
         AppUser publisher = userRepository.findById(d.getPublisherId()).orElse(null);
-        String placeName = d.getMeetingPlaceId() == null ? null
+        String placeName = d.getMeetingPlaceText() != null && !d.getMeetingPlaceText().isBlank()
+                ? d.getMeetingPlaceText()
+                : (d.getMeetingPlaceId() == null ? null
                 : meetingPlaceRepository.findById(d.getMeetingPlaceId())
                         .map(com.educycle.infrastructure.platform.domain.MeetingPlace::getName)
-                        .orElse(null);
+                        .orElse(null));
         return new DemandDto.DetailResponse(
                 String.valueOf(d.getId()), d.getTitle(), d.getPurpose(),
                 d.getCategoryId() == null ? null : String.valueOf(d.getCategoryId()),
                 category == null ? "" : category.getName(),
                 d.getStartDate(), d.getReturnDate(), d.getMaxDailyRentCents(),
-                stringAttrs(d.getRequiredAttrs()), d.getDepositBudgetCents(), placeName,
+                stringAttrs(d.getRequiredAttrs()), d.getDepositBudgetCents(),
+                d.getMeetingPlaceId(), d.getMeetingPlaceText(), placeName,
                 d.getExpiresAt(), d.getStatus().name(), d.getReviewReason(),
                 publisher == null ? null
                         : new DemandDto.Publisher(String.valueOf(publisher.getId()),
