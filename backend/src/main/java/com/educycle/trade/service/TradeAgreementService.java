@@ -194,6 +194,12 @@ public class TradeAgreementService {
         if (demandId != null) {
             demandContactPort.bindItem(demandId, ownerId, item.getId());
         }
+        // 求租会话的优先商品更新为实际成交商品，会话头部/后续修改保持一致
+        if (conv.getKind() == Conversation.Kind.DEMAND
+                && (conv.getItemId() == null || !conv.getItemId().equals(item.getId()))) {
+            conv.setItemId(item.getId());
+            conversationRepository.save(conv);
+        }
 
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("orderType", type.name());

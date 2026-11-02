@@ -210,7 +210,7 @@ create table if not exists conversation (
     constraint ck_conv_ref check (
         (kind = 'ITEM' and item_id is not null and order_id is null)
         or (kind = 'ORDER' and order_id is not null and item_id is null)
-        or (kind = 'DEMAND' and item_id is null and order_id is null and source_demand_id is not null)
+        or (kind = 'DEMAND' and order_id is null and source_demand_id is not null)
     )
 );
 -- 已有库结构演进（幂等）：会话来源求租 / 求租沟通会话（无商品，等选定商品后再谈交易）
@@ -222,7 +222,7 @@ alter table conversation drop constraint if exists ck_conv_ref;
 alter table conversation add constraint ck_conv_ref check (
     (kind = 'ITEM' and item_id is not null and order_id is null)
     or (kind = 'ORDER' and order_id is not null and item_id is null)
-    or (kind = 'DEMAND' and item_id is null and order_id is null and source_demand_id is not null)
+    or (kind = 'DEMAND' and order_id is null and source_demand_id is not null)
 );
 create unique index if not exists uk_conv_item on conversation (item_id, participant1_id, participant2_id) where kind = 'ITEM';
 create unique index if not exists uk_conv_order on conversation (order_id) where kind = 'ORDER';

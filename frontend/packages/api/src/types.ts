@@ -1355,7 +1355,8 @@ export interface Conversation {
 }
 
 export interface ConversationCreateRequest {
-  kind: 'ITEM' | 'ORDER';
+  /** DEMAND：求租发布者从匹配发起，需 itemId + sourceDemandId。 */
+  kind: 'ITEM' | 'ORDER' | 'DEMAND';
   itemId?: string;
   orderId?: string;
   /** 从求租匹配进入时携带，固化会话来源需求。 */

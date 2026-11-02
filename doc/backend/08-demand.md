@@ -1,6 +1,6 @@
 # 校循环 AI 后端 · 08 求租与匹配模块
 
-模块包 `com.educycle.demand`。职责：求租需求发布、审核、有效期管理、规则匹配候选商品、求租联系（任何认证用户可先沟通或带商品联系）与成交联动。
+模块包 `com.educycle.demand`。职责：求租需求发布、审核、有效期管理、规则匹配候选商品、求租联系（任何认证用户可直接沟通）与成交联动。
 
 边界：根据 catalog 的真实可用商品推荐；不直接创建虚拟库存；候选不锁定物品，物主发送约定时由 05 重新校验，双方确认同一修订后占用。
 
@@ -63,7 +63,7 @@ create index idx_contact_demand on demand_contact (demand_id, status);
 - `expires_at`：有效期 = `return_date + 7 天`（创建时计算）；定时任务（01）将过期的 ACTIVE 需求置 EXPIRED。
 - 状态流转：DRAFT →（提交）PENDING →（通过）ACTIVE → RESOLVED / CLOSED / EXPIRED；PENDING →（驳回）DRAFT（`reviewReason` 落库，可修改后重新提交）；ACTIVE →（发布者修改）PENDING 重新审核。
 - `demand_contact`：认证用户在求租墙/详情主动联系求租者的记录；`uk_contact_demand_owner` 保证一个人对一条需求只有一条记录/一个会话，不同联系人各自独立。`item_id` 可选：联系时可不带商品先沟通。状态：OPEN 已联系 / ORDERED 该联系人成交 / CLOSED 需求已由其他人解决。
-- `conversation.source_demand_id`：会话来源需求；`kind=DEMAND` 为求租沟通会话（无会话商品，可先聊；约定在同一会话内选商品），`kind=ITEM` 为商品会话（商品咨询/匹配进入）。需求结束后仍可聊天，但不能再发起约定。
+- `conversation.source_demand_id`：会话来源需求；`kind=DEMAND` 为求租沟通会话（`item_id` 为可选优先商品；约定在同一会话内选商品），`kind=ITEM` 为商品会话（商品咨询进入）。需求结束后仍可聊天，但不能再发起约定。
 - 由需求创建的订单在 `trade_order.source_demand_id` 留痕；订单完成时自动联动需求结束（§3.3）。
 
 ## 2. 接口
@@ -157,6 +157,7 @@ create index idx_contact_demand on demand_contact (demand_id, status);
 - 发起约定时携带 `sourceDemandId`（或会话已绑定来源需求），05 校验需求为 ACTIVE、未过期且发布者为买方；需求已结束 → `DEMAND_NOT_ACTIVE`（文案区分已成交/已过期）。
 - 联系不要求带商品：统一建立 `DEMAND` 求租沟通会话；`itemId` 仅作为联系意向记录。发起约定时在会话内选择商品，订单的 `source_conversation_id` 指向该 `DEMAND` 会话，商品通过 `trade_order.item_id` 落单。
 - 一个联系人对一条需求只有一个联系记录与一个 `DEMAND` 会话（`uk_contact_demand_owner`）；同一需求内的沟通、约定、订单都在这一个会话里，不再新建商品会话。点击候选/联系不会改变需求状态。
+- 正向匹配：发布者从匹配候选「联系协商」时创建/复用 `DEMAND` 会话（`kind=DEMAND`，携带 `sourceDemandId` 与 `itemId` 作为优先商品）；若同一需求同一物主已有反向联系会话，则复用同一会话并更新优先商品，不新建 `ITEM` 会话。
 
 ### 3.1 需求结束联动（订单 COMPLETED 且来源需求非空）
 

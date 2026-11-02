@@ -752,7 +752,7 @@ export function ConversationDetailPage() {
           onClose={() => setAgreementOpen(false)}
           conversationId={id!}
           conversationKind={isDemandConv ? 'DEMAND' : 'ITEM'}
-          item={isItemConv && itemRef ? { id: itemRef.id, title: itemRef.title } : null}
+          item={itemRef ? { id: itemRef.id, title: itemRef.title } : null}
           editing={editingAgreement}
           sourceDemandId={demandIdParam ?? sourceDemand?.id}
           onChanged={onTradeChanged}

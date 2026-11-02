@@ -6,6 +6,7 @@ import com.educycle.catalog.domain.Availability;
 import com.educycle.catalog.domain.Item;
 import com.educycle.catalog.domain.ReviewStatus;
 import com.educycle.catalog.repository.ItemRepository;
+import com.educycle.demand.domain.DemandStatus;
 import com.educycle.demand.domain.RentalDemand;
 import com.educycle.demand.repository.RentalDemandRepository;
 import com.educycle.infrastructure.audit.AuditActions;
@@ -38,6 +39,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -211,6 +214,57 @@ public class ConversationService {
                             }
                         });
                 bindSourceDemand(conv, req.sourceDemandId());
+            }
+        } else if (Conversation.Kind.DEMAND.name().equals(kind)) {
+            if (!hasItem || req.sourceDemandId() == null) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "DEMAND 会话需 itemId 与 sourceDemandId");
+            }
+            RentalDemand demand = demandRepository.findById(req.sourceDemandId())
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "求租需求不存在"));
+            if (!demand.getPublisherId().equals(me)) {
+                throw new BizException(ErrorCode.FORBIDDEN, "只有求租发布者可从匹配发起会话");
+            }
+            if (demand.getStatus() != DemandStatus.ACTIVE || !demand.getExpiresAt().isAfter(Instant.now())) {
+                throw new BizException(ErrorCode.DEMAND_NOT_ACTIVE, "该求租已结束，不能再发起会话");
+            }
+            Item item = itemRepository.findById(req.itemId())
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
+            if (item.getOwnerId().equals(me)) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "不能联系自己的商品");
+            }
+            if (item.getReviewStatus() != ReviewStatus.APPROVED) {
+                throw new BizException(ErrorCode.NOT_FOUND, "商品不存在");
+            }
+            if (!Boolean.TRUE.equals(item.getForRent())) {
+                throw new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品不支持出租");
+            }
+            if (item.getAvailability() != Availability.AVAILABLE) {
+                throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用或不可租");
+            }
+            long p1 = Math.min(me, item.getOwnerId());
+            long p2 = Math.max(me, item.getOwnerId());
+            conv = conversationRepository
+                    .findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
+                            Conversation.Kind.DEMAND, demand.getId(), p1, p2)
+                    .orElseGet(() -> {
+                        Conversation c = new Conversation();
+                        c.setKind(Conversation.Kind.DEMAND);
+                        c.setSourceDemandId(demand.getId());
+                        c.setItemId(item.getId());
+                        c.setParticipant1Id(p1);
+                        c.setParticipant2Id(p2);
+                        try {
+                            return conversationRepository.saveAndFlush(c);
+                        } catch (DataIntegrityViolationException ex) {
+                            return conversationRepository
+                                    .findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
+                                            Conversation.Kind.DEMAND, demand.getId(), p1, p2)
+                                    .orElseThrow(() -> ex);
+                        }
+                    });
+            if (conv.getItemId() == null || !conv.getItemId().equals(item.getId())) {
+                conv.setItemId(item.getId());
+                conversationRepository.save(conv);
             }
         } else if (Conversation.Kind.ORDER.name().equals(kind)) {
             if (!hasOrder) {

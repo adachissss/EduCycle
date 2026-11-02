@@ -246,8 +246,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 |---|---|---|---|
 | GET | /api/v1/conversations | 登录 | 我的会话列表（按最近消息排序，含未读数） |
 | GET | /api/v1/conversations/unread-count | 登录 | 全局未读 `{count, conversationCount}`（角标轮询，非各会话之和的重复统计；口径：对方发送 + VISIBLE + 超过已读游标） |
-| POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER, itemId?, orderId?, sourceDemandId?}`（ITEM 按“商品+两人”去重，ORDER 按订单；ITEM 可带来源需求并固化到会话） |
-| GET | /api/v1/conversations/{id} | 登录 | 会话详情（`kind: ITEM\|ORDER\|DEMAND`、对方/关联对象/来源求租 `sourceDemand{id,title,status,publisherId}`/最近一条/未读数）；非参与者 → 404 |
+| POST | /api/v1/conversations | 登录 | 获取或创建会话（幂等）`{kind: ITEM\|ORDER\|DEMAND, itemId?, orderId?, sourceDemandId?}`：ITEM 按“商品+两人”去重；DEMAND 仅求租发布者从匹配创建（需 itemId + sourceDemandId，itemId 为优先商品，按“需求+两人”去重）；ORDER 为历史兼容 |
+| GET | /api/v1/conversations/{id} | 登录 | 会话详情（`kind: ITEM\|ORDER\|DEMAND`、`item` 为商品/求租优先商品、来源求租 `sourceDemand{id,title,status,publisherId}`、最近一条、未读数）；非参与者 → 404 |
 | GET | /api/v1/conversations/{id}/messages | 登录 | 消息：`beforeId?` 翻历史 / `afterId?` 拉新 / `limit≤50`（缺省最新）；`{messages[], hasMoreOlder}`，HIDDEN 消息省略 text/fileId 并带 `hidden:true` |
 | POST | /api/v1/conversations/{id}/messages | 登录 | 发消息 `{text≤2000?, fileId?, clientMsgId}`（text 与 fileId 二选一）→ 201；同 clientMsgId 重发 → 200 原消息 |
 | POST | /api/v1/conversations/{id}/read | 登录 | 已读 `{messageId}` → 204 |
