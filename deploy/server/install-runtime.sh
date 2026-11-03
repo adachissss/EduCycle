@@ -9,7 +9,7 @@ source /etc/os-release
 [[ "$ID" = ubuntu && "$VERSION_ID" = 24.04 ]] || { echo '需要 Ubuntu 24.04' >&2; exit 1; }
 
 apt-get update
-apt-get -y upgrade
+apt-get -y --with-new-pkgs upgrade
 apt-get install -y ca-certificates curl gnupg git openssl python3 unzip \
   openjdk-21-jdk-headless nginx ufw fail2ban unattended-upgrades
 
