@@ -1,0 +1,35 @@
+[Unit]
+Description=EduCycle backend
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=educycle
+Group=educycle
+WorkingDirectory=/srv/educycle/app
+EnvironmentFile=/etc/educycle/runtime.env
+EnvironmentFile=/etc/educycle/backend.env
+ExecStart=/usr/bin/java -Xms128m -Xmx1536m -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true -jar /srv/educycle/app/educycle-backend-0.1.0.jar
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+SuccessExitStatus=143
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/srv/educycle/data/files
+MemoryMax=2G
+TasksMax=256
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
