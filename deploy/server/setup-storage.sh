@@ -49,7 +49,8 @@ path.chmod(0o640)
 PY
 
 # 无域名、应用未部署时使用标准 503 响应，不提供默认欢迎页。
-cat > /etc/nginx/sites-available/educycle <<'EOF'
+if [[ ! -f /etc/nginx/sites-available/educycle ]]; then
+  cat > /etc/nginx/sites-available/educycle <<'EOF'
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
@@ -57,6 +58,7 @@ server {
     location / { return 503; }
 }
 EOF
+fi
 ln -sfn /etc/nginx/sites-available/educycle /etc/nginx/sites-enabled/educycle
 rm -f /etc/nginx/sites-enabled/default
 nginx -t

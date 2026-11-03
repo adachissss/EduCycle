@@ -22,7 +22,12 @@ done
 [[ "$ready" = 1 ]] || { journalctl -u educycle-backend -n 40 --no-pager; exit 1; }
 
 install -d -m 0755 /var/lib/letsencrypt/.well-known/acme-challenge
-install -m 0644 -o root -g root "$SCRIPT_DIR/nginx-site.conf" /etc/nginx/sites-available/educycle
+install -m 0644 -o root -g root "$SCRIPT_DIR/nginx-app.conf" /etc/nginx/snippets/educycle-app.conf
+site_config=nginx-site.conf
+if [[ -s /etc/letsencrypt/live/xixixi.site/fullchain.pem ]]; then
+  site_config=nginx-https.conf
+fi
+install -m 0644 -o root -g root "$SCRIPT_DIR/$site_config" /etc/nginx/sites-available/educycle
 nginx -t
 systemctl reload nginx
 echo 'EDUCYCLE_APP_READY'

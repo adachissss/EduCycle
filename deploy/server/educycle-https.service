@@ -1,0 +1,9 @@
+[Unit]
+Description=Configure EduCycle HTTPS when DNS is ready
+After=network-online.target nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /usr/local/lib/educycle-server/configure-https.sh
+SuccessExitStatus=75
