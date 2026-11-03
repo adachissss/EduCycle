@@ -16,10 +16,8 @@ install -d -m 2750 -o "$DEPLOY_USER" -g educycle /srv/educycle/app
 install -d -m 2750 -o "$DEPLOY_USER" -g www-data /srv/educycle/www
 install -d -m 0750 -o root -g educycle /srv/educycle/data /etc/educycle
 install -d -m 2770 -o educycle -g educycle /srv/educycle/data/files
-# 容器入口负责设置数据库子目录的属主；已有数据库目录不改权限。
-if [[ ! -d /srv/educycle/data/postgres ]]; then
-  install -d -m 0700 -o root -g root /srv/educycle/data/postgres
-fi
+# postgres:18 的 postgres 用户为 UID/GID 999，需要能遍历挂载根目录。
+install -d -m 0700 -o 999 -g 999 /srv/educycle/data/postgres
 install -m 0644 "$SCRIPT_DIR/compose.yml" /etc/educycle/compose.yml
 install -m 0644 "$SCRIPT_DIR/init-postgres.sh" /etc/educycle/init-postgres.sh
 
