@@ -15,6 +15,10 @@
  *   --app <student|admin>   目标应用（决定 origin 与默认账号）
  *   --user <username>       登录账号（student 默认 stu_smoke，admin 默认 admin）
  *   --pass <password>       密码（默认 Test123456）
+ *   --origin <url>          页面来源地址（用于远程部署验证）
+ *   --api-origin <url>      API 来源地址（远程默认与页面相同）
+ *   --session-file <file>   从私有 JSON 文件读取令牌，不执行登录
+ *   --anonymous             匿名访问，不注入登录态
  *   --path <path>           应用内路径，默认 /
  *   --shot <file>           截图输出路径（必填）
  *   --full-page             整页截图
@@ -25,6 +29,7 @@
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import fs from 'node:fs';
 
 // 定位全局 playwright（node 可执行文件上级的 lib/node_modules）
 const globalModules = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules');
@@ -49,11 +54,13 @@ const APPS = {
   admin: { origin: 'http://127.0.0.1:5184', base: '/admin', sessionKey: 'educycle.admin.session', defaultUser: 'admin' },
 };
 
-const app = APPS[get('--app', '')];
-if (!app) {
+const appConfig = APPS[get('--app', '')];
+if (!appConfig) {
   console.error('用法：ui-shot.mjs --app <student|admin> --path <path> --shot <file> [...]');
   process.exit(2);
 }
+const app = { ...appConfig, origin: get('--origin', appConfig.origin).replace(/\/$/, '') };
+const apiOrigin = get('--api-origin', has('--origin') ? app.origin : 'http://127.0.0.1:8080').replace(/\/$/, '');
 const user = get('--user', app.defaultUser);
 const pass = get('--pass', 'Test123456');
 const shotPath = get('--shot', '');
@@ -69,18 +76,29 @@ const cdp = get('--cdp', null);
 const targetPath = get('--path', '/');
 const targetUrl = `${app.origin}${app.base}${targetPath}`;
 
-// API 登录取 token（两种模式都先取，CDP 模式用于刷新过期会话）
-const loginRes = await fetch('http://127.0.0.1:8080/api/v1/auth/login', {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ username: user, password: pass }),
-});
-if (!loginRes.ok) {
-  console.error(`登录失败 ${user}: ${loginRes.status} ${await loginRes.text()}`);
-  process.exit(1);
+let sessionValue = null;
+if (!has('--anonymous')) {
+  let tokens;
+  if (has('--session-file')) {
+    tokens = JSON.parse(fs.readFileSync(get('--session-file'), 'utf8'));
+  } else {
+    const loginRes = await fetch(`${apiOrigin}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: user, password: pass }),
+    });
+    if (!loginRes.ok) {
+      console.error(`登录失败 ${user}: ${loginRes.status} ${await loginRes.text()}`);
+      process.exit(1);
+    }
+    tokens = await loginRes.json();
+  }
+  const { accessToken, refreshToken, accessExpiresAt } = tokens;
+  if (!accessToken || !refreshToken || !accessExpiresAt) {
+    throw new Error('登录会话缺少必要令牌字段');
+  }
+  sessionValue = JSON.stringify({ accessToken, refreshToken, accessExpiresAt });
 }
-const { accessToken, refreshToken, accessExpiresAt } = await loginRes.json();
-const sessionValue = JSON.stringify({ accessToken, refreshToken, accessExpiresAt });
 
 const errors = [];
 let browser;
@@ -98,7 +116,7 @@ try {
     viewport: { width: vw, height: vh },
     storageState: {
       cookies: [],
-      origins: [{ origin: app.origin, localStorage: [{ name: app.sessionKey, value: sessionValue }] }],
+      origins: sessionValue ? [{ origin: app.origin, localStorage: [{ name: app.sessionKey, value: sessionValue }] }] : [],
     },
   });
 
@@ -113,15 +131,18 @@ try {
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 
   // 3. 打开目标页。CDP 模式先落到应用根路径注入 token（SPA 登录态在 localStorage），再进目标
-  if (cdp) {
+  if (cdp && sessionValue) {
     await page.goto(`${app.origin}${app.base}/`, { waitUntil: 'load', timeout: 30000 });
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [app.sessionKey, sessionValue]);
   }
   await page.goto(targetUrl, { waitUntil: 'load', timeout: 30000 });
   await page.waitForTimeout(1000);
-  if (page.url().includes('/login')) {
+  if (sessionValue && page.url().includes('/login')) {
     await page.evaluate(([k, v]) => localStorage.setItem(k, v), [app.sessionKey, sessionValue]);
     await page.goto(targetUrl, { waitUntil: 'load', timeout: 30000 });
+  }
+  if (sessionValue && page.url().includes('/login')) {
+    errors.push('登录会话未生效，页面返回登录入口');
   }
   if (waitSel) {
     await page.waitForSelector(waitSel, { timeout: 15000 });
