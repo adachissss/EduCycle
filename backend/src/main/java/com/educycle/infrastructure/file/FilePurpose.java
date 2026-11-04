@@ -4,6 +4,7 @@ import java.util.Set;
 
 /** 上传用途与允许类型（01 §2.1）。 */
 public enum FilePurpose {
+    SUPPORT_IMAGE(Set.of("image/jpeg", "image/png", "image/webp"), true),
     ITEM_IMAGE(Set.of("image/jpeg", "image/png", "image/webp"), false),
     HANDOVER_PHOTO(Set.of("image/jpeg", "image/png", "image/webp"), true),
     HANDOVER_VIDEO(Set.of("video/mp4", "video/quicktime", "video/webm"), true),

@@ -178,6 +178,7 @@ public class FileService {
 
     /** 业务类型 ↔ 允许的上传用途（01 §2.1）：防止敏感材料用途混用。 */
     private static final Map<String, Set<FilePurpose>> BIND_PURPOSES = Map.of(
+            "support_ticket", Set.of(FilePurpose.SUPPORT_IMAGE),
             "item_image", Set.of(FilePurpose.ITEM_IMAGE),
             "verification_proof", Set.of(FilePurpose.VERIFICATION_PROOF),
             "avatar", Set.of(FilePurpose.AVATAR),
@@ -200,6 +201,14 @@ public class FileService {
         Set<FilePurpose> allowed = BIND_PURPOSES.get(businessType);
         if (allowed == null || !allowed.contains(purposeOf(obj))) {
             throw new BizException(ErrorCode.VALIDATION_ERROR, "文件用途与业务类型不符");
+        }
+        if (purposeOf(obj) == FilePurpose.SUPPORT_IMAGE) {
+            // 同一个截图不能跨工单共享，锁定文件行避免并发绑定绕过检查。
+            obj = fileRepository.lockById(fileId).orElseThrow();
+            if (attachmentRepository.findByFileId(fileId).stream().anyMatch(a ->
+                    !businessType.equals(a.getBusinessType()) || !businessId.equals(a.getBusinessId()))) {
+                throw new BizException(ErrorCode.VALIDATION_ERROR, "截图已用于其他工单，请重新上传");
+            }
         }
         if (!attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(fileId, businessType, businessId)) {
             FileAttachment attachment = new FileAttachment();
@@ -241,6 +250,13 @@ public class FileService {
 
     private boolean canRead(FileObject obj, CurrentUser user) {
         List<FileAttachment> attachments = attachmentRepository.findByFileId(obj.getId());
+        if (purposeOf(obj) == FilePurpose.SUPPORT_IMAGE) {
+            if (java.util.Objects.equals(obj.getUploaderId(), user.id())) return true;
+            if (attachments.isEmpty()) return false;
+            if (user.role() == com.educycle.infrastructure.common.Role.ADMIN) return true;
+            FileAccessRule rule = accessRules.get("support_ticket");
+            return rule != null && rule.canRead(obj.getId(), user.id());
+        }
         // 聊天图片：隐藏后连发送者也不可见，须由规则独占判定（04 §2），先于上传者捷径
         for (FileAttachment attachment : attachments) {
             if ("chat_image".equals(attachment.getBusinessType())) {

@@ -11,6 +11,8 @@ public enum RateLimitScenario {
     ORDER_CREATE("user", "默认 0 不限"),
     CASE_CREATE("user", "默认 0 不限"),
     DEMAND_CREATE("user", "默认 0 不限"),
+    TICKET_CREATE("user", "5 次/小时"),
+    TICKET_REPLY("user", "30 次/小时"),
     AI_TASK("user+flow", "默认 0 不限");
 
     private final String keyDim;
@@ -39,13 +41,15 @@ public enum RateLimitScenario {
             case CASE_CREATE -> props.getRateLimit().getCasePerDay();
             case DEMAND_CREATE -> props.getRateLimit().getDemandPerDay();
             case AI_TASK -> props.getRateLimit().getAiPerDay();
+            case TICKET_CREATE -> 5;
+            case TICKET_REPLY -> 30;
         };
     }
 
     long windowMillis() {
         return switch (this) {
             case LOGIN, MESSAGE_SEND -> 60_000L;
-            case REGISTER, ORDER_CREATE -> 3_600_000L;
+            case REGISTER, ORDER_CREATE, TICKET_CREATE, TICKET_REPLY -> 3_600_000L;
             case VERIFICATION_SUBMIT, AI_TASK, CASE_CREATE, DEMAND_CREATE -> 86_400_000L;
         };
     }

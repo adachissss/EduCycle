@@ -654,3 +654,43 @@ create table if not exists ai_task (
 );
 create index if not exists idx_ai_task_user on ai_task (initiator_id, flow_type, created_at desc);
 create index if not exists idx_ai_task_status on ai_task (status);
+
+-- ---------- 11 用户反馈与工单 ----------
+create table if not exists support_ticket (
+    id bigint generated always as identity primary key,
+    user_id bigint not null references app_user(id),
+    client_request_id varchar(64) not null,
+    category varchar(16) not null,
+    title varchar(80) not null,
+    page_path varchar(200),
+    status varchar(16) not null default 'OPEN',
+    version integer not null default 0,
+    message_count integer not null default 0,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint uk_ticket_request unique(user_id, client_request_id),
+    constraint ck_ticket_category check(category in ('BUG','SUGGESTION','OTHER')),
+    constraint ck_ticket_status check(status in ('OPEN','IN_PROGRESS','RESOLVED','CLOSED'))
+);
+create index if not exists idx_ticket_user on support_ticket(user_id, updated_at desc, id desc);
+create index if not exists idx_ticket_status on support_ticket(status, updated_at desc, id desc);
+
+create table if not exists support_message (
+    id bigint generated always as identity primary key,
+    ticket_id bigint not null references support_ticket(id),
+    author_id bigint not null references app_user(id),
+    admin_reply boolean not null default false,
+    content text not null,
+    file_ids jsonb not null default '[]',
+    status varchar(16),
+    created_at timestamptz not null default now(),
+    constraint ck_support_message_status check(status is null or status in ('OPEN','IN_PROGRESS','RESOLVED','CLOSED'))
+);
+create index if not exists idx_support_message_ticket on support_message(ticket_id, id);
+
+alter table file_object drop constraint if exists ck_file_purpose;
+alter table file_object add constraint ck_file_purpose check
+    (purpose in ('ITEM_IMAGE','HANDOVER_PHOTO','HANDOVER_VIDEO','VERIFICATION_PROOF','EVIDENCE','CHAT_IMAGE','AVATAR','SUPPORT_IMAGE'));
+alter table notification drop constraint if exists ck_notification_ref;
+alter table notification add constraint ck_notification_ref check
+    (ref_type is null or ref_type in ('ORDER','ITEM','FUND','CASE','SANCTION','VERIFICATION','DEMAND','TICKET'));
