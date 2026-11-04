@@ -81,6 +81,7 @@ export const MESSAGE_VISIBILITY_META: Record<string, EnumMeta> = {
 
 /** 通知关联对象类型（点击跳转用，文案用于列表标签）。 */
 export const NOTIFICATION_REF_META: Record<string, EnumMeta> = {
+  TICKET: { label: '反馈工单', color: 'blue' },
   ORDER: { label: '订单', color: 'blue' },
   ITEM: { label: '商品', color: 'cyan' },
   FUND: { label: '款项', color: 'gold' },

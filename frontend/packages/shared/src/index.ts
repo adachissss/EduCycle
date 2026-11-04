@@ -17,3 +17,4 @@ export * from './components/AiTask';
 export * from './components/CaptchaField';
 export * from './hooks/useErrorHandler';
 export * from './hooks/useRhfInput';
+export * from './components/TicketConversation';

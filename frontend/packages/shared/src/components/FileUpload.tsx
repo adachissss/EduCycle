@@ -18,6 +18,8 @@ interface FileUploadProps {
   /** 图片文件上传前按统一规则压缩（商品照片、头像等场景）。 */
   compress?: boolean;
   tip?: string;
+  /** 上传中或上传失败时，表单等待处理完成再提交。 */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 /** 内部条目：response 用对象承载 fileId——antd 会对字符串 response 自动 JSON.parse，
@@ -38,6 +40,7 @@ export function FileUpload({
   image = true,
   compress = false,
   tip,
+  onBusyChange,
 }: FileUploadProps) {
   const [list, setList] = useState<Entry[]>([]);
 
@@ -98,6 +101,7 @@ export function FileUpload({
         onChange={({ fileList: next }) => {
           setList(next as Entry[]);
           syncIds(next as Entry[]);
+          onBusyChange?.(next.some(e => e.status === 'uploading' || e.status === 'error'));
         }}
       >
         {list.length >= maxCount ? null : (

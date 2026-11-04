@@ -10,6 +10,7 @@ export type Role = 'STUDENT' | 'REVIEWER' | 'ADMIN';
 export type AuthStatus = 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 export type AccountStatus = 'ACTIVE' | 'SUSPENDED' | 'DISABLED';
 export type FilePurpose =
+  | 'support_image'
   | 'item_image'
   | 'verification_proof'
   | 'avatar'
