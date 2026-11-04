@@ -82,6 +82,10 @@ sudo bash deploy/server/setup-storage.sh
 
 JAR 与两个前端构建产物放入上述目录后，执行 `sudo bash deploy/server/activate-app.sh` 启用应用。脚本会等待后端健康检查通过，再加载 Nginx 配置。更新 JAR 后使用 `sudo systemctl restart educycle-backend` 生效。
 
+应用更新使用 `sudo bash deploy/server/update-artifacts.sh <产物目录>`。产物目录包含 `app/educycle-backend-0.1.0.jar`、`www/index.html`、`www/admin/index.html` 及对应静态资源。脚本先将数据库和当前应用产物备份到 `/srv/educycle/backups/` 的私有目录，再重启后端、检查健康状态并更新前端；检查失败时恢复备份产物。数据库备份通过 `pg_dump` 生成，不自动覆盖线上数据库。
+
+反馈工单入口为学生端 `/tickets`、管理员后台 `/admin/tickets`。工单表和附件/通知约束由应用启动时执行的 `schema.sql` 初始化。操作与权限见项目的 `doc/support-tickets.md`。
+
 域名的 `@` 和 `www` A 记录都指向 `43.128.144.39`。`configure-https.sh` 在解析正确时申请证书并加载 HTTPS 配置；`educycle-https.timer` 用于等待 DNS 的定时重试，证书申请成功后自动停止。续期由 `certbot.timer` 管理。
 
 ```bash

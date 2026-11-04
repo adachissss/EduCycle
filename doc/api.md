@@ -130,6 +130,8 @@ cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 
 
 ## 3. 接口清单
 
+反馈工单的用户提交、截图、对话、管理员处理接口与状态约定见 [用户反馈与工单](support-tickets.md)。
+
 权限列：`—` 公开 / `登录` 学生 / `后台` ADMIN 或 REVIEWER。带 `?page&size` 的 GET 均为分页接口（§2.4），下表从略。
 
 ### 3.1 账号与认证（02）
