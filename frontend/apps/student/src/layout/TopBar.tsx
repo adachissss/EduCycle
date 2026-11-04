@@ -9,6 +9,7 @@ import { useChatUnread } from './useChatUnread';
 import { useChatReminder } from './useChatReminder';
 
 const TITLES: Array<[string, string]> = [
+  ['/tickets', '反馈与工单'],
   ['/home', '首页'],
   ['/items/new', '发布商品'],
   ['/items', '商品市场'],

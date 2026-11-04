@@ -8,6 +8,7 @@ import { AvatarImage } from '@educycle/shared';
 import { useSession } from '../store/session';
 
 const TITLES: Array<[string, string]> = [
+  ['/admin/tickets', '反馈工单'],
   ['/admin/verifications', '认证审核'],
   ['/admin/users', '用户管理'],
   ['/admin/items', '商品审核'],

@@ -93,6 +93,7 @@ export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = [
       { key: '/admin/platform/meeting-places', label: '面交点', icon: <EnvironmentOutlined />, roles: ['ADMIN'] },
       { key: '/admin/platform/notices', label: '公告管理', icon: <BellOutlined />, roles: ['ADMIN'] },
       { key: '/admin/audit-logs', label: '审计日志', icon: <HistoryOutlined />, roles: ['ADMIN'] },
+      { key: '/admin/tickets', label: '反馈工单', icon: <BellOutlined />, roles: ['ADMIN'] },
     ],
   },
 ];

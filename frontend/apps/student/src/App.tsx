@@ -32,6 +32,9 @@ import { SanctionsPage } from './features/governance/SanctionsPage';
 import { UserHomePage } from './features/users/UserHomePage';
 import { UserReviewsPage } from './features/users/UserReviewsPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
+import { TicketsPage } from './features/tickets/TicketsPage';
+import { NewTicketPage } from './features/tickets/NewTicketPage';
+import { TicketDetailPage } from './features/tickets/TicketDetailPage';
 
 /**
  * 路由（00 §5.1）：公开路由 login/register/recovery；
@@ -73,6 +76,9 @@ export default function App() {
         <Route path="/" element={<Navigate to="/home" replace />} />
         <Route path="/home" element={<HomePage />} />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/tickets" element={<TicketsPage />} />
+        <Route path="/tickets/new" element={<NewTicketPage />} />
+        <Route path="/tickets/:id" element={<TicketDetailPage />} />
         <Route path="/verification" element={<VerificationPage />} />
         {/* 04 商品目录（/items/new 必须先于 /items/:id 匹配） */}
         <Route path="/items" element={<ItemsPage />} />

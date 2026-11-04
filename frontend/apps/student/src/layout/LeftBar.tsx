@@ -7,6 +7,7 @@ import {
   ClockCircleOutlined,
   CloseOutlined,
   EditOutlined,
+  CustomerServiceOutlined,
   HomeOutlined,
   LogoutOutlined,
   MessageOutlined,
@@ -40,6 +41,7 @@ export const STUDENT_MENU: StudentMenuItem[] = [
   { key: '/cases', label: '我的案件', icon: <SafetyOutlined />, readOnly: true },
   { key: '/sanctions', label: '我的处罚', icon: <StopOutlined /> },
   { key: '/profile', label: '我的资料', icon: <UserOutlined />, readOnly: true },
+  { key: '/tickets', label: '反馈与工单', icon: <CustomerServiceOutlined /> },
 ];
 
 /** 按当前路径计算选中菜单（最长前缀匹配）。 */

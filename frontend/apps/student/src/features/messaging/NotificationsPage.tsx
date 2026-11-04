@@ -26,6 +26,8 @@ const SIZE = 20;
 function refPath(n: NotificationItem): string | null {
   if (!n.refType || !n.refId) return null;
   switch (n.refType) {
+    case 'TICKET':
+      return `/tickets/${n.refId}`;
     case 'ORDER':
       return `/orders/${n.refId}`;
     case 'ITEM':
