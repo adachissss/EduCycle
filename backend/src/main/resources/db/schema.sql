@@ -694,3 +694,14 @@ alter table file_object add constraint ck_file_purpose check
 alter table notification drop constraint if exists ck_notification_ref;
 alter table notification add constraint ck_notification_ref check
     (ref_type is null or ref_type in ('ORDER','ITEM','FUND','CASE','SANCTION','VERIFICATION','DEMAND','TICKET'));
+
+-- ---------- 12 快捷匿名反馈（不落库提交者身份） ----------
+create table if not exists user_feedback (
+    id         bigint generated always as identity primary key,
+    category   varchar(16) not null,
+    content    varchar(1000) not null,
+    created_at timestamptz not null default now(),
+    constraint ck_feedback_category check (category in ('BUG','SUGGESTION','OTHER')),
+    constraint ck_feedback_content check (char_length(content) between 1 and 1000)
+);
+create index if not exists idx_feedback_created on user_feedback (created_at desc, id desc);
