@@ -34,6 +34,7 @@ import { AiTasksPage } from './features/ai/AiTasksPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { AdminTicketsPage } from './features/tickets/AdminTicketsPage';
 import { AdminTicketDetailPage } from './features/tickets/AdminTicketDetailPage';
+import { AdminFeedbackPage } from './features/feedback/AdminFeedbackPage';
 
 /**
  * 管理端路由（00 §5.2）：/admin/login 公开；其余 RequireAuth + RequireAdmin。
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="/admin/users" element={<UsersPage />} />
         <Route path="/admin/tickets" element={<AdminTicketsPage />} />
         <Route path="/admin/tickets/:id" element={<AdminTicketDetailPage />} />
+        <Route path="/admin/feedback" element={<AdminFeedbackPage />} />
         <Route path="/admin/users/:id" element={<UserDetailPage />} />
         <Route path="/admin/verifications" element={<VerificationsPage />} />
         <Route path="/admin/verifications/:id" element={<VerificationDetailPage />} />

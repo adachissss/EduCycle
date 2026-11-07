@@ -1,4 +1,4 @@
-import type { AccountStatus, AuthStatus, Role, VerificationStatus } from '@educycle/api';
+import type { AccountStatus, AuthStatus, FeedbackCategory, Role, VerificationStatus } from '@educycle/api';
 
 /** 枚举文案与颜色集中定义（00 §7），页面只引用，不散落硬编码。 */
 export interface EnumMeta {
@@ -312,4 +312,11 @@ export const REVIEW_STATUS_META: Record<string, EnumMeta> = {
 export const LEDGER_DIRECTION_META: Record<string, EnumMeta> = {
   INCOME: { label: '收入', color: 'success' },
   EXPENSE: { label: '支出', color: 'error' },
+};
+
+/** 快捷匿名反馈类型。 */
+export const FEEDBACK_CATEGORY_META: Record<FeedbackCategory, EnumMeta> = {
+  BUG: { label: '问题反馈', color: 'red' },
+  SUGGESTION: { label: '功能建议', color: 'blue' },
+  OTHER: { label: '其他', color: 'default' },
 };

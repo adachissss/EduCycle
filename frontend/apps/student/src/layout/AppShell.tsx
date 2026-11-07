@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { Alert, App, Drawer, Layout, List, Result, Space, Typography } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { logout } from '@educycle/api';
+import { FeedbackBubble } from '@educycle/shared';
 import { queryClient } from '../query';
 import { useSession } from '../store/session';
 import { LeftBar } from './LeftBar';
@@ -86,6 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {disabled && !inReadOnlyArea ? <DisabledAccountPanel /> : <>{children}</>}
         </Layout.Content>
       </Layout>
+      <FeedbackBubble />
       {isMobile && (
         <Drawer
           open={drawerOpen}
