@@ -1,5 +1,41 @@
 # 商品列表压测（公网）
 
+## 动态升压与优化对比
+
+`dynamic.jmx` 使用同一个商品列表接口：180 秒内逐渐启动 100 个用户，随后保持约 120 秒，总时长 300 秒。它是普通线程组闭环模型，线程数不是目标 QPS。请求失败时停止测试，避免持续发送失败请求。
+
+可以在 JMeter 中直接打开 `deploy/perf/dynamic.jmx` 查看、调整配置；或者运行：
+
+```bash
+bash deploy/perf/dynamic.sh --gui
+```
+
+图形界面运行会自动保存 `results/dynamic-gui-<时间>.jtl`。要自动生成完整可视化图表，在项目根目录运行：
+
+```bash
+bash deploy/perf/dynamic.sh baseline "部署版本、机器规格、数据量、网络路径"
+```
+
+完成后，终端会显示本次 `results/baseline-<时间>/` 目录。用浏览器打开其中的 `report/index.html`，可以查看吞吐量、活跃线程、响应时间、百分位、错误随时间的变化。图表以 5 秒为时间粒度，只统计商品列表请求，不混入登录。
+
+每次运行单独保存 `requests.jtl`、`profile.json`、JMeter 日志和 HTML 报告。`profile.json` 记录真实读取的负载参数和用户备注，不包含密码或 Token。对比实验需要保持负载配置、数据量、机器规格、账号范围和网络路径一致，并记录实际部署版本；本地 Git 版本不自动等于线上部署版本。
+
+调整架构后，以相同负载再次运行：
+
+```bash
+bash deploy/perf/dynamic.sh optimized "实际部署版本、相同机器与数据量"
+python3 deploy/perf/compare.py \
+  deploy/perf/results/基线目录/requests.jtl \
+  deploy/perf/results/当前目录/requests.jtl \
+  --csv deploy/perf/results/comparison.csv
+```
+
+比较命令默认读取各自 `profile.json`，排除升压阶段，比较稳态成功 QPS、P95/P99、平均耗时和错误率；没有形成稳态窗口时不会生成容量结论。测试条件不同、记录不完整或提前停止会提示。可以用 `--warmup 秒数` 明确指定排除范围。
+
+HTML 图表包含完整升压过程；对比表只统计排除升压后的样本。两者统计窗口不同。QPS 是客户端观测到的完成速率，不是独立采集的服务器入站请求数。此工具不采集服务器 CPU、GC 或数据库指标，不能仅凭图表把改善归因到某个内部组件。
+
+## 固定并发测试
+
 `items.jmx` 是一份自包含的 JMeter 计划：打开、点启动即可对线上商品列表发起固定并发压测。参数全部写死在文件里，不需要粘贴 Token，也不依赖环境变量。
 
 被压接口：
@@ -24,7 +60,6 @@ Authorization: Bearer <登录返回的 accessToken>
 | `登录取 Token`（setUp 线程组，1 次） | 登录、断言 200、提取 `$.accessToken`、失败终止 |
 | `商品列表用户`（主线程组） | 100 个虚拟用户，30 秒起量，持续 240 秒，循环直到时间到 |
 | `聚合报告` | GUI 里直接看样本数、P90/P95/P99、吞吐量、异常率 |
-| `明细数据（自动落盘 jtl）` | 每次运行写一份 `results/items-<时间>.jtl`，用于失败归因 |
 | `查看结果树` | 默认禁用，排查单次请求时再打开 |
 
 ## 硬编码参数
@@ -70,7 +105,7 @@ Authorization: Bearer <登录返回的 accessToken>
 
 ## 失败归因
 
-每次运行结束会在 `deploy/perf/results/` 下留一份 `items-<时间>.jtl`（已被 gitignore）。按 `responseCode` 和 `responseMessage` 汇总：
+固定计划可通过命令行的 `-l` 保存 JTL（见下面的命令行运行），或在 GUI 监听器中指定结果文件后运行。按 `responseCode` 和 `responseMessage` 汇总：
 
 ```bash
 python3 deploy/perf/report.py deploy/perf/results/items-20261130-142449.jtl
@@ -90,8 +125,6 @@ python3 deploy/perf/report.py deploy/perf/results/items-20261130-142449.jtl
 ```
 
 `Non HTTP response code` 开头的条目是客户端侧失败（超时、连接被拒），对应的 HTTP 状态码并不存在；真正的 5xx 才会显示成 `500` / `502` / `503`。这两类要分开看：前者多半是排队太久或被压机自身受限，后者才是服务端出错。
-
-落盘文件名是绝对路径，仓库位置变了需要改 `items.jmx` 里「明细数据」监听器的 `filename`。
 
 ## 边界
 
