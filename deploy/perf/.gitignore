@@ -1,4 +1,2 @@
-results/
-*.jtl
-*.log
-*.private
+results/*
+!results/.gitkeep

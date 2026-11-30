@@ -13,7 +13,7 @@ Authorization: Bearer <登录返回的 accessToken>
 
 1. 用 JMeter 5.6.3（Java 17+）打开 `deploy/perf/items.jmx`。
 2. 点击绿色启动按钮。
-3. 等计划跑完（约 70 秒），看「聚合报告」里 `商品列表` 那一行。
+3. 等计划跑完（约 4.5 分钟），看「聚合报告」里 `商品列表` 那一行。
 
 计划开头是一个 `setUp` 线程组「登录取 Token」：用固定账号调 `POST /api/v1/auth/login`，取出 `accessToken` 交给主线程组。登录失败（非 200 或取不到 Token）会立刻终止整个测试并在日志里写明原因，不会白跑一分钟全是 401。
 
@@ -22,8 +22,9 @@ Authorization: Bearer <登录返回的 accessToken>
 | 节点 | 作用 |
 |---|---|
 | `登录取 Token`（setUp 线程组，1 次） | 登录、断言 200、提取 `$.accessToken`、失败终止 |
-| `商品列表用户`（主线程组） | 10 个虚拟用户，10 秒起量，持续 60 秒，循环直到时间到 |
+| `商品列表用户`（主线程组） | 100 个虚拟用户，30 秒起量，持续 240 秒，循环直到时间到 |
 | `聚合报告` | GUI 里直接看样本数、P90/P95/P99、吞吐量、异常率 |
+| `明细数据（自动落盘 jtl）` | 每次运行写一份 `results/items-<时间>.jtl`，用于失败归因 |
 | `查看结果树` | 默认禁用，排查单次请求时再打开 |
 
 ## 硬编码参数
@@ -32,9 +33,9 @@ Authorization: Bearer <登录返回的 accessToken>
 |---|---|---|
 | 协议 / 域名 / 端口 | `https` / `xixixi.site` / `443` | 两个取样器的 `domain`、`port`、`protocol` |
 | 查询参数 | `page=0`、`size=20` | 「商品列表」取样器 |
-| 并发用户数 | `10` | 线程组的 `num_threads` |
-| 起量时间 | `10` 秒 | 线程组的 `ramp_time` |
-| 压测时长 | `60` 秒 | 线程组的 `duration` |
+| 并发用户数 | `100` | 线程组的 `num_threads` |
+| 起量时间 | `30` 秒 | 线程组的 `ramp_time` |
+| 压测时长 | `240` 秒 | 线程组的 `duration` |
 | 连接 / 响应超时 | `3000` / `5000` 毫秒 | 两个取样器 |
 | 断言 | HTTP 200 且响应含 `$.items` | 「商品列表」子节点 |
 
@@ -66,6 +67,31 @@ Authorization: Bearer <登录返回的 accessToken>
 | `Throughput` | 实际吞吐（请求/秒），由响应时间决定，不是目标值 |
 
 这是普通线程组闭环模型：每个用户收到响应后立即发下一个请求，没有思考时间。线程数控制并发用户，不是目标 QPS；响应变慢时请求速率随之下降。它适合观察“并发升高时延迟和吞吐怎么变”，不能证明系统能承受某个独立的外部到达速率。
+
+## 失败归因
+
+每次运行结束会在 `deploy/perf/results/` 下留一份 `items-<时间>.jtl`（已被 gitignore）。按 `responseCode` 和 `responseMessage` 汇总：
+
+```bash
+python3 deploy/perf/report.py deploy/perf/results/items-20261130-142449.jtl
+```
+
+输出形如：
+
+```text
+样本 171952，成功 171952，失败 0（0.00%）
+耗时 P50 106ms / P95 243ms
+
+== 按 responseCode ==
+  171952 100.00%  P95=243ms  200
+
+== 失败明细（responseCode + responseMessage + 断言消息）==
+    1538 8.07%  Non HTTP response code: java.net.SocketTimeoutException | Read timed out | Test failed
+```
+
+`Non HTTP response code` 开头的条目是客户端侧失败（超时、连接被拒），对应的 HTTP 状态码并不存在；真正的 5xx 才会显示成 `500` / `502` / `503`。这两类要分开看：前者多半是排队太久或被压机自身受限，后者才是服务端出错。
+
+落盘文件名是绝对路径，仓库位置变了需要改 `items.jmx` 里「明细数据」监听器的 `filename`。
 
 ## 边界
 
