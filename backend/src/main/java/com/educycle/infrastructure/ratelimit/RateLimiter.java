@@ -1,23 +1,33 @@
 package com.educycle.infrastructure.ratelimit;
 
 import com.educycle.infrastructure.config.EduCycleProperties;
+import com.educycle.infrastructure.config.EduCycleProperties.RateLimit.MessageStore;
 import com.educycle.infrastructure.error.BizException;
 import com.educycle.infrastructure.error.ErrorCode;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
-/** 内存令牌桶限流（00-overview §5.3）：单实例，丢失不影响正确性。 */
+/** 令牌桶限流。消息发送可使用 Redis 共享桶。 */
 @Service
 public class RateLimiter {
 
+    private static final RedisScript<Long> ACQUIRE_MESSAGE_TOKEN =
+            RedisScript.of(new ClassPathResource("redis/acquire-message-token.lua"), Long.class);
+
     private final EduCycleProperties props;
+    private final StringRedisTemplate redis;
     private final ConcurrentHashMap<String, TokenBucket> buckets = new ConcurrentHashMap<>();
 
-    public RateLimiter(EduCycleProperties props) {
+    public RateLimiter(EduCycleProperties props, StringRedisTemplate redis) {
         this.props = props;
+        this.redis = redis;
     }
 
     /** 校验限流；超限抛 RATE_LIMITED。key 为场景键（账号/账号+客户端等）。总开关关闭或容量 ≤ 0 视为不限流。 */
@@ -29,12 +39,25 @@ public class RateLimiter {
         if (capacity <= 0) {
             return;
         }
-        evictIfTooMany();
-        TokenBucket bucket = buckets.computeIfAbsent(scenario.name() + ":" + key,
-                k -> new TokenBucket(capacity, scenario.windowMillis()));
-        if (!bucket.tryAcquire()) {
+        long windowMillis = scenario.windowMillis();
+        boolean acquired = scenario == RateLimitScenario.MESSAGE_SEND
+                && props.getRateLimit().getMessageStore() == MessageStore.REDIS
+                ? acquireMessageToken(key, capacity, windowMillis)
+                : acquireLocalToken(scenario.name() + ":" + key, capacity, windowMillis);
+        if (!acquired) {
             throw new BizException(ErrorCode.RATE_LIMITED, "操作过于频繁，请稍后再试");
         }
+    }
+
+    private boolean acquireMessageToken(String userId, int capacity, long windowMillis) {
+        Long result = redis.execute(ACQUIRE_MESSAGE_TOKEN, List.of("educycle:rate-limit:message-send:" + userId),
+                Integer.toString(capacity), Long.toString(windowMillis));
+        return Long.valueOf(1L).equals(result);
+    }
+
+    private boolean acquireLocalToken(String key, int capacity, long windowMillis) {
+        evictIfTooMany();
+        return buckets.computeIfAbsent(key, k -> new TokenBucket(capacity, windowMillis)).tryAcquire();
     }
 
     /**
@@ -57,7 +80,7 @@ public class RateLimiter {
         }
     }
 
-    /** 连续补充的令牌桶：窗口内最多 capacity 次。 */
+    /** 连续补充的令牌桶，突发容量为 capacity。 */
     static final class TokenBucket {
         private final double capacity;
         private final double refillPerNanos;

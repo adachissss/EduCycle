@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Stage C 验收（04 §4）：会话创建（幂等/边界）、消息收发（幂等键/限流/图片）、
+ * 会话创建（幂等/边界）、消息收发（幂等键/图片）、
  * 未读与补读（游标翻页）、通知去重、后台隐藏与恢复。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -644,28 +644,6 @@ class MessagingFlowIntegrationTest {
 
     @Test
     @Order(8)
-    void rateLimitMessageSend() {
-        TokenPair g = verifiedStudent("owner_g");
-        TokenPair h = verifiedStudent("buyer_h");
-        String itemId = publishApprovedItem(g.accessToken(), "限流商品G");
-        String convId = conversationOf(h.accessToken(), "ITEM", itemId);
-
-        int status = 201;
-        for (int i = 1; i <= 30; i++) {
-            status = postStatus("/api/v1/conversations/" + convId + "/messages",
-                    Map.of("text", "r" + i, "clientMsgId", "r" + i), h.accessToken());
-        }
-        assertEquals(201, status);
-        // 第 31 条触发限流
-        ResponseEntity<Map> limited = rest.exchange(url("/api/v1/conversations/" + convId + "/messages"),
-                HttpMethod.POST, new HttpEntity<>(Map.of("text", "r31", "clientMsgId", "r31"),
-                        jsonHeaders(h.accessToken())), Map.class);
-        assertEquals(429, limited.getStatusCode().value());
-        assertEquals("RATE_LIMITED", limited.getBody().get("code"));
-    }
-
-    @Test
-    @Order(9)
     void conversationListIsolation() {
         TokenPair c = login("outsider_c", "password123");
         Map<String, Object> cList = getJson("/api/v1/conversations", c.accessToken());

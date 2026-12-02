@@ -62,10 +62,12 @@ public class EduCycleProperties {
         private int queue = 16;
     }
 
-    /** 内存限流（单实例，00-overview §5.3）。 */
+    /** 接口限流配置。 */
     @Getter
     @Setter
     public static class RateLimit {
+        public enum MessageStore { MEMORY, REDIS }
+
         /** 各场景规则总开关：false 跳过应用频率限制与 AI 用户日次数限制（验证码独立开关，不受影响）。 */
         private boolean enabled = true;
         /** 0 = 不限次数；登录按“账号+客户端”隔离。 */
@@ -74,6 +76,7 @@ public class EduCycleProperties {
         private int verificationPerDay = 0;
         /** 每用户独立令牌桶；0 可关闭。 */
         private int messagePerMinute = 300;
+        private MessageStore messageStore = MessageStore.MEMORY;
         private int orderPerHour = 0;
         private int casePerDay = 0;
         private int demandPerDay = 0;

@@ -75,6 +75,7 @@ educycle:
     register-per-hour: 0
     verification-per-day: 0
     message-per-minute: 300
+    message-store: ${MESSAGE_RATE_LIMIT_STORE:memory}
     order-per-hour: 0
     case-per-day: 0
     demand-per-day: 0

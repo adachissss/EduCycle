@@ -337,7 +337,7 @@ public class ConversationService {
     }
 
     /**
-     * 发送消息（04 §2.1）：限流 30 条/分钟/用户；clientMsgId 幂等
+     * 发送消息按用户限流，clientMsgId 幂等
      * （重发返回原消息 200，同 key 不同内容 DUPLICATE_CLIENT_KEY）；图片同事务绑定。
      */
     @Transactional
