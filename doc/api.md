@@ -1,63 +1,10 @@
-# 11. 服务启动与接口总览
+# EduCycle API
 
-面向前端开发与部署：服务如何启动、全局约定（认证/序列化/错误/分页）与全部接口清单。
-字段级细则与业务规则见各模块设计文档（02~10），本文不重复。
+基础地址为 `/api/v1`，本地端口 `8080`。健康检查使用 `GET /actuator/health`。启动见[项目概览](requirements-architecture.md)，请求字段和业务规则见[后端模块文档](backend/00-overview.md)。
 
-## 1. 服务启动
+## 1. 服务入口
 
-### 1.1 运行环境
-
-| 依赖 | 版本 | 说明 |
-|---|---|---|
-| JDK | 21 | 构建与运行 |
-| MySQL | 8.4 | InnoDB 保存业务数据。可变属性和模型输出使用 JSON |
-| Gradle | 9.3.x | 仓库自带 wrapper，无需另装 |
-
-### 1.2 环境变量
-
-| 变量 | 必填 | 默认值 | 说明 |
-|---|---|---|---|
-| `DB_URL` | 否 | `jdbc:mysql://127.0.0.1:3306/educycle`（会话 UTC） | 数据库连接串 |
-| `DB_USER` / `DB_PASSWORD` | 否 | `educycle` / `educycle` | 数据库账号 |
-| `JWT_SECRET` | 生产必填 | 开发默认值 | 长度 ≥ 32 字节 |
-| `FILE_DIR` | 否 | `./data/files` | 文件存储目录（容器内 `/data/educycle/files`） |
-| `AI_API_KEY` | 否 | 空 | DeepSeek key；未设置时 AI 任务返回 `AI_NOT_CONFIGURED`，其余功能不受影响 |
-| `AI_BASE_URL` | 否 | `https://api.deepseek.com` | OpenAI 兼容端点 |
-| `AI_MODEL` | 否 | `deepseek-flash` | 模型 ID |
-| `EDUCYCLE_ADMIN_INITIAL_PASSWORD` | 否 | 空 | 设置且 `admin` 用户不存在时，启动创建初始管理员（账号 `admin`，ADMIN 角色、已认证）；未设置跳过并告警 |
-
-### 1.3 本地开发启动
-
-```bash
-docker compose -f deploy/docker-compose.yml up -d --wait mysql
-cd backend
-EDUCYCLE_ADMIN_INITIAL_PASSWORD='你的开发管理员密码' ./gradlew bootRun
-```
-
-- 服务端口 `8080`；健康检查 `GET /actuator/health`（公开）。
-- **数据库初始化**：启动时执行 `db/schema.sql`（建表）+ `db/data.sql`（种子品类/面交点）。脚本面向空库、不做增量迁移——结构变化时改脚本并重建数据库。
-- AI 提示词为 classpath 资源 `ai/prompts/*.md`，随包发布，启动时缺失即启动失败。
-
-### 1.4 Docker 构建与运行
-
-```bash
-docker build -t educycle-backend -f backend/Dockerfile backend/
-docker run -d -p 8080:8080 \
-  -e DB_URL=... -e DB_USER=... -e DB_PASSWORD=... \
-  -e JWT_SECRET=... \
-  -e AI_API_KEY=... \
-  -e EDUCYCLE_ADMIN_INITIAL_PASSWORD='初始密码' \
-  -v educycle-files:/data/educycle/files \
-  educycle-backend
-```
-
-多阶段构建（gradle:9.3.1-jdk21 → temurin:21-jre，非 root），镜像自带 HEALTHCHECK。
-
-### 1.5 测试
-
-```bash
-cd backend && ./gradlew test   # Testcontainers 自动启动 MySQL 8.4，stub 模型服务
-```
+浏览器端由 Vite 或 Nginx 同源转发 `/api/` 请求。后端连接配置见[运行配置](backend/00-overview.md#71-环境变量)。
 
 ## 2. 全局约定
 
@@ -81,7 +28,7 @@ cd backend && ./gradlew test   # Testcontainers 自动启动 MySQL 8.4，stub �
 { "code": "QUOTE_CHANGED", "message": "约定已更新，请按最新内容确认", "traceId": "9f2c1a" }
 ```
 
-`details` 为可选结构化字段（缺省不输出），如登录第 3 次失败返回 `{ "details": { "captchaRequired": true } }`。`429 RATE_LIMITED` 附带 `Retry-After` 响应头。HTTP 状态码与 `code` 一一对应；前端按 `code` 分支。全部错误码：
+`details` 为可选结构化字段（缺省不输出），如登录第 3 次失败返回 `{ "details": { "captchaRequired": true } }`。`429 RATE_LIMITED` 附带 `Retry-After` 响应头。前端按 `code` 区分同一 HTTP 状态下的业务错误。
 
 | HTTP | code | 含义 |
 |---|---|---|
@@ -105,7 +52,7 @@ cd backend && ./gradlew test   # Testcontainers 自动启动 MySQL 8.4，stub �
 | 409 | APPEAL_WINDOW_CLOSED | 申诉窗口已过 |
 | 409 | DEMAND_NOT_ACTIVE | 需求非生效中 |
 | 422 | AI_INVALID_OUTPUT | 模型输出无效（任务 FAILED，可重试） |
-| 429 | RATE_LIMITED | 触发限流（默认配置 0=不限；启用正值时按场景隔离，见 00 §5.3） |
+| 429 | RATE_LIMITED | 触发限流（默认配置 0=不限；启用正值时按场景隔离，见[限流配置](backend/00-overview.md#53-限流)） |
 | 429 | AI_TASK_LIMIT | 当日 AI 次数用完（`ai-per-day` 默认 0=不限） |
 | 429 | AI_PROVIDER_RATE_LIMITED | 模型供应商限流（重试后仍失败） |
 | 500 | INTERNAL_ERROR | 服务端异常（凭 traceId 排查） |
@@ -340,19 +287,3 @@ cd backend && ./gradlew test   # Testcontainers 自动启动 MySQL 8.4，stub �
 | HANDOVER_CHECKLIST | `{itemId, handoverKind: SALE\|RENT_OUT\|RETURN}`（须为物主） | `{extraItems[], shootHints[]}`（叠加到 §3.5 交接模板固定项之上） |
 
 前端交互：创建后按 ~1s 间隔轮询详情直至终态（通常 2~6s）；`FAILED` 按 `error` 展示文案并允许重试（`AI_NOT_CONFIGURED` 表示后台未配置，无需重试）；同一流程当日次数受 `ai-per-day` 限制（默认 0=不限；启用正值时超限 `AI_TASK_LIMIT`）。
-
-## 4. 模块设计文档索引
-
-| 文档 | 内容 |
-|---|---|
-| [00-overview.md](00-overview.md) | 通用约定、错误码、分页、限流、认证 |
-| [01-infrastructure.md](01-infrastructure.md) | 文件、面交点、公告、审计、健康检查 |
-| [02-account.md](02-account.md) | 账号、JWT、校园认证、后台用户管理 |
-| [03-catalog.md](03-catalog.md) | 品类 schema、商品全生命周期 |
-| [04-messaging.md](04-messaging.md) | 会话消息、通知 |
-| [05-trade.md](05-trade.md) | 订单/占用/交接/款项全链路 |
-| [06-governance.md](06-governance.md) | 举报纠纷、能力矩阵、处罚、申诉 |
-| [07-ledger.md](07-ledger.md) | 服务台账与导出 |
-| [08-demand.md](08-demand.md) | 求租需求与匹配 |
-| [09-reporting.md](09-reporting.md) | 评价与运营统计 |
-| [10-ai.md](10-ai.md) | AI 任务体系与五类流程 |

@@ -86,7 +86,7 @@
 - `AuditService.record(actorId, action, targetType, targetId, reason, details)`。
 - 计费一律 `Asia/Shanghai`，存储一律 UTC。
 - traceId：客户端 `X-Trace-Id`（`[A-Za-z0-9-]{8,64}` 白名单内复用，否则生成短随机 ID）入 MDC，响应错误体与日志共用，并回写响应头 `X-Trace-Id`。
-- 限流：内存令牌桶，桶条目上限 5000，超限先清 1 小时未活跃桶、仍超限按最近访问淘汰，防止伪造 IP 无界增长。
+- 本地令牌桶在条目达到 5000 时清理空闲桶，再按最近访问顺序回收。聊天发送支持 [Redis 共享桶](00-overview.md#53-限流)。
 
 ## 4. 定时任务
 

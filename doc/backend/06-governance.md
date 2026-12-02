@@ -92,7 +92,6 @@ governance 提供 `UserCapabilityService`；catalog / trade / demand / messaging
 - DISABLED 语义：只读账号，所有写操作拒绝（`FORBIDDEN`），必要履约由管理员代操作（异常关闭等后台接口）。
 - 账号状态推导：存在生效 ACCOUNT_SUSPENDED → `SUSPENDED`；最后一条过期/撤销/复核撤销时恢复 `ACTIVE`（已被人工 DISABLED 的不恢复）。其他限制类型不改变账号状态。
 - 每次处罚过期（[01](01-infrastructure.md) 定时任务）、撤销、申诉复核都在同事务内重算一次账号状态。
-- 信用分不在本期实现；若运营启用，须同时提供初始分、扣分范围与恢复规则（见主方案 §6.6）。
 
 ## 4. 验收点
 

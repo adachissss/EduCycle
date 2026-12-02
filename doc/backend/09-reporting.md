@@ -88,7 +88,7 @@
 }
 ```
 
-- 口径（与主方案 §9 一致）：
+- 统计口径
   - saleAmountCents：已完成出售订单的约定最终价（`unit_price_cents`，聊天约定协商结果）合计，不含押金与平台服务费。
   - rentAmountCents：已完成租赁订单的约定租金（`base_rent_cents`）合计，不含押金与服务费（款项线下处理，平台不登记逐笔调整）。
   - avgDailyRentCents：确认租金 ÷ 对应计费天数合计，不直接平均挂牌日租价。
