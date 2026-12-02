@@ -10,6 +10,15 @@ spring:
     password: ${DB_PASSWORD:educycle}
     hikari:
       transaction-isolation: TRANSACTION_READ_COMMITTED
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:educycle-local-redis}
+      connect-timeout: 1s
+      timeout: 1s
+      repositories:
+        enabled: false
   sql:
     init:
       # 启动时执行建库脚本（幂等，可重复执行；结构变化改脚本，已有库需手动同步）
