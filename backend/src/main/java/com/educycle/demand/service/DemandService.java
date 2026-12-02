@@ -260,12 +260,12 @@ public class DemandService {
                         + "and (i.max_rent_days is null or i.max_rent_days >= :rentDays) ");
         int idx = 0;
         for (Map.Entry<String, String> e : required.entrySet()) {
-            // ->> 取文本比较；key 缺失时返回 NULL，NULL = :v 不成立（08 §1 约定）
-            sql.append("and i.attrs ->> :k").append(idx)
-                    .append(" = :v").append(idx).append(" ");
+            // 对属性名做 JSON 转义，按完整键名取字符串值。
+            sql.append("and json_unquote(json_extract(i.attrs, concat('$.', json_quote(:k").append(idx)
+                    .append(")))) = :v").append(idx).append(" ");
             idx++;
         }
-        sql.append("order by i.daily_rent_cents asc, i.published_at desc nulls last, i.created_at desc ")
+        sql.append("order by i.daily_rent_cents asc, i.published_at desc, i.created_at desc ")
                 .append("limit ").append(MATCH_LIMIT);
         var query = em.createNativeQuery(sql.toString()).setParameter("demandId", demand.getId())
                 .setParameter("rentDays", rentDays);

@@ -36,6 +36,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
+
 /**
  * 服务台账（07 §2/§3）：线下款项核对、服务收支查询、手工录入成本。
  * 写入规则：INCOME 只由服务费款项结清产生（05 完成判定同事务 upsert）；
@@ -106,8 +108,8 @@ public class LedgerService {
         for (FundRow r : page.getContent()) {
             items.add(new LedgerDto.FundItem(r.getOrderNo(), String.valueOf(r.getFundId()),
                     r.getFundType(), r.getAmountCents(), r.getPayerNickname(), r.getPayeeNickname(),
-                    r.getSettlement(), r.getDueContext(), r.getPayerDeclaredAt(),
-                    r.getPayeeConfirmedAt(), r.getNote()));
+                    r.getSettlement(), r.getDueContext(), fromUtc(r.getPayerDeclaredAt()),
+                    fromUtc(r.getPayeeConfirmedAt()), r.getNote()));
         }
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -258,7 +260,7 @@ public class LedgerService {
                 r.getFundId() == null ? null : String.valueOf(r.getFundId()),
                 r.getProviderNickname(), r.getPayeeNickname(), r.getConfirmedByNickname(),
                 r.getEvidenceFileId() == null ? null : String.valueOf(r.getEvidenceFileId()),
-                r.getNote(), r.getCreatedAt());
+                r.getNote(), fromUtc(r.getCreatedAt()));
     }
 
     private LedgerDto.ServiceItem toServiceItem(ServiceLedger row, String provider, String payee,

@@ -42,7 +42,7 @@ public class AuditLog {
     private String reason;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(columnDefinition = "jsonb")
+    @Column(columnDefinition = "json")
     private Map<String, Object> details;
 
     @CreationTimestamp

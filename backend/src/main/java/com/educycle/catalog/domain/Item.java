@@ -24,7 +24,7 @@ import java.util.Map;
 /**
  * 商品（03 §1）：一件实物，库存恒为 1；“仅出售/仅出租/租售皆可”由 forSale/forRent 表达。
  * 图片存 file_attachment（business_type='item_image'，按 sort 排序，最多 9 张）。
- * search_text 为数据库生成列（title || ' ' || description），列表 ILIKE 检索用，不映射。
+ * search_text 为数据库生成列，供列表按标题和描述搜索。
  */
 @Getter
 @Setter
@@ -58,7 +58,7 @@ public class Item {
 
     /** 配件清单：发布时填写，交接时逐项核对 */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "jsonb")
+    @Column(nullable = false, columnDefinition = "json")
     private List<String> accessories = new ArrayList<>();
 
     @Column(name = "for_sale", nullable = false)
@@ -93,7 +93,7 @@ public class Item {
 
     /** 品类属性（按 attribute_schema 校验） */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "jsonb")
+    @Column(nullable = false, columnDefinition = "json")
     private Map<String, Object> attrs = new HashMap<>();
 
     @Enumerated(EnumType.STRING)

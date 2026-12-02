@@ -31,6 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
+
 /** 后台商品查询与审核（03 §2.2，REVIEWER 或 ADMIN）。 */
 @Service
 public class AdminItemService {
@@ -77,7 +79,7 @@ public class AdminItemService {
                     Boolean.TRUE.equals(row.getForSale()), row.getSalePriceCents(),
                     Boolean.TRUE.equals(row.getForRent()), row.getDailyRentCents(),
                     row.getReviewStatus(), row.getReviewReason(), row.getAvailability(),
-                    row.getCreatedAt(), row.getPublishedAt(), imageIds,
+                    fromUtc(row.getCreatedAt()), fromUtc(row.getPublishedAt()), imageIds,
                     new AdminItemDto.Owner(row.getOwnerId(), row.getOwnerUsername(),
                             row.getOwnerNickname(), row.getOwnerAvatarFileId())));
         }

@@ -47,7 +47,7 @@ public class AiTask {
     private Long refId;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "input_summary", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "input_summary", nullable = false, columnDefinition = "json")
     private Map<String, Object> inputSummary = new HashMap<>();
 
     @Column(name = "prompt_config_key", nullable = false, length = 64)
@@ -57,7 +57,7 @@ public class AiTask {
     private String modelId;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(columnDefinition = "jsonb")
+    @Column(columnDefinition = "json")
     private Map<String, Object> output;
 
     @Enumerated(EnumType.STRING)

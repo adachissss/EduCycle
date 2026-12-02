@@ -47,14 +47,14 @@ public class HandoverRecord {
     private Long submittedBy;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "jsonb")
+    @Column(nullable = false, columnDefinition = "json")
     private List<Map<String, Object>> checklist = new ArrayList<>();
 
     @Column(nullable = false, columnDefinition = "text")
     private String flaws = "";
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "jsonb")
+    @Column(nullable = false, columnDefinition = "json")
     private List<String> accessories = new ArrayList<>();
 
     @Column(nullable = false, columnDefinition = "text")
@@ -66,7 +66,7 @@ public class HandoverRecord {
 
     /** 线下款项处理声明：{offlineSettled, depositRefundCents, depositDeductionCents, deductionReason} */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "settlement_summary", columnDefinition = "jsonb")
+    @Column(name = "settlement_summary", columnDefinition = "json")
     private Map<String, Object> settlementSummary;
 
     @Enumerated(EnumType.STRING)

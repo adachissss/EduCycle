@@ -57,7 +57,7 @@ public class RentalDemand {
 
     /** 必要规格：key 必须来自品类 attribute_schema；商品缺失该 key 视为不满足。 */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "required_attrs", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "required_attrs", nullable = false, columnDefinition = "json")
     private Map<String, String> requiredAttrs = new HashMap<>();
 
     /** 押金预算（软条件，仅提示不拦截），可空 */

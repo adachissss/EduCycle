@@ -53,6 +53,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
+
 /**
  * 会话与聊天消息（04 §2.1/§2.2）：校验会话成员、持久化消息、未读与补读。
  * 边界：不通过发送聊天改变订单状态（订单动作必须走 05 的正式流程）。
@@ -616,7 +618,7 @@ public class ConversationService {
                 partner(e, row.getParticipant1Id()), partner(e, row.getParticipant2Id()),
                 itemRef(row.getItemId(), e), orderRef(row.getOrderId(), e),
                 sourceDemandRef(row.getSourceDemandId(), e),
-                lastMessage(row, true), row.getStatus(), row.getCreatedAt());
+                lastMessage(row, true), row.getStatus(), fromUtc(row.getCreatedAt()));
     }
 
     private ConversationDto.Partner partner(Enrichment e, Long userId) {
@@ -667,7 +669,7 @@ public class ConversationService {
         boolean mask = hidden && hideHiddenContent;
         return new ConversationDto.LastMessage(row.getLastMessageId(), row.getLastMessageType(),
                 mask ? null : row.getLastMessageText(),
-                mask ? null : row.getLastMessageFileId(), hidden, row.getLastMessageAt());
+                mask ? null : row.getLastMessageFileId(), hidden, fromUtc(row.getLastMessageAt()));
     }
 
     private MessageDto.Message toMessage(ChatMessage m, long viewerId, boolean includeHiddenContent) {

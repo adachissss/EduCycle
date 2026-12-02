@@ -1,5 +1,6 @@
 package com.educycle.ledger;
 
+import com.educycle.testing.MySqlTestDatabase;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.catalog.repository.ItemRepository;
@@ -26,7 +27,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.client.RestTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 
 import java.sql.DriverManager;
 import java.time.LocalDate;
@@ -58,29 +59,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class LedgerFlowIntegrationTest {
 
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18")
-            .withDatabaseName("educycle")
-            .withUsername("educycle")
-            .withPassword("educycle");
+    static MySQLContainer mysql = MySqlTestDatabase.create();
 
     static {
-        postgres.start();
+        mysql.start();
     }
 
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
-        // 平台运营账号固定为 1 号用户（@BeforeAll 中 OVERRIDING SYSTEM VALUE 创建）
+        registry.add("spring.datasource.url", mysql::getJdbcUrl);
+        registry.add("spring.datasource.username", mysql::getUsername);
+        registry.add("spring.datasource.password", mysql::getPassword);
+        // 平台运营账号固定为 1 号用户（@BeforeAll 中写入）
         registry.add("educycle.platform.service-uid", () -> "1");
     }
 
     @org.junit.jupiter.api.BeforeAll
     void setupPlatformUser() throws java.sql.SQLException {
         String hash = Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode("platform12345");
-        try (java.sql.Connection conn = DriverManager.getConnection(postgres.getJdbcUrl(),
-                postgres.getUsername(), postgres.getPassword());
+        try (java.sql.Connection conn = DriverManager.getConnection(mysql.getJdbcUrl(),
+                mysql.getUsername(), mysql.getPassword());
              var st = conn.createStatement()) {
             try (var rs = st.executeQuery("select id from app_user where username = 'platform_op'")) {
                 if (rs.next()) {
@@ -88,10 +86,7 @@ class LedgerFlowIntegrationTest {
                 }
             }
             st.execute("insert into app_user (id, username, password_hash, nickname, auth_status, role) "
-                    + "OVERRIDING SYSTEM VALUE "
                     + "values (1, 'platform_op', '" + hash + "', '平台运营', 'VERIFIED', 'STUDENT')");
-            // 确保自增序列越过 1，避免后续注册用户主键冲突
-            st.execute("alter sequence app_user_id_seq restart with 2");
         }
     }
 

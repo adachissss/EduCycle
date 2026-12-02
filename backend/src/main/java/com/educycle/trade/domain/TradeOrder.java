@@ -125,7 +125,7 @@ public class TradeOrder {
 
     /** 下单快照（05 §1）：商品 + 价格 + 须知，不被后续编辑覆盖 */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "jsonb")
+    @Column(nullable = false, columnDefinition = "json")
     private Map<String, Object> snapshot = new HashMap<>();
 
     /** 客户端幂等键：(initiator_id, idempotency_key) 唯一（约定由发起方发起） */
@@ -175,7 +175,7 @@ public class TradeOrder {
     private String abnormalReason;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "abnormal_details", columnDefinition = "jsonb")
+    @Column(name = "abnormal_details", columnDefinition = "json")
     private Map<String, Object> abnormalDetails;
 
     @CreationTimestamp

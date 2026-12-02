@@ -17,10 +17,9 @@ public interface ConversationReadRepository extends JpaRepository<ConversationRe
     @Modifying
     @Query(value =
             "insert into conversation_read (conversation_id, user_id, last_read_message_id, updated_at) " +
-            "values (:cid, :uid, :msg, now()) " +
-            "on conflict (conversation_id, user_id) do update " +
-            "set last_read_message_id = greatest(conversation_read.last_read_message_id, :msg), " +
-            "updated_at = now()",
+            "values (:cid, :uid, :msg, current_timestamp(6)) " +
+            "on duplicate key update last_read_message_id = greatest(conversation_read.last_read_message_id, :msg), " +
+            "updated_at = current_timestamp(6)",
             nativeQuery = true)
     int advanceCursor(@Param("cid") long conversationId, @Param("uid") long userId, @Param("msg") long messageId);
 }

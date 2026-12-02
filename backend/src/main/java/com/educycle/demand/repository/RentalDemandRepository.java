@@ -17,10 +17,10 @@ public interface RentalDemandRepository extends JpaRepository<RentalDemand, Long
     @Query(value =
             "select d.id from rental_demand d " +
             "where d.status = 'ACTIVE' and d.expires_at > now() " +
-            "and (cast(:categoryId as bigint) is null or d.category_id = :categoryId) " +
-            "and (cast(:keyword as varchar) is null " +
-            "     or d.title ilike '%' || cast(:keyword as varchar) || '%' " +
-            "     or d.purpose ilike '%' || cast(:keyword as varchar) || '%') " +
+            "and (:categoryId is null or d.category_id = :categoryId) " +
+            "and (:keyword is null " +
+            "     or d.title collate utf8mb4_0900_as_ci like concat('%', :keyword, '%') " +
+            "     or d.purpose collate utf8mb4_0900_as_ci like concat('%', :keyword, '%')) " +
             "order by d.created_at desc, d.id desc", nativeQuery = true)
     Page<Long> listPage(@Param("categoryId") Long categoryId, @Param("keyword") String keyword,
                         Pageable pageable);

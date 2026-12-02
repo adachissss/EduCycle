@@ -47,17 +47,17 @@ public class Category {
 
     /** 属性定义：[{key, label, type: text|select, options?, required}] */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "attribute_schema", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "attribute_schema", nullable = false, columnDefinition = "json")
     private List<Map<String, Object>> attributeSchema = new ArrayList<>();
 
     /** 基础检查项文案（交接单模板，05 使用） */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "handover_template", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "handover_template", nullable = false, columnDefinition = "json")
     private List<String> handoverTemplate = new ArrayList<>();
 
     /** 参考参数：{saleRange:[min,max], dailyRentRange:[min,max]}（分），非成交价 */
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "reference_price", columnDefinition = "jsonb")
+    @Column(name = "reference_price", columnDefinition = "json")
     private Map<String, Object> referencePrice = new HashMap<>();
 
     @Column(nullable = false)

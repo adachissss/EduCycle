@@ -21,7 +21,7 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     @Query(value =
             "insert into notification (user_id, event_type, event_key, ref_type, ref_id, title, body) " +
             "values (:userId, :type, :eventKey, :refType, :refId, :title, :body) " +
-            "on conflict (user_id, event_key) do nothing",
+            "on duplicate key update id = notification.id",
             nativeQuery = true)
     void insertIgnore(@Param("userId") long userId, @Param("type") String type, @Param("eventKey") String eventKey,
                       @Param("refType") String refType, @Param("refId") Long refId,

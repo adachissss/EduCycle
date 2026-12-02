@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
 
@@ -49,16 +50,16 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
 
     /** 最新成功交接清单建议（05 模板接口读取，10 §4.5）。 */
     @Query(value = "select * from ai_task where flow_type = 'HANDOVER_CHECKLIST' and ref_type = 'ITEM' "
-            + "and ref_id = :itemId and status = 'SUCCEEDED' and input_summary ->> 'handoverKind' = :kind "
+            + "and ref_id = :itemId and status = 'SUCCEEDED' and input_summary ->> '$.handoverKind' = :kind "
             + "order by id desc limit 1", nativeQuery = true)
     Optional<AiTask> findLatestSucceededHandoverChecklist(@Param("itemId") long itemId,
                                                           @Param("kind") String kind);
 
     String ADMIN_FILTER =
-            " where (cast(:flowType as varchar) is null or t.flow_type = :flowType) "
-            + "and (cast(:status as varchar) is null or t.status = :status) "
-            + "and (cast(:fromTs as timestamptz) is null or t.created_at >= :fromTs) "
-            + "and (cast(:toTs as timestamptz) is null or t.created_at < :toTs) ";
+            " where (:flowType is null or t.flow_type = :flowType) "
+            + "and (:status is null or t.status = :status) "
+            + "and (:fromTs is null or t.created_at >= :fromTs) "
+            + "and (:toTs is null or t.created_at < :toTs) ";
 
     /** 后台监控（10 §3）：按流程/状态/创建时间筛选，倒序。 */
     @Query(value =
@@ -74,7 +75,7 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
                              @Param("fromTs") Instant fromTs, @Param("toTs") Instant toTs,
                              Pageable pageable);
 
-    /** 后台列表行（jsonb 以字符串返回，服务层转 Map）。 */
+    /** 后台列表行（JSON 以字符串返回，服务层转 Map）。 */
     interface AdminRow {
         Long getId();
 
@@ -100,8 +101,8 @@ public interface AiTaskRepository extends JpaRepository<AiTask, Long> {
 
         String getOutput();
 
-        Instant getCreatedAt();
+        LocalDateTime getCreatedAt();
 
-        Instant getFinishedAt();
+        LocalDateTime getFinishedAt();
     }
 }

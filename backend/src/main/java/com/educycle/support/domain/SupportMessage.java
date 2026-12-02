@@ -16,7 +16,7 @@ public class SupportMessage {
     @Column(nullable = false) private Long authorId;
     @Column(nullable = false) private boolean adminReply;
     @Column(nullable = false, columnDefinition = "text") private String content;
-    @JdbcTypeCode(SqlTypes.JSON) @Column(nullable = false, columnDefinition = "jsonb")
+    @JdbcTypeCode(SqlTypes.JSON) @Column(nullable = false, columnDefinition = "json")
     private List<Long> fileIds = new ArrayList<>();
     @Enumerated(EnumType.STRING) @Column(length = 16) private TicketStatus status;
     @Column(nullable = false, updatable = false) private Instant createdAt = Instant.now();

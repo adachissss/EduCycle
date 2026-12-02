@@ -23,10 +23,10 @@ public interface HandoverRecordRepository extends JpaRepository<HandoverRecord, 
                                                      @Param("kind") HandoverKind kind,
                                                      @Param("revision") int revision);
 
-    /** 各 kind 最新修订（订单详情用；PostgreSQL DISTINCT ON）。 */
-    @Query(value = "select distinct on (h.kind) h.* from handover_record h "
-            + "where h.order_id = :orderId order by h.kind, h.revision desc, h.id desc",
-            nativeQuery = true)
+    /** 订单各交接类型的最新修订。 */
+    @Query("select h from HandoverRecord h where h.orderId = :orderId "
+            + "and h.revision = (select max(r.revision) from HandoverRecord r "
+            + "where r.orderId = h.orderId and r.kind = h.kind) order by h.kind")
     List<HandoverRecord> findLatestPerKind(@Param("orderId") long orderId);
 
     @Query(value = "select * from handover_record where order_id = :orderId "

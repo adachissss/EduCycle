@@ -5,9 +5,11 @@ spring:
   application:
     name: educycle-backend
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/educycle}
+    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/educycle?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_USER:educycle}
     password: ${DB_PASSWORD:educycle}
+    hikari:
+      transaction-isolation: TRANSACTION_READ_COMMITTED
   sql:
     init:
       # 启动时执行建库脚本（幂等，可重复执行；结构变化改脚本，已有库需手动同步）
@@ -15,6 +17,8 @@ spring:
       schema-locations: classpath:db/schema.sql
       data-locations: classpath:db/data.sql
   jpa:
+    properties:
+      hibernate.jdbc.time_zone: UTC
     hibernate:
       # 表结构由 db/schema.sql 建库脚本创建，启动时仅校验
       ddl-auto: validate

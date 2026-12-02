@@ -46,7 +46,7 @@ public class OrderEvent {
     private String reason;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(columnDefinition = "jsonb")
+    @Column(columnDefinition = "json")
     private Map<String, Object> details = new HashMap<>();
 
     @CreationTimestamp

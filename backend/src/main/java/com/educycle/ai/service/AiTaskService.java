@@ -36,6 +36,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
+
 /**
  * AI 任务服务（10 §3/§4）：创建（流程白名单、对象归属、每日限额）→ 有界执行 →
  * 轮询与后台监控。任务错误只暴露稳定业务错误码；AI 建议与业务处置分开保存。
@@ -212,7 +214,7 @@ public class AiTaskService {
                 row.getRefType(), row.getRefId() == null ? null : String.valueOf(row.getRefId()),
                 row.getPromptConfigKey(), row.getModelId(), row.getStatus(), row.getErrorMessage(),
                 row.getDurationMs(), jsonMap(row.getInputSummary()), jsonMap(row.getOutput()),
-                row.getCreatedAt(), row.getFinishedAt());
+                fromUtc(row.getCreatedAt()), fromUtc(row.getFinishedAt()));
     }
 
     private Map<String, Object> jsonMap(String json) {

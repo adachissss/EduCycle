@@ -1,5 +1,6 @@
 package com.educycle.support;
 
+import com.educycle.testing.MySqlTestDatabase;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.account.service.JwtService;
@@ -15,7 +16,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.DefaultResponseErrorHandler;
 import org.springframework.web.client.RestTemplate;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 
 import java.util.*;
 import java.util.concurrent.*;
@@ -24,12 +25,12 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "educycle.file.dir=./target/test-files-support", "educycle.rate-limit.enabled=true"})
 class TicketFlowIntegrationTest {
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18");
-    static { postgres.start(); }
+    static MySQLContainer mysql = MySqlTestDatabase.create();
+    static { mysql.start(); }
     @DynamicPropertySource static void db(DynamicPropertyRegistry r) {
-        r.add("spring.datasource.url", postgres::getJdbcUrl);
-        r.add("spring.datasource.username", postgres::getUsername);
-        r.add("spring.datasource.password", postgres::getPassword);
+        r.add("spring.datasource.url", mysql::getJdbcUrl);
+        r.add("spring.datasource.username", mysql::getUsername);
+        r.add("spring.datasource.password", mysql::getPassword);
     }
     @LocalServerPort int port;
     @Autowired AppUserRepository users;

@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 
+import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
+
 /** 审计日志查询（01 §2.2，REVIEWER 或 ADMIN）。 */
 @RestController
 @RequestMapping("/api/v1/admin/audit-logs")
@@ -36,7 +38,7 @@ public class AdminAuditLogController {
         Page<AuditLogView> result = auditService.searchPage(actorId, action, from, to, page.toPageable());
         return result.map(v -> new AuditLogDto(v.getId(),
                 new AuditLogDto.ActorDto(v.getActorId(), v.getActorNickname()),
-                v.getAction(), v.getTargetType(), v.getTargetId(), v.getReason(), v.getCreatedAt()))
+                v.getAction(), v.getTargetType(), v.getTargetId(), v.getReason(), fromUtc(v.getCreatedAt())))
                 .getContent().stream()
                 .collect(java.util.stream.Collectors.collectingAndThen(
                         java.util.stream.Collectors.toList(),

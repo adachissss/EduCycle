@@ -42,7 +42,7 @@ public class OrderChange {
     private ChangeType changeType;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "jsonb")
+    @Column(nullable = false, columnDefinition = "json")
     private Map<String, Object> proposal = new HashMap<>();
 
     @Column(name = "proposed_by", nullable = false)

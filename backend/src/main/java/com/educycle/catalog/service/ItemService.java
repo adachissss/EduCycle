@@ -108,7 +108,7 @@ public class ItemService {
     @Transactional(readOnly = true)
     public PageResponse<ItemDto.ListItem> publicByOwner(long ownerId, Pageable pageable) {
         Page<ItemRepository.StudentRow> rows = itemRepository.studentPage(
-                null, null, null, null, null, "AVAILABLE", ownerId, pageable);
+                null, null, null, null, null, List.of("AVAILABLE"), ownerId, pageable);
         return toListItems(rows);
     }
 
@@ -604,15 +604,15 @@ public class ItemService {
      * 学生端可展示状态集合（03 §2.1）：缺省仅 AVAILABLE；
      * occupied/renting_out 单一状态；all = 可交易 + 已预约 + 租出中。
      */
-    private static String availabilitySet(String availability) {
+    private static List<String> availabilitySet(String availability) {
         String a = blankToNull(availability);
         if (a == null || "available".equals(a)) {
-            return "AVAILABLE";
+            return List.of("AVAILABLE");
         }
         return switch (a) {
-            case "occupied" -> "OCCUPIED";
-            case "renting_out" -> "RENTING_OUT";
-            case "all" -> "AVAILABLE,OCCUPIED,RENTING_OUT";
+            case "occupied" -> List.of("OCCUPIED");
+            case "renting_out" -> List.of("RENTING_OUT");
+            case "all" -> List.of("AVAILABLE", "OCCUPIED", "RENTING_OUT");
             default -> throw new BizException(ErrorCode.VALIDATION_ERROR,
                     "availability 取值应为 available/occupied/renting_out/all");
         };

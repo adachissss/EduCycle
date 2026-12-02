@@ -5,7 +5,7 @@
 insert into meeting_place (name, area, note) values
   ('图书馆前广场', '主校区', '示例面交点，正式运营前替换为真实面交点'),
   ('学生事务楼大厅', '主校区', '示例面交点，正式运营前替换为真实面交点')
-on conflict (name) do nothing;
+on duplicate key update id = meeting_place.id;
 
 insert into notice (title, content, is_current) values
   ('校园租售平台交易与租赁须知',
@@ -16,7 +16,7 @@ insert into notice (title, content, is_current) values
 5. 租赁损坏按交接记录协商，平台不裁定赔偿金额。
 6. 违规对应分级处置，用户可申诉并提交凭证。
 7. 涉诈、涉人身安全、涉违法，平台停号并移交学校或公安。', true)
-on conflict (is_current) where (is_current = true) do nothing;
+on duplicate key update id = notice.id;
 
 insert into category (code, name, sale_enabled, rental_enabled, attribute_schema, handover_template, reference_price, sort) values
  ('TEXTBOOK', '教材教辅', true, true,
@@ -37,4 +37,4 @@ insert into category (code, name, sale_enabled, rental_enabled, attribute_schema
     {"key":"interface","label":"接口","type":"select","options":["USB-C","Lightning","USB-A","其他"],"required":false}]',
   '["检查外观破损","检查接口完好","检查数据线/包装等配件","通电测试基本功能"]',
   '{"saleRange":[500,20000],"dailyRentRange":[200,1000]}', 3)
-on conflict (code) do nothing;
+on duplicate key update id = category.id;

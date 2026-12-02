@@ -12,11 +12,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+
+import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
 
 /**
  * 运营统计（09 §3）：读取事实数据，全部为显式 SQL 聚合，指标与表一一对应可追溯。
@@ -59,7 +62,7 @@ public class StatsService {
                 scalar("select count(*) from appeal where status = 'PENDING'"),
                 scalar("select count(*) from trade_order "
                         + "where stage = 'PENDING_RESPONSE' and response_deadline_at < now()"),
-                scalar("select count(*) from trade_order where created_at >= now() - interval '24 hours'"),
+                scalar("select count(*) from trade_order where created_at >= current_timestamp(6) - interval 24 hour"),
                 scalar("select count(*) from item where review_status = 'APPROVED' "
                         + "and availability in ('AVAILABLE','OCCUPIED','RENTING_OUT')"));
     }
@@ -218,7 +221,7 @@ public class StatsService {
     private Map<String, Long> cycleHours(Instant fromTs, Instant toTs, boolean includeDemo) {
         String demo = includeDemo ? "" : DEMO_EXCLUDE;
         List<Object[]> list = rows(
-                "select o.order_type, extract(epoch from (o.completed_at - i.published_at)) / 3600.0 "
+                "select o.order_type, timestampdiff(microsecond, i.published_at, o.completed_at) / 3600000000.0 "
                         + "from trade_order o join item i on i.id = o.item_id "
                         + "where o.stage = 'COMPLETED' and i.published_at is not null "
                         + "and o.completed_at >= :fromTs and o.completed_at < :toTs " + demo + " "
@@ -272,7 +275,7 @@ public class StatsService {
             totalRentDays += rentDays;
             totalRentCents += rentCents;
             rentals.add(new StatsDto.LifecycleRental(String.valueOf(r[0]), rentDays, rentCents,
-                    (Instant) r[3]));
+                    fromUtc((LocalDateTime) r[3])));
         }
         Object[] saleRow = row(
                 "select order_no, unit_price_cents, completed_at from trade_order "
@@ -282,7 +285,7 @@ public class StatsService {
         StatsDto.LifecycleSale sale = null;
         if (saleRow != null) {
             sale = new StatsDto.LifecycleSale(String.valueOf(saleRow[0]),
-                    ((Number) saleRow[1]).longValue(), (Instant) saleRow[2]);
+                    ((Number) saleRow[1]).longValue(), fromUtc((LocalDateTime) saleRow[2]));
         }
         long lifecycleTotal = totalRentCents + (sale == null ? 0 : sale.amountCents());
         return new StatsDto.ItemLifecycleResponse(String.valueOf(itemId), rentals, sale,

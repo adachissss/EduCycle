@@ -39,7 +39,7 @@ public class Appeal {
     private String content;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "evidence_file_ids", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "evidence_file_ids", nullable = false, columnDefinition = "json")
     private List<Long> evidenceFileIds = new ArrayList<>();
 
     @CreationTimestamp

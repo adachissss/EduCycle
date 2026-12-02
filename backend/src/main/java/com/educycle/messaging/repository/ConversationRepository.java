@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -59,13 +59,13 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
             "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt " +
             "from conversation c " +
             "left join chat_message m on m.id = (select max(cm2.id) from chat_message cm2 where cm2.conversation_id = c.id) " +
-            "where (cast(:kind as varchar) is null or c.kind = :kind) " +
-            "and (cast(:participantId as bigint) is null or c.participant1_id = :participantId or c.participant2_id = :participantId) " +
+            "where (:kind is null or c.kind = :kind) " +
+            "and (:participantId is null or c.participant1_id = :participantId or c.participant2_id = :participantId) " +
             "order by coalesce(m.created_at, c.created_at) desc, c.id desc",
             countQuery =
             "select count(*) from conversation c " +
-            "where (cast(:kind as varchar) is null or c.kind = :kind) " +
-            "and (cast(:participantId as bigint) is null or c.participant1_id = :participantId or c.participant2_id = :participantId)",
+            "where (:kind is null or c.kind = :kind) " +
+            "and (:participantId is null or c.participant1_id = :participantId or c.participant2_id = :participantId)",
             nativeQuery = true)
     Page<ConversationRow> adminPage(@Param("kind") String kind,
                                     @Param("participantId") Long participantId,
@@ -135,7 +135,7 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
 
         Long getSourceDemandId();
 
-        Instant getCreatedAt();
+        LocalDateTime getCreatedAt();
 
         Long getLastMessageId();
 
@@ -147,7 +147,7 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
 
         String getLastMessageStatus();
 
-        Instant getLastMessageAt();
+        LocalDateTime getLastMessageAt();
 
         Long getUnreadCount();
     }

@@ -1,5 +1,6 @@
 package com.educycle.ai;
 
+import com.educycle.testing.MySqlTestDatabase;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.infrastructure.common.AuthStatus;
@@ -18,7 +19,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.client.RestTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.mysql.MySQLContainer;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -44,20 +45,17 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @Testcontainers
 class AiTaskGuardIntegrationTest {
 
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:18")
-            .withDatabaseName("educycle")
-            .withUsername("educycle")
-            .withPassword("educycle");
+    static MySQLContainer mysql = MySqlTestDatabase.create();
 
     static {
-        postgres.start();
+        mysql.start();
     }
 
     @DynamicPropertySource
     static void dynamicProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
+        registry.add("spring.datasource.url", mysql::getJdbcUrl);
+        registry.add("spring.datasource.username", mysql::getUsername);
+        registry.add("spring.datasource.password", mysql::getPassword);
     }
 
     @LocalServerPort

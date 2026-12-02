@@ -32,8 +32,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 
-    // PostgreSQL 18（表结构由 db/schema.sql 建库脚本管理，随 Git 版本化）
-    implementation("org.postgresql:postgresql:42.7.14")
+    // MySQL 8.4，Connector/J 版本由 Spring Boot BOM 管理。
+    runtimeOnly("com.mysql:mysql-connector-j")
 
     // Argon2 密码哈希（Spring Security 7 依赖 BouncyCastle）
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
@@ -54,7 +54,7 @@ dependencies {
     // JDK HttpURLConnection 不支持 PATCH；测试客户端用 Apache HttpClient 5
     testImplementation("org.apache.httpcomponents.client5:httpclient5")
     // Testcontainers 2.x：由 Spring Boot BOM 锁定版本（testcontainers-bom）
-    testImplementation("org.testcontainers:testcontainers-postgresql")
+    testImplementation("org.testcontainers:testcontainers-mysql")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testCompileOnly("org.projectlombok:lombok")
     testAnnotationProcessor("org.projectlombok:lombok")

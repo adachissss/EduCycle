@@ -11,7 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,22 +24,22 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
     // ---- 学生端列表（03 §2.1）：分页作用于商品行；首 3 图由 Service 批量富化，避免图片行干扰分页 ----
 
-    /** :availabilitySet 为逗号分隔的可展示状态集合（服务层解析 availability 参数；数据与分页总数同一条件）。 */
+    /** 服务层解析可展示状态，列表与分页总数使用同一条件。 */
     String STUDENT_LIST_FILTER =
             "where i.review_status = 'APPROVED' " +
-            "and i.availability = any(string_to_array(cast(:availabilitySet as varchar), ',')) " +
-            "and (cast(:ownerId as bigint) is null or i.owner_id = :ownerId) " +
-            "and (cast(:keyword as varchar) is null or i.search_text ilike '%' || cast(:keyword as varchar) || '%') " +
-            "and (cast(:categoryId as bigint) is null or i.category_id = :categoryId) " +
-            "and (cast(:mode as varchar) is null " +
-            "     or (cast(:mode as varchar) = 'sale' and i.for_sale) " +
-            "     or (cast(:mode as varchar) = 'rent' and i.for_rent)) " +
-            "and (cast(:priceMin as bigint) is null or cast(:mode as varchar) is null " +
-            "     or (cast(:mode as varchar) = 'sale' and i.sale_price_cents >= :priceMin) " +
-            "     or (cast(:mode as varchar) = 'rent' and i.daily_rent_cents >= :priceMin)) " +
-            "and (cast(:priceMax as bigint) is null or cast(:mode as varchar) is null " +
-            "     or (cast(:mode as varchar) = 'sale' and i.sale_price_cents <= :priceMax) " +
-            "     or (cast(:mode as varchar) = 'rent' and i.daily_rent_cents <= :priceMax)) ";
+            "and i.availability in (:availabilitySet) " +
+            "and (:ownerId is null or i.owner_id = :ownerId) " +
+            "and (:keyword is null or i.search_text collate utf8mb4_0900_as_ci like concat('%', :keyword, '%')) " +
+            "and (:categoryId is null or i.category_id = :categoryId) " +
+            "and (:mode is null " +
+            "     or (:mode = 'sale' and i.for_sale) " +
+            "     or (:mode = 'rent' and i.for_rent)) " +
+            "and (:priceMin is null or :mode is null " +
+            "     or (:mode = 'sale' and i.sale_price_cents >= :priceMin) " +
+            "     or (:mode = 'rent' and i.daily_rent_cents >= :priceMin)) " +
+            "and (:priceMax is null or :mode is null " +
+            "     or (:mode = 'sale' and i.sale_price_cents <= :priceMax) " +
+            "     or (:mode = 'rent' and i.daily_rent_cents <= :priceMax)) ";
 
     @Query(value =
             "select i.id as id, i.title as title, i.category_id as categoryId, c.name as categoryName, " +
@@ -60,17 +60,17 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
                                  @Param("mode") String mode,
                                  @Param("priceMin") Long priceMin,
                                  @Param("priceMax") Long priceMax,
-                                 @Param("availabilitySet") String availabilitySet,
+                                 @Param("availabilitySet") List<String> availabilitySet,
                                  @Param("ownerId") Long ownerId,
                                  Pageable pageable);
 
     // ---- 后台列表（03 §2.2）：含草稿与驳回 ----
 
     String ADMIN_LIST_FILTER =
-            "where (cast(:reviewStatus as varchar) is null or i.review_status = :reviewStatus) " +
-            "and (cast(:availability as varchar) is null or i.availability = :availability) " +
-            "and (cast(:categoryId as bigint) is null or i.category_id = :categoryId) " +
-            "and (cast(:keyword as varchar) is null or i.search_text ilike '%' || cast(:keyword as varchar) || '%') ";
+            "where (:reviewStatus is null or i.review_status = :reviewStatus) " +
+            "and (:availability is null or i.availability = :availability) " +
+            "and (:categoryId is null or i.category_id = :categoryId) " +
+            "and (:keyword is null or i.search_text collate utf8mb4_0900_as_ci like concat('%', :keyword, '%')) ";
 
     @Query(value =
             "select i.id as id, i.title as title, i.category_id as categoryId, c.name as categoryName, " +
@@ -172,9 +172,9 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
         String getAvailability();
 
-        Instant getCreatedAt();
+        LocalDateTime getCreatedAt();
 
-        Instant getPublishedAt();
+        LocalDateTime getPublishedAt();
 
         Long getOwnerId();
 
