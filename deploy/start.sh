@@ -2,10 +2,10 @@
 # EduCycle 一键启动脚本（开发环境）
 #
 # 用法：
-#   ./deploy/start.sh            # 启动全部：PostgreSQL → 后端(8080) → 学生端(5183) → 管理端(5184)
+#   ./deploy/start.sh            # 启动全部：MySQL → 后端(8080) → 学生端(5183) → 管理端(5184)
 #   ./deploy/start.sh status     # 查看各服务状态
-#   ./deploy/start.sh stop       # 停止前端与后端（PostgreSQL 保留数据、不停容器）
-#   ./deploy/start.sh stop-all   # 停止全部（含 PostgreSQL 容器）
+#   ./deploy/start.sh stop       # 停止前端与后端（MySQL 容器继续运行）
+#   ./deploy/start.sh stop-all   # 停止全部（含 MySQL 容器）
 #
 # 说明：
 # - 幂等：已在运行的服务自动跳过；后端 jar 落后于源码时自动重新打包。
@@ -19,7 +19,8 @@ mkdir -p "$LOGS"
 
 # —— 路径与常量 ——
 BACKEND_JAR="$ROOT/backend/build/libs/educycle-backend-0.1.0.jar"
-PG_CONTAINER="educycle-postgres"
+MYSQL_CONTAINER="educycle-mysql"
+MYSQL_PORT="${MYSQL_PORT:-3306}"
 STUDENT_APP="$ROOT/frontend/apps/student"
 ADMIN_APP="$ROOT/frontend/apps/admin"
 
@@ -107,28 +108,11 @@ stop_port() { # $1=端口 $2=名称 $3=预期工作目录
 }
 
 # —— 服务启动 ——
-start_postgres() {
+start_mysql() {
   docker info >/dev/null 2>&1 || die "docker 未运行，请先启动 Docker"
-  if docker ps --format '{{.Names}}' | grep -qx "$PG_CONTAINER"; then
-    log "PostgreSQL 已在运行（$PG_CONTAINER）"
-    return 0
-  fi
-  if docker ps -a --format '{{.Names}}' | grep -qx "$PG_CONTAINER"; then
-    log "启动 PostgreSQL 容器…"
-    docker start "$PG_CONTAINER" >/dev/null
-  else
-    log "容器不存在，用 docker compose 创建…"
-    (cd "$DEPLOY" && docker compose up -d postgres) >/dev/null
-  fi
-  local i
-  for i in $(seq 1 30); do
-    if docker exec "$PG_CONTAINER" pg_isready -U educycle -d educycle >/dev/null 2>&1; then
-      log "PostgreSQL 就绪（localhost:5432/educycle）"
-      return 0
-    fi
-    sleep 1
-  done
-  die "PostgreSQL 30s 内未就绪，请查看: docker logs $PG_CONTAINER"
+  (cd "$DEPLOY" && docker compose up -d --wait --wait-timeout 90 mysql) ||
+    die "MySQL 未就绪，请查看: docker logs $MYSQL_CONTAINER"
+  log "MySQL 就绪（127.0.0.1:$MYSQL_PORT/educycle）"
 }
 
 start_backend() {
@@ -160,7 +144,8 @@ start_backend() {
   fi
 
   log "启动后端（$java_bin）…"
-  (cd "$ROOT/backend" && exec setsid "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
+  local db_url="${DB_URL:-jdbc:mysql://127.0.0.1:$MYSQL_PORT/educycle?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}"
+  (cd "$ROOT/backend" && exec setsid env DB_URL="$db_url" "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
   wait_http 8080 "backend" 60 || die "后端 60s 内未就绪，查看日志: $LOGS/backend.log"
   log "后端就绪（http://localhost:8080，日志 $LOGS/backend.log）"
 }
@@ -188,7 +173,7 @@ start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
 cmd_start() {
   ensure_node
   log "=== EduCycle 启动开始（$(date '+%F %T')）==="
-  start_postgres
+  start_mysql
   start_backend
   start_frontend "$STUDENT_APP" 5183 "student" "/"
   start_frontend "$ADMIN_APP"  5184 "admin"  "/admin/"
@@ -206,11 +191,7 @@ cmd_start() {
            （前端经 /api 同源反代到 8080，局域网无需额外配置；
              系统防火墙需放行 5183/5184/8080，当前防火墙未启用）
 
-   测试账号（密码统一 Test123456）：
-     admin      管理员（管理端）
-     rev2       审核员（管理端）
-     stu_smoke  学生（学生端，已认证）
-     stu09test  学生（学生端，已认证，可作买方）
+   新库可用 EDUCYCLE_ADMIN_INITIAL_PASSWORD 初始化管理员 admin，学生账号通过注册创建。
 
    停止：./deploy/start.sh stop   状态：./deploy/start.sh status
   ─────────────────────────────────────────────
@@ -219,10 +200,12 @@ EOF
 
 cmd_status() {
   printf '%-10s %-9s %s\n' "服务" "端口" "状态"
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$PG_CONTAINER"; then
-    printf '%-10s %-9s %s\n' "postgres" "5432" "运行中（$PG_CONTAINER）"
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$MYSQL_CONTAINER"; then
+    printf '%-10s %-9s %s\n' "mysql" "$MYSQL_PORT" "运行中（$MYSQL_CONTAINER）"
+  elif port_listening "$MYSQL_PORT"; then
+    printf '%-10s %-9s %s\n' "mysql" "$MYSQL_PORT" "端口被其他程序占用"
   else
-    printf '%-10s %-9s %s\n' "postgres" "5432" "未运行"
+    printf '%-10s %-9s %s\n' "mysql" "$MYSQL_PORT" "未运行"
   fi
   if port_listening 8080 && ! port_owned_by 8080 "$ROOT/backend"; then
     printf '%-10s %-9s %s\n' "backend" "8080" "端口被其他程序占用"
@@ -244,12 +227,12 @@ cmd_status() {
   done
 }
 
-cmd_stop() { # $1=all 时含 postgres
+cmd_stop() { # $1=all 时含 MySQL
   stop_port 5184 "管理端" "$ADMIN_APP"
   stop_port 5183 "学生端" "$STUDENT_APP"
   stop_port 8080 "后端" "$ROOT/backend"
   if [ "${1:-}" = "all" ]; then
-    docker stop "$PG_CONTAINER" >/dev/null 2>&1 && log "PostgreSQL 容器已停止" || log "PostgreSQL 容器未在运行"
+    docker stop "$MYSQL_CONTAINER" >/dev/null 2>&1 && log "MySQL 容器已停止" || log "MySQL 容器未在运行"
   fi
 }
 

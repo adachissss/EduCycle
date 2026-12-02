@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # 租赁约定冒烟（Phase 1/2 回归）：
 # 商品→会话→约定试算/提交→物主确认→占用+款项+订单会话→驳回/撤回/超时→出售对照→列表过滤→后台约定。
-# 依赖：docker educycle-postgres 运行中；后端 8080 已启动；测试账号密码统一 Test123456。
+# 依赖：docker educycle-mysql 运行中；后端 8080 已启动；测试账号密码统一 Test123456。
 # 用法：bash deploy/smoke-rental.sh（自动清理上一轮「冒烟%」数据）
 set -u
 BASE=http://127.0.0.1:8080/api/v1
-PSQLIN="docker exec -i educycle-postgres psql -U educycle -d educycle -q"
-PSQL="$PSQLIN -tAc"
+db() {
+  docker exec -i educycle-mysql sh -c '
+    MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --user="$MYSQL_USER" --database="$MYSQL_DATABASE" \
+      --default-character-set=utf8mb4 --batch --skip-column-names "$@"
+  ' sh "$@"
+}
+query() { db --execute="$1"; }
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -45,14 +50,14 @@ api() { # api <token> <method> <path> [json]
 }
 
 # —— 清理历史冒烟数据（先子表后主表；fund_record 自引用两遍删） ——
-$PSQLIN <<'SQL' >/dev/null 2>&1
+db <<'SQL' >/dev/null 2>&1
 begin;
-create temp table smoke_item_ids on commit preserve rows as
+create temporary table smoke_item_ids as
   select id from item where title like '冒烟%';
-create temp table smoke_order_ids on commit preserve rows as
+create temporary table smoke_order_ids as
   select id from trade_order where item_id in (select id from smoke_item_ids)
      or order_no like 'SMK%';
-create temp table smoke_conv_ids on commit preserve rows as
+create temporary table smoke_conv_ids as
   select id from conversation where item_id in (select id from smoke_item_ids)
      or order_id in (select id from smoke_order_ids);
 delete from item_occupancy where item_id in (select id from smoke_item_ids)
@@ -64,16 +69,19 @@ delete from handover_confirmation where handover_id in
 delete from handover_record where order_id in (select id from smoke_order_ids);
 delete from fund_confirmation where fund_id in
   (select id from fund_record where order_id in (select id from smoke_order_ids));
-delete from fund_record where against_fund_id in
+delete from service_ledger where fund_id in
   (select id from fund_record where order_id in (select id from smoke_order_ids));
+delete from service_ledger where order_id in (select id from smoke_order_ids);
+delete child from fund_record child
+join fund_record parent on child.against_fund_id = parent.id
+join smoke_order_ids orders on orders.id = parent.order_id;
 delete from fund_record where order_id in (select id from smoke_order_ids);
 delete from review where order_id in (select id from smoke_order_ids);
 delete from case_record where order_id in (select id from smoke_order_ids);
-delete from service_ledger where order_id in (select id from smoke_order_ids);
 delete from chat_message where conversation_id in (select id from smoke_conv_ids);
 delete from conversation_read where conversation_id in (select id from smoke_conv_ids);
-delete from notification where ref_id in (select id from smoke_order_ids)
-    or ref_id in (select id from smoke_conv_ids);
+delete from notification where (ref_type = 'ORDER' and ref_id in (select id from smoke_order_ids))
+    or (ref_type = 'ITEM' and ref_id in (select id from smoke_item_ids));
 delete from conversation where id in (select id from smoke_conv_ids);
 delete from trade_order where id in (select id from smoke_order_ids);
 delete from item where id in (select id from smoke_item_ids);
@@ -85,8 +93,8 @@ check "login admin"  '[ -n "$ADMIN" ]'
 check "login owner"  '[ -n "$OWNER" ]'
 check "login renter" '[ -n "$RENTER" ]'
 
-PLACE_ID=$($PSQL "select id from meeting_place where active order by id limit 1")
-CAT_ID=$($PSQL "select id from category where code='TEXTBOOK' limit 1")
+PLACE_ID=$(query "select id from meeting_place where active order by id limit 1")
+CAT_ID=$(query "select id from category where code='TEXTBOOK' limit 1")
 check "fixtures place/category" '[ -n "$PLACE_ID" ] && [ -n "$CAT_ID" ]'
 
 TOMORROW=$(date -d "+1 day" +%F)
@@ -101,7 +109,7 @@ ITEM_A=$(mk_rent_item A); ITEM_B=$(mk_rent_item B); ITEM_C=$(mk_rent_item C); IT
 ITEM_D=$(api "$OWNER" POST /items "{\"title\":\"冒烟D\",\"categoryId\":\"$CAT_ID\",\"conditionGrade\":\"LIKE_NEW\",\"description\":\"smoke\",\"forSale\":true,\"salePriceCents\":9900,\"forRent\":false,\"attrs\":{\"title\":\"smoke\"},\"submit\":true}" | jget id)
 check "A six items published" '[ -n "$ITEM_A" ] && [ -n "$ITEM_B" ] && [ -n "$ITEM_C" ] && [ -n "$ITEM_D" ] && [ -n "$ITEM_E" ] && [ -n "$ITEM_F" ]'
 for it in "$ITEM_A" "$ITEM_B" "$ITEM_C" "$ITEM_D" "$ITEM_E" "$ITEM_F"; do approve "$it"; done
-N_AVAIL=$($PSQL "select count(*) from item where id in ($ITEM_A,$ITEM_B,$ITEM_C,$ITEM_D,$ITEM_E,$ITEM_F) and availability='AVAILABLE'")
+N_AVAIL=$(query "select count(*) from item where id in ($ITEM_A,$ITEM_B,$ITEM_C,$ITEM_D,$ITEM_E,$ITEM_F) and availability='AVAILABLE'")
 check "A items approved AVAILABLE" '[ "$N_AVAIL" = "6" ]'
 
 # —— B 会话 + 约定试算/提交 ——
@@ -117,7 +125,7 @@ check "B quote returnDueDate" '[ "$(echo "$QU" | jget returnDueDate)" = "$(date 
 SUB1=$(api "$RENTER" POST "/conversations/$CONV/rental-agreements" "{\"startDate\":\"$TOMORROW\",\"rentDays\":3,\"baseRentCents\":4500,\"depositCents\":2000,\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"agreementNote\":\"冒烟\",\"expectedTotals\":{\"dueAtHandoverCents\":6500,\"dueAtReturnCents\":0,\"depositCents\":2000},\"idempotencyKey\":\"smoke-key-A-1\"}")
 ORD_A=$(echo "$SUB1" | jget id)
 check "B agreement PENDING_RESPONSE" '[ -n "$ORD_A" ] && [ "$(echo "$SUB1" | jget stage)" = "PENDING_RESPONSE" ]'
-check "B item AVAILABLE while pending" '[ "$($PSQL "select availability from item where id=$ITEM_A")" = "AVAILABLE" ]'
+check "B item AVAILABLE while pending" '[ "$(query "select availability from item where id=$ITEM_A")" = "AVAILABLE" ]'
 
 SUB1B=$(api "$RENTER" POST "/conversations/$CONV/rental-agreements" "{\"startDate\":\"$TOMORROW\",\"rentDays\":3,\"baseRentCents\":4500,\"depositCents\":2000,\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"expectedTotals\":{\"dueAtHandoverCents\":6500,\"dueAtReturnCents\":0,\"depositCents\":2000},\"idempotencyKey\":\"smoke-key-A-2\"}")
 check "B duplicate pending → AGREEMENT_EXISTS" '[ "$(echo "$SUB1B" | code_of)" = "AGREEMENT_EXISTS" ]'
@@ -136,20 +144,20 @@ check "B QUOTE_CHANGED on mismatch" '[ "$(echo "$SUB_BAD" | code_of)" = "QUOTE_C
 
 # —— C 物主确认 → 占用 + 款项 + 订单会话 ——
 api "$OWNER" POST "/orders/$ORD_A/accept" >/dev/null
-check "C accept → AWAITING_HANDOVER" '[ "$($PSQL "select stage from trade_order where id=$ORD_A")" = "AWAITING_HANDOVER" ]'
-check "C item OCCUPIED" '[ "$($PSQL "select availability from item where id=$ITEM_A")" = "OCCUPIED" ]'
-FUNDS=$($PSQL "select string_agg(fund_type||':'||amount_cents, ',' order by id) from fund_record where order_id=$ORD_A")
+check "C accept → AWAITING_HANDOVER" '[ "$(query "select stage from trade_order where id=$ORD_A")" = "AWAITING_HANDOVER" ]'
+check "C item OCCUPIED" '[ "$(query "select availability from item where id=$ITEM_A")" = "OCCUPIED" ]'
+FUNDS=$(query "select group_concat(concat(fund_type, ':', amount_cents) order by id separator ',') from fund_record where order_id=$ORD_A")
 check "C funds RENT+DEPOSIT created" '[[ "$FUNDS" == *"RENT:4500"* && "$FUNDS" == *"DEPOSIT:2000"* ]]'
-N_OC=$($PSQL "select count(*) from conversation where order_id=$ORD_A and kind='ORDER'")
+N_OC=$(query "select count(*) from conversation where order_id=$ORD_A and kind='ORDER'")
 check "C order conversation created" '[ "$N_OC" = "1" ]'
 OD=$(api "$RENTER" GET "/orders/$ORD_A")
 check "C detail sourceConversationId" '[ "$(echo "$OD" | jget sourceConversationId)" = "$CONV" ]'
 check "C detail orderConversationId" '[ -n "$(echo "$OD" | jget orderConversationId)" ]'
 
-FID1=$($PSQL "select id from fund_record where order_id=$ORD_A and fund_type='RENT' limit 1")
+FID1=$(query "select id from fund_record where order_id=$ORD_A and fund_type='RENT' limit 1")
 api "$RENTER" POST "/funds/$FID1/declare" '{}' >/dev/null
 api "$OWNER"  POST "/funds/$FID1/confirm" '{}' >/dev/null
-N_CONF=$($PSQL "select count(*) from fund_confirmation where fund_id=$FID1 and state='CONFIRMED'")
+N_CONF=$(query "select count(*) from fund_confirmation where fund_id=$FID1 and state='CONFIRMED'")
 check "C fund declare+confirm" '[ "$N_CONF" = "1" ]'
 
 MYI=$(api "$OWNER" GET "/items/mine?status=occupied&page=0&size=50")
@@ -178,15 +186,15 @@ check "C list all shows item" '[ "$LALL" = "True" ]'
 CONV_B=$(api "$RENTER" POST /conversations "{\"kind\":\"ITEM\",\"itemId\":\"$ITEM_B\"}" | jget id)
 SUB_B=$(api "$RENTER" POST "/conversations/$CONV_B/rental-agreements" "{\"startDate\":\"$TOMORROW\",\"rentDays\":2,\"baseRentCents\":3000,\"depositCents\":2000,\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"expectedTotals\":{\"dueAtHandoverCents\":5000,\"dueAtReturnCents\":0,\"depositCents\":2000},\"idempotencyKey\":\"smoke-key-B-1\"}" | jget id)
 api "$OWNER" POST "/orders/$SUB_B/reject" '{"reason":"时间冲突"}' >/dev/null
-check "D reject → CANCELLED" '[ "$($PSQL "select stage from trade_order where id=$SUB_B")" = "CANCELLED" ]'
-check "D item B stays AVAILABLE" '[ "$($PSQL "select availability from item where id=$ITEM_B")" = "AVAILABLE" ]'
+check "D reject → CANCELLED" '[ "$(query "select stage from trade_order where id=$SUB_B")" = "CANCELLED" ]'
+check "D item B stays AVAILABLE" '[ "$(query "select availability from item where id=$ITEM_B")" = "AVAILABLE" ]'
 
 # —— E 撤回（商品 C） ——
 CONV_C=$(api "$RENTER" POST /conversations "{\"kind\":\"ITEM\",\"itemId\":\"$ITEM_C\"}" | jget id)
 SUB_C=$(api "$RENTER" POST "/conversations/$CONV_C/rental-agreements" "{\"startDate\":\"$TOMORROW\",\"rentDays\":2,\"baseRentCents\":3000,\"depositCents\":2000,\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"expectedTotals\":{\"dueAtHandoverCents\":5000,\"dueAtReturnCents\":0,\"depositCents\":2000},\"idempotencyKey\":\"smoke-key-C-1\"}" | jget id)
 api "$RENTER" POST "/orders/$SUB_C/withdraw" >/dev/null
-check "E withdraw → CANCELLED" '[ "$($PSQL "select stage from trade_order where id=$SUB_C")" = "CANCELLED" ]'
-check "E item C stays AVAILABLE" '[ "$($PSQL "select availability from item where id=$ITEM_C")" = "AVAILABLE" ]'
+check "E withdraw → CANCELLED" '[ "$(query "select stage from trade_order where id=$SUB_C")" = "CANCELLED" ]'
+check "E item C stays AVAILABLE" '[ "$(query "select availability from item where id=$ITEM_C")" = "AVAILABLE" ]'
 SUB_C2=$(api "$RENTER" POST "/conversations/$CONV_C/rental-agreements" "{\"startDate\":\"$TOMORROW\",\"rentDays\":2,\"baseRentCents\":3000,\"depositCents\":2000,\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"expectedTotals\":{\"dueAtHandoverCents\":5000,\"dueAtReturnCents\":0,\"depositCents\":2000},\"idempotencyKey\":\"smoke-key-C-2\"}" | jget id)
 check "E resubmit after withdraw" '[ -n "$SUB_C2" ] && [ "$SUB_C2" != "$SUB_C" ]'
 api "$RENTER" POST "/orders/$SUB_C2/withdraw" >/dev/null
@@ -210,21 +218,21 @@ SALE_QU=$(api "$RENTER" POST /orders/quote "{\"itemId\":\"$ITEM_D\",\"orderType\
 SALE_DUE=$(echo "$SALE_QU" | jget dueAtHandoverCents)
 SALE_ORD=$(api "$RENTER" POST /orders "{\"itemId\":\"$ITEM_D\",\"orderType\":\"SALE\",\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"expectedTotals\":{\"dueAtHandoverCents\":$SALE_DUE,\"dueAtReturnCents\":0,\"depositCents\":0},\"idempotencyKey\":\"smoke-key-D-1\"}" | jget id)
 check "G sale order created" '[ -n "$SALE_ORD" ]'
-check "G item D OCCUPIED on create" '[ "$($PSQL "select availability from item where id=$ITEM_D")" = "OCCUPIED" ]'
+check "G item D OCCUPIED on create" '[ "$(query "select availability from item where id=$ITEM_D")" = "OCCUPIED" ]'
 api "$OWNER" POST "/orders/$SALE_ORD/accept" >/dev/null
-check "G sale accepted" '[ "$($PSQL "select stage from trade_order where id=$SALE_ORD")" = "AWAITING_HANDOVER" ]'
+check "G sale accepted" '[ "$(query "select stage from trade_order where id=$SALE_ORD")" = "AWAITING_HANDOVER" ]'
 
 # —— H 超时自动取消（deadline 推到过去，accept 惰性触发） ——
 CONV_H=$(api "$RENTER" POST /conversations "{\"kind\":\"ITEM\",\"itemId\":\"$ITEM_E\"}" | jget id)
 SUB_H=$(api "$RENTER" POST "/conversations/$CONV_H/rental-agreements" "{\"startDate\":\"$TOMORROW\",\"rentDays\":2,\"baseRentCents\":3000,\"depositCents\":2000,\"meetingPlaceId\":\"$PLACE_ID\",\"meetingTime\":\"$MEET\",\"expectedTotals\":{\"dueAtHandoverCents\":5000,\"dueAtReturnCents\":0,\"depositCents\":2000},\"idempotencyKey\":\"smoke-key-H-1\"}" | jget id)
-$PSQLIN <<SQL >/dev/null 2>&1
+db <<SQL >/dev/null 2>&1
 begin;
-update trade_order set response_deadline_at = now() - interval '1 minute' where id = $SUB_H;
+update trade_order set response_deadline_at = current_timestamp(6) - interval 1 minute where id = $SUB_H;
 commit;
 SQL
 EXPC=$(api "$OWNER" POST "/orders/$SUB_H/accept")
 check "H accept after deadline → ORDER_RESPONSE_EXPIRED" '[ "$(echo "$EXPC" | code_of)" = "ORDER_RESPONSE_EXPIRED" ]'
-check "H order CANCELLED" '[ "$($PSQL "select stage from trade_order where id=$SUB_H")" = "CANCELLED" ]'
+check "H order CANCELLED" '[ "$(query "select stage from trade_order where id=$SUB_H")" = "CANCELLED" ]'
 
 # —— I 后台：约定记录（只读） ——
 AGM=$(api "$ADMIN" GET "/admin/conversations/$CONV/rental-agreements")

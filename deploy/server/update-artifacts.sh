@@ -11,8 +11,11 @@ test -s "$stage/www/admin/index.html"
 umask 077
 backup="/srv/educycle/backups/$(date -u +%Y%m%dT%H%M%SZ)"
 install -d -m 0700 -o root -g root "$backup"
-docker exec educycle-postgres pg_dump -U postgres -d educycle -Fc > "$backup/database.dump"
-test -s "$backup/database.dump"
+docker exec educycle-mysql sh -c '
+  MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump --user="$MYSQL_USER" --default-character-set=utf8mb4 \
+    --single-transaction --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE"
+' > "$backup/database.sql"
+test -s "$backup/database.sql"
 tar -czf "$backup/artifacts.tar.gz" -C /srv/educycle app www
 echo "Backup: $backup"
 

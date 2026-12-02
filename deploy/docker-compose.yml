@@ -1,25 +1,31 @@
-# 开发环境：仅 PostgreSQL。后端本地运行：cd backend && ./gradlew bootRun
+# 开发环境只通过 Compose 启动 MySQL，后端从本机连接。
 services:
-  postgres:
-    image: postgres:18
-    container_name: educycle-postgres
+  mysql:
+    image: mysql:8.4
+    container_name: educycle-mysql
+    command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_as_cs"]
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-educycle}
-      POSTGRES_USER: ${POSTGRES_USER:-educycle}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-educycle}
+      MYSQL_DATABASE: educycle
+      MYSQL_USER: ${DB_USER:-educycle}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-educycle}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-educycle-local-root}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
-      # postgres:18 镜像要求数据根挂载在 /var/lib/postgresql（pg_ctlcluster 布局）
-      - pgdata:/var/lib/postgresql
+      - mysqldata:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-educycle} -d ${POSTGRES_DB:-educycle}"]
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=TCP --host=127.0.0.1
+          --user="$$MYSQL_USER" --database="$$MYSQL_DATABASE" --execute="SELECT 1"
       interval: 5s
       timeout: 3s
       retries: 12
+      start_period: 15s
 
 volumes:
-  pgdata:
+  mysqldata:
 
 networks:
   default:
