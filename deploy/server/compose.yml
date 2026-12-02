@@ -27,4 +27,33 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+  redis:
+    image: redis:8.4-alpine
+    container_name: educycle-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --protected-mode
+      - "yes"
+      - --requirepass
+      - "${REDIS_PASSWORD:?}"
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    ports:
+      - "127.0.0.1:${REDIS_PORT:?}:6379"
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 

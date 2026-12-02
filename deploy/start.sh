@@ -2,10 +2,10 @@
 # EduCycle 一键启动脚本（开发环境）
 #
 # 用法：
-#   ./deploy/start.sh            # 启动全部：MySQL → 后端(8080) → 学生端(5183) → 管理端(5184)
+#   ./deploy/start.sh            # 启动 MySQL、Redis、后端和两个前端
 #   ./deploy/start.sh status     # 查看各服务状态
-#   ./deploy/start.sh stop       # 停止前端与后端（MySQL 容器继续运行）
-#   ./deploy/start.sh stop-all   # 停止全部（含 MySQL 容器）
+#   ./deploy/start.sh stop       # 停止前端与后端
+#   ./deploy/start.sh stop-all   # 同时停止 MySQL 和 Redis
 #
 # 说明：
 # - 幂等：已在运行的服务自动跳过；后端 jar 落后于源码时自动重新打包。
@@ -21,6 +21,8 @@ mkdir -p "$LOGS"
 BACKEND_JAR="$ROOT/backend/build/libs/educycle-backend-0.1.0.jar"
 MYSQL_CONTAINER="educycle-mysql"
 MYSQL_PORT="${MYSQL_PORT:-3306}"
+REDIS_CONTAINER="educycle-redis"
+REDIS_PORT="${REDIS_PORT:-6379}"
 STUDENT_APP="$ROOT/frontend/apps/student"
 ADMIN_APP="$ROOT/frontend/apps/admin"
 
@@ -59,6 +61,9 @@ find_java() {
 
 port_open() { curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$1"; }
 port_listening() { [ -n "$(ss -ltnH "sport = :$1" 2>/dev/null)" ]; }
+backend_healthy() {
+  curl -fsS --max-time 2 http://127.0.0.1:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'
+}
 
 # 端口存在响应不代表属于本项目，启动、停止和状态查询均校验进程目录。
 port_owned_by() { # $1=端口 $2=预期工作目录
@@ -67,10 +72,11 @@ port_owned_by() { # $1=端口 $2=预期工作目录
   [ -n "$pid" ] && [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$2" ]
 }
 
-wait_http() { # $1=port $2=名称 $3=秒
-  local i
-  for i in $(seq 1 "$3"); do
-    if port_open "$1"; then return 0; fi
+wait_for() { # $1=重试次数，其余为检查命令及参数
+  local i attempts="$1"
+  shift
+  for i in $(seq 1 "$attempts"); do
+    if "$@"; then return 0; fi
     sleep 1
   done
   return 1
@@ -108,11 +114,12 @@ stop_port() { # $1=端口 $2=名称 $3=预期工作目录
 }
 
 # —— 服务启动 ——
-start_mysql() {
+start_dependencies() {
   docker info >/dev/null 2>&1 || die "docker 未运行，请先启动 Docker"
-  (cd "$DEPLOY" && docker compose up -d --wait --wait-timeout 90 mysql) ||
-    die "MySQL 未就绪，请查看: docker logs $MYSQL_CONTAINER"
+  (cd "$DEPLOY" && docker compose up -d --wait --wait-timeout 90 mysql redis) ||
+    die "MySQL 或 Redis 未就绪，请在 deploy/ 下执行 docker compose ps 和 docker compose logs"
   log "MySQL 就绪（127.0.0.1:$MYSQL_PORT/educycle）"
+  log "Redis 就绪（127.0.0.1:$REDIS_PORT）"
 }
 
 start_backend() {
@@ -124,17 +131,20 @@ start_backend() {
 
   # jar 缺失或落后于源码 → 需要重新打包
   local need_pack=0
-  if [ ! -f "$BACKEND_JAR" ] || [ -n "$(find "$ROOT/backend/src" -type f \( -name '*.java' -o -name '*.yml' -o -name '*.sql' \) -newer "$BACKEND_JAR" -print -quit 2>/dev/null)" ]; then
+  if [ ! -f "$BACKEND_JAR" ] || [ "$ROOT/backend/build.gradle.kts" -nt "$BACKEND_JAR" ] ||
+     [ -n "$(find "$ROOT/backend/src" -type f \( -name '*.java' -o -name '*.yml' -o -name '*.sql' \) -newer "$BACKEND_JAR" -print -quit 2>/dev/null)" ]; then
     need_pack=1
   fi
 
-  if port_open 8080 && curl -s --max-time 2 http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"'; then
+  if port_listening 8080; then
     if [ "$need_pack" = 1 ]; then
       warn "后端在运行但 jar 落后于源码，重启以生效新构建…"
       stop_port 8080 "后端" "$ROOT/backend"
-    else
+    elif backend_healthy; then
       log "后端已在运行（8080）"
       return 0
+    else
+      die "后端运行中，健康检查未通过，请查看 $LOGS/backend.log"
     fi
   fi
 
@@ -145,8 +155,8 @@ start_backend() {
 
   log "启动后端（$java_bin）…"
   local db_url="${DB_URL:-jdbc:mysql://127.0.0.1:$MYSQL_PORT/educycle?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}"
-  (cd "$ROOT/backend" && exec setsid env DB_URL="$db_url" "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
-  wait_http 8080 "backend" 60 || die "后端 60s 内未就绪，查看日志: $LOGS/backend.log"
+  (cd "$ROOT/backend" && exec setsid env DB_URL="$db_url" REDIS_PORT="$REDIS_PORT" "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
+  wait_for 60 backend_healthy || die "后端未通过健康检查，查看日志: $LOGS/backend.log"
   log "后端就绪（http://localhost:8080，日志 $LOGS/backend.log）"
 }
 
@@ -165,7 +175,7 @@ start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
   # CI=true —— vite 非 CI 模式把 stdin EOF 当退出信号；</dev/null —— 不继承会关闭的管道；
   # setsid —— 脱离调用方会话/进程组，调用方退出时的会话清理不会带走它。
   (cd "$app" && exec setsid env CI=true ./node_modules/.bin/vite --host --port "$port" --strictPort >> "$LOGS/$name.log" 2>&1 < /dev/null) &
-  wait_http "$port" "$name" 30 || die "$name 30s 内未就绪，查看日志: $LOGS/$name.log"
+  wait_for 30 port_open "$port" || die "$name 30s 内未就绪，查看日志: $LOGS/$name.log"
   log "$name 就绪（http://localhost:${port}${path}）"
 }
 
@@ -173,7 +183,7 @@ start_frontend() { # $1=app 目录 $2=端口 $3=名称 $4=路径
 cmd_start() {
   ensure_node
   log "=== EduCycle 启动开始（$(date '+%F %T')）==="
-  start_mysql
+  start_dependencies
   start_backend
   start_frontend "$STUDENT_APP" 5183 "student" "/"
   start_frontend "$ADMIN_APP"  5184 "admin"  "/admin/"
@@ -198,19 +208,31 @@ cmd_start() {
 EOF
 }
 
+show_dependency() {
+  local service="$1" port="$2" container="$3" health status
+  health="$(docker inspect --type container --format '{{if and .State.Running .State.Health}}{{.State.Health.Status}}{{end}}' "$container" 2>/dev/null || true)"
+  if [ "$health" = "healthy" ]; then
+    status="运行中（$container）"
+  elif [ -n "$health" ]; then
+    status="未就绪（$container，$health）"
+  elif port_listening "$port"; then
+    status="端口被其他程序占用"
+  else
+    status="未运行"
+  fi
+  printf '%-10s %-9s %s\n' "$service" "$port" "$status"
+}
+
 cmd_status() {
   printf '%-10s %-9s %s\n' "服务" "端口" "状态"
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$MYSQL_CONTAINER"; then
-    printf '%-10s %-9s %s\n' "mysql" "$MYSQL_PORT" "运行中（$MYSQL_CONTAINER）"
-  elif port_listening "$MYSQL_PORT"; then
-    printf '%-10s %-9s %s\n' "mysql" "$MYSQL_PORT" "端口被其他程序占用"
-  else
-    printf '%-10s %-9s %s\n' "mysql" "$MYSQL_PORT" "未运行"
-  fi
+  show_dependency mysql "$MYSQL_PORT" "$MYSQL_CONTAINER"
+  show_dependency redis "$REDIS_PORT" "$REDIS_CONTAINER"
   if port_listening 8080 && ! port_owned_by 8080 "$ROOT/backend"; then
     printf '%-10s %-9s %s\n' "backend" "8080" "端口被其他程序占用"
-  elif curl -s --max-time 2 http://127.0.0.1:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
+  elif backend_healthy; then
     printf '%-10s %-9s %s\n' "backend" "8080" "运行中"
+  elif port_listening 8080; then
+    printf '%-10s %-9s %s\n' "backend" "8080" "健康检查未通过"
   else
     printf '%-10s %-9s %s\n' "backend" "8080" "未运行"
   fi
@@ -227,12 +249,12 @@ cmd_status() {
   done
 }
 
-cmd_stop() { # $1=all 时含 MySQL
+cmd_stop() { # $1=all 时含 MySQL 和 Redis
   stop_port 5184 "管理端" "$ADMIN_APP"
   stop_port 5183 "学生端" "$STUDENT_APP"
   stop_port 8080 "后端" "$ROOT/backend"
   if [ "${1:-}" = "all" ]; then
-    docker stop "$MYSQL_CONTAINER" >/dev/null 2>&1 && log "MySQL 容器已停止" || log "MySQL 容器未在运行"
+    (cd "$DEPLOY" && docker compose stop mysql redis)
   fi
 }
 

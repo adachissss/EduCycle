@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 创建运行账号、私有配置和持久化目录，启动 MySQL 8.4。
+# 创建运行账号、私有配置和持久化目录，启动 MySQL 和 Redis。
 set -euo pipefail
 [[ "$EUID" -eq 0 ]] || { echo '请使用 sudo 执行' >&2; exit 1; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 import secrets
 path = Path('/etc/educycle/runtime.env')
+redis_values = {'REDIS_PORT': '6380', 'REDIS_PASSWORD': secrets.token_hex(32)}
 if not path.exists():
     values = {
         'MYSQL_ROOT_PASSWORD': secrets.token_hex(32),
@@ -40,10 +41,18 @@ if not path.exists():
         'AI_BASE_URL': 'https://api.deepseek.com',
         'AI_MODEL': 'deepseek-flash',
         'AI_API_KEY': '',
+        **redis_values,
     }
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
     with os.fdopen(fd, 'w') as stream:
         stream.write(''.join(f'{key}={value}\n' for key, value in values.items()))
+else:
+    current = path.read_text()
+    keys = {line.partition('=')[0].strip() for line in current.splitlines()}
+    additions = ''.join(f'{key}={value}\n' for key, value in redis_values.items() if key not in keys)
+    if additions:
+        with path.open('a') as stream:
+            stream.write(('\n' if current and not current.endswith('\n') else '') + additions)
 os.chown(path, 0, grp.getgrnam('educycle').gr_gid)
 path.chmod(0o640)
 PY
