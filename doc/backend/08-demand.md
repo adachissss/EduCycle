@@ -6,56 +6,7 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table rental_demand (
-    id                   bigint generated always as identity primary key,
-    publisher_id         bigint not null references app_user(id),
-    category_id          bigint not null references category(id),
-    title                varchar(80) not null,
-    purpose              text not null default '',
-    start_date           date not null,
-    return_date          date not null,
-    max_daily_rent_cents bigint not null,
-    required_attrs       jsonb not null default '{}',
-    deposit_budget_cents bigint,
-    meeting_place_id     bigint references meeting_place(id),
-    status               varchar(16) not null default 'PENDING',
-    review_reason        varchar(255),
-    reviewed_by          bigint references app_user(id),
-    reviewed_at          timestamptz,
-    expires_at           timestamptz not null,
-    resolved_at          timestamptz,
-    created_at           timestamptz not null default now(),
-    updated_at           timestamptz not null default now(),
-    constraint ck_demand_status check (status in ('DRAFT','PENDING','ACTIVE','RESOLVED','CLOSED','EXPIRED')),
-    constraint ck_demand_range check (return_date > start_date),
-    constraint ck_demand_budget check (max_daily_rent_cents > 0)
-);
-create index idx_demand_list on rental_demand (category_id, status, expires_at);
-create index idx_demand_publisher on rental_demand (publisher_id, status);
-
--- 会话记录来源需求（conversation 表在 04；联系求租者）
-alter table conversation add column source_demand_id bigint references rental_demand(id);
-create index idx_conversation_demand on conversation (source_demand_id);
--- 求租沟通会话：kind=DEMAND，无商品，来源需求必填；同一需求同一两人唯一
-create unique index uk_conv_demand on conversation (source_demand_id, participant1_id, participant2_id)
-    where kind = 'DEMAND';
-
--- 求租联系：一个（需求, 联系人）一条，只承载一笔成交
-create table demand_contact (
-    id              bigint generated always as identity primary key,
-    demand_id       bigint not null references rental_demand(id),
-    owner_id        bigint not null references app_user(id),   -- 联系人（认证用户）
-    item_id         bigint references item(id),                  -- 联系时可选带上的商品
-    conversation_id bigint not null references conversation(id),
-    status          varchar(12) not null default 'OPEN',   -- OPEN / ORDERED / CLOSED
-    order_id        bigint references trade_order(id),      -- 成交后回填
-    created_at      timestamptz not null default now(),
-    constraint uk_contact_demand_owner unique (demand_id, owner_id),
-    constraint ck_contact_status check (status in ('OPEN','ORDERED','CLOSED'))
-);
-create index idx_contact_demand on demand_contact (demand_id, status);
-```
+`rental_demand`、`demand_contact` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。
 
 字段说明：
 
@@ -71,7 +22,7 @@ create index idx_contact_demand on demand_contact (demand_id, status);
 ### 2.1 学生端
 
 #### GET /api/v1/demands — 需求列表
-- 查询参数：`categoryId`、`keyword`（title/purpose ILIKE）、`page`、`size`
+- 查询参数：`categoryId`、`keyword`（在标题和用途上执行忽略大小写的 LIKE）、`page`、`size`
 - 过滤：`status = ACTIVE` 且 `expires_at > now()`。
 - 响应：`{items:[{id, title, categoryId, categoryName, startDate, returnDate, maxDailyRentCents, requiredAttrs, publisher:{id,nickname, avatarFileId}}], ...}`
 

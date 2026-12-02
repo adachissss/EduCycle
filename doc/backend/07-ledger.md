@@ -6,26 +6,7 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table service_ledger (
-    id               bigint generated always as identity primary key,
-    item_name        varchar(64) not null,
-    direction        varchar(8) not null,
-    amount_cents     bigint not null,
-    order_id         bigint references trade_order(id),
-    fund_id          bigint references fund_record(id),
-    provider_id      bigint not null references app_user(id),
-    payee_id         bigint not null references app_user(id),
-    confirmed_by     bigint not null references app_user(id),
-    evidence_file_id bigint references file_object(id),
-    note             text not null default '',
-    created_at       timestamptz not null default now(),
-    constraint ck_ledger_direction check (direction in ('INCOME','EXPENSE')),
-    constraint ck_ledger_amount check (amount_cents >= 0)
-);
-create unique index uk_ledger_fund on service_ledger (fund_id) where fund_id is not null;
-create index idx_ledger_time on service_ledger (created_at desc);
-```
+`service_ledger` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。
 
 写入规则：
 

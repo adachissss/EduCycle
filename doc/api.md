@@ -10,14 +10,14 @@
 | 依赖 | 版本 | 说明 |
 |---|---|---|
 | JDK | 21 | 构建与运行 |
-| PostgreSQL | 18 | 唯一数据库（jsonb 承载属性/输出） |
+| MySQL | 8.4 | InnoDB 保存业务数据。可变属性和模型输出使用 JSON |
 | Gradle | 9.3.x | 仓库自带 wrapper，无需另装 |
 
 ### 1.2 环境变量
 
 | 变量 | 必填 | 默认值 | 说明 |
 |---|---|---|---|
-| `DB_URL` | 否 | `jdbc:postgresql://localhost:5432/educycle` | 数据库连接串 |
+| `DB_URL` | 否 | `jdbc:mysql://127.0.0.1:3306/educycle`（会话 UTC） | 数据库连接串 |
 | `DB_USER` / `DB_PASSWORD` | 否 | `educycle` / `educycle` | 数据库账号 |
 | `JWT_SECRET` | 生产必填 | 开发默认值 | 长度 ≥ 32 字节 |
 | `FILE_DIR` | 否 | `./data/files` | 文件存储目录（容器内 `/data/educycle/files`） |
@@ -29,13 +29,9 @@
 ### 1.3 本地开发启动
 
 ```bash
-export JAVA_HOME=/usr/lib/jvm/temurin-21   # 无 PATH java 时
+docker compose -f deploy/docker-compose.yml up -d --wait mysql
 cd backend
-DB_URL=jdbc:postgresql://localhost:5432/educycle \
-DB_USER=educycle DB_PASSWORD=educycle \
-JWT_SECRET='dev-local-secret-0123456789-0123456789abcdef' \
-AI_API_KEY='sk-...' \
-./gradlew bootRun
+EDUCYCLE_ADMIN_INITIAL_PASSWORD='你的开发管理员密码' ./gradlew bootRun
 ```
 
 - 服务端口 `8080`；健康检查 `GET /actuator/health`（公开）。
@@ -60,7 +56,7 @@ docker run -d -p 8080:8080 \
 ### 1.5 测试
 
 ```bash
-cd backend && ./gradlew test   # Testcontainers 自动拉起 Postgres 18，stub 模型服务
+cd backend && ./gradlew test   # Testcontainers 自动启动 MySQL 8.4，stub 模型服务
 ```
 
 ## 2. 全局约定

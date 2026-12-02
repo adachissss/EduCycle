@@ -6,69 +6,7 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table app_user (
-    id             bigint generated always as identity primary key,
-    username       varchar(32) not null,
-    password_hash  varchar(100) not null,
-    nickname       varchar(32) not null,
-    avatar_file_id bigint,
-    school         varchar(64) not null default 'default',
-    auth_status    varchar(16) not null default 'UNVERIFIED',
-    account_status varchar(16) not null default 'ACTIVE',
-    role           varchar(16) not null default 'STUDENT',
-    is_demo        boolean not null default false,
-    last_login_at  timestamptz,
-    created_at     timestamptz not null default now(),
-    updated_at     timestamptz not null default now(),
-    constraint uk_app_user_username unique (username),
-    constraint ck_app_user_auth_status check (auth_status in ('UNVERIFIED','PENDING','VERIFIED','REJECTED')),
-    constraint ck_app_user_account_status check (account_status in ('ACTIVE','SUSPENDED','DISABLED')),
-    constraint ck_app_user_role check (role in ('STUDENT','REVIEWER','ADMIN'))
-);
-create index idx_app_user_auth on app_user (auth_status);
-
-create table refresh_token (
-    id         bigint generated always as identity primary key,
-    user_id    bigint not null references app_user(id) on delete cascade,
-    token_hash varchar(64) not null,
-    expires_at timestamptz not null,
-    rotated_at timestamptz,
-    revoked_at timestamptz,
-    created_at timestamptz not null default now(),
-    constraint uk_refresh_token_hash unique (token_hash)
-);
-create index idx_refresh_token_user on refresh_token (user_id);
-
-create table account_recovery (
-    id              bigint generated always as identity primary key,
-    user_id         bigint not null references app_user(id) on delete cascade,
-    credential_hash varchar(64) not null,
-    expires_at      timestamptz not null,
-    used_at         timestamptz,
-    created_by      bigint references app_user(id),
-    created_at      timestamptz not null default now(),
-    constraint uk_account_recovery unique (credential_hash)
-);
-
-create table campus_verification (
-    id            bigint generated always as identity primary key,
-    user_id       bigint not null references app_user(id) on delete cascade,
-    school        varchar(64) not null default 'default',
-    full_name     varchar(32) not null,
-    student_no    varchar(32) not null,
-    proof_file_id bigint not null references file_object(id),
-    status        varchar(16) not null default 'PENDING',
-    reason        varchar(255),
-    submitted_at  timestamptz not null default now(),
-    reviewed_by   bigint references app_user(id),
-    reviewed_at   timestamptz,
-    constraint uk_campus_verification_user unique (user_id),
-    constraint ck_campus_verification_status check (status in ('PENDING','APPROVED','REJECTED'))
-);
-create unique index uk_campus_verification_approved
-    on campus_verification (school, student_no) where status = 'APPROVED';
-```
+`app_user`、`refresh_token`、`account_recovery`、`campus_verification` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。
 
 说明：
 
@@ -174,7 +112,7 @@ create unique index uk_campus_verification_approved
 | 接口 | 请求 | 说明 |
 |---|---|---|
 | `GET /admin/verifications?status&page` | — | 认证列表，`status` 缺省 `PENDING`，可查 `APPROVED`/`REJECTED`；`{items:[{id, userId, username, nickname, fullName, studentNo, proofFileId, submittedAt}]}` |
-| `POST /admin/verifications/{id}/approve` | — | 同事务：认证记录 → APPROVED、app_user.authStatus → VERIFIED、通知用户、记审计；(school, studentNo) 唯一约束冲突 → CONFLICT“该学号已被其他账号认证” |
+| `POST /admin/verifications/{id}/approve` | — | 同事务更新认证记录为 APPROVED 和用户状态为 VERIFIED，发送通知并记审计 |
 | `POST /admin/verifications/{id}/reject` | `{reason}` | reason 必填；同事务置 REJECTED + 通知 + 审计 |
 
 ## 3. 核心逻辑
@@ -190,7 +128,7 @@ create unique index uk_campus_verification_approved
 
 - 注册不接收 role；后台账号不能自助注册。
 - 未认证（authStatus ≠ VERIFIED）可以登录、查看公开内容，但发布/发送约定/求租/咨询被 trade 层拒绝（`VERIFICATION_REQUIRED`）。
-- 同一学校+学号并发提交审核：仅一人可通过，另一人收到 CONFLICT。
+- 数据库通过 `UNIQUE(user_id)` 将每个账号限制为一条认证记录。通过状态的索引按用户 ID 与学号组合约束，同校同学号在不同账号下仍可通过。
 - 重置密码、账号停用后，旧 refresh 令牌全部失效；DISABLED 账号的下次请求被拒绝。
 - 他人认证材料（含直接猜文件 ID）读取返回 404/403；后台查看记审计。
 - 两个学生账号 + 一个后台账号可完成：注册 → 登录 → 提交认证 → 后台审核 → 已认证。

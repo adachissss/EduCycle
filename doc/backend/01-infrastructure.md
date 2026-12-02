@@ -6,83 +6,7 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table file_object (
-    id              bigint generated always as identity primary key,
-    uploader_id     bigint references app_user(id),
-    purpose         varchar(32) not null,
-    storage_key     varchar(255) not null,
-    mime_type       varchar(128) not null,
-    size_bytes      bigint not null,
-    visibility      varchar(12) not null default 'PRIVATE',
-    retention_until timestamptz,
-    created_at      timestamptz not null default now(),
-    constraint uk_file_storage_key unique (storage_key),
-    constraint ck_file_visibility check (visibility in ('PRIVATE','AUTHENTICATED','PUBLIC')),
-    constraint ck_file_purpose check (purpose in ('ITEM_IMAGE','HANDOVER_PHOTO','HANDOVER_VIDEO',
-        'VERIFICATION_PROOF','EVIDENCE','CHAT_IMAGE','AVATAR')),
-    constraint ck_file_size check (size_bytes > 0)
-);
-create index idx_file_uploader on file_object (uploader_id);
-create index idx_file_retention on file_object (retention_until);
-
-create table file_attachment (
-    id            bigint generated always as identity primary key,
-    file_id       bigint not null references file_object(id) on delete cascade,
-    business_type varchar(32) not null,
-    business_id   bigint not null,
-    sort          int not null default 0,
-    created_at    timestamptz not null default now(),
-    constraint uk_file_attachment unique (business_type, business_id, file_id)
-);
-create index idx_attachment_business on file_attachment (business_type, business_id, sort);
-
-create table meeting_place (
-    id         bigint generated always as identity primary key,
-    name       varchar(64) not null,
-    area       varchar(128) not null default '',
-    note       varchar(255) not null default '',
-    active     boolean not null default true,
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now(),
-    constraint uk_meeting_place_name unique (name)
-);
-insert into meeting_place (name, area, note) values
-  ('图书馆前广场', '主校区', '示例面交点，正式运营前替换为真实面交点'),
-  ('学生事务楼大厅', '主校区', '示例面交点，正式运营前替换为真实面交点');
-
-create table notice (
-    id           bigint generated always as identity primary key,
-    title        varchar(128) not null,
-    content      text not null,
-    is_current   boolean not null default false,
-    published_by bigint references app_user(id),
-    published_at timestamptz not null default now()
-);
-create unique index uk_notice_current on notice (is_current) where is_current = true;
-insert into notice (title, content, is_current) values
-  ('校园租售平台交易与租赁须知',
-   '1. 仅向本校认证用户开放，发布商品保证权属真实。
-2. 禁止违禁品、假冒伪劣、诱导站外交易。
-3. 面交当面清点，租出与归还均拍照留痕、签电子交接单。
-4. 平台不代收货款、不设余额、不托管押金，不作价款担保与司法裁定。
-5. 租赁损坏按交接记录协商，平台不裁定赔偿金额。
-6. 违规对应分级处置，用户可申诉并提交凭证。
-7. 涉诈、涉人身安全、涉违法，平台停号并移交学校或公安。', true);
-
-create table audit_log (
-    id          bigint generated always as identity primary key,
-    actor_id    bigint not null references app_user(id),
-    action      varchar(64) not null,
-    target_type varchar(32),
-    target_id   bigint,
-    reason      text,
-    details     jsonb,
-    created_at  timestamptz not null default now()
-);
-create index idx_audit_actor_time on audit_log (actor_id, created_at desc);
-create index idx_audit_action_time on audit_log (action, created_at desc);
-```
+`file_object`、`file_attachment`、`meeting_place`、`notice`、`audit_log` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。 初始数据见 [种子脚本](../../backend/src/main/resources/db/data.sql)。
 
 说明：
 
@@ -92,7 +16,7 @@ create index idx_audit_action_time on audit_log (action, created_at desc);
 - `file_attachment.business_type` 取值：`item_image`、`verification_proof`、`handover_photo`、`handover_video`、`evidence`、`chat_image`、`avatar`；一个文件可绑定多个业务（同一张照片用作商品图与交接凭证）。
 - 文件绑定由业务模块在创建业务对象时内部完成（同一事务），不开放独立绑定接口。
 - `retention_until` 到期且未被任何 `file_attachment` 引用（也非被订单证据引用）的文件由清理任务删除。
-- `notice` 同时只有一个 `is_current`（部分唯一索引 `uk_notice_current` 保证）；订单创建时把当前版本全文写入订单快照（见 [05](05-trade.md)），后台发布新版本不影响已发送约定的内容。
+- `notice` 同时只有一个 `is_current`（生成列 `current_slot` 上的唯一索引 `uk_notice_current` 保证）；订单创建时把当前版本全文写入订单快照（见 [05](05-trade.md)），后台发布新版本不影响已发送约定的内容。
 - 种子数据：2 个示例面交点、1 版交易须知（内容为主方案附录核心条款摘要）；示例数据在运营前由后台替换。
 
 ## 2. 接口

@@ -24,7 +24,7 @@
 
 - 纯 REST API 服务，与学生端 H5、管理端 Web 两个前端完全分离；不渲染页面，不引入模板引擎。
 - 一个 Gradle 工程、一个应用进程、一个数据库；业务按职责分为 10 个模块（见 §3）。
-- 单实例部署（2 核 4 GB 级主机可起步）；状态全部在 PostgreSQL，内存限流等仅为辅助，丢失不影响正确性。
+- 单实例部署（2 核 4 GB 级主机可起步）；业务数据保存在 MySQL，内存限流等仅为辅助，丢失不影响正确性。
 
 ## 2. 技术栈（锁定）
 
@@ -36,19 +36,19 @@
 | Web | Spring MVC + Bean Validation | Boot 管理 | 常规 REST + 显式输入校验 |
 | 安全 | Spring Security + jjwt | Security 随 Boot；jjwt 0.13.x | JWT access + refresh |
 | 数据访问 | Spring Data JPA | Boot 管理 | 复杂统计用显式 SQL（@Query / native） |
-| 数据库 | PostgreSQL | 18（镜像 `postgres:18`） | JDBC 驱动 42.7.x |
+| 数据库 | MySQL | 8.4（镜像 `mysql:8.4`） | Connector/J 由 Spring Boot BOM 管理 |
 | 建库脚本 | Spring SQL init | 内置 | db/schema.sql + db/data.sql 随 Git 管理，无版本化迁移 |
 | 模型客户端 | RestClient | Boot 内置 | 对接 DeepSeek OpenAI 兼容 Chat Completions，默认模型 `deepseek-flash` |
 | 定时任务 | Spring @Scheduled | 内置 | 任务清单见 [01](01-infrastructure.md) |
 | 序列化 | Jackson | 内置 | ID 字符串化、时间 ISO |
 | 日志 | SLF4J + Logback | 内置 | traceId 入 MDC |
 | 工具 | Lombok | 最新 | 减少样板代码 |
-| 测试 | JUnit 5 + Testcontainers（PostgreSQL） | Boot 管理 | 少量核心规则用例 |
+| 测试 | JUnit 5 + Testcontainers（MySQL） | Boot 管理 | 少量核心规则用例 |
 | 部署 | Docker 多阶段 + Compose + Nginx | | 见 §7 |
 
-不引入：Redis、消息队列、Elasticsearch、向量数据库、API 网关、微服务组件。基础搜索用数据库条件查询（ILIKE）；数据量确有需要再评估 pg_trgm 索引。
+不引入：Redis、消息队列、Elasticsearch、向量数据库、API 网关、微服务组件。基础搜索使用 MySQL 忽略大小写的 LIKE。
 
-版本纪律：首个代码提交时锁定 Spring Boot 补丁版本、PostgreSQL 镜像与全部依赖版本（Gradle 构建文件、compose 文件），不跟随每日更新。
+版本纪律：Spring Boot 和依赖版本以 Gradle 配置为准，MySQL 镜像以 Compose 配置为准。
 
 ## 3. 工程结构
 
@@ -93,7 +93,7 @@ EduCycle/
 - 事务在 service 层：写方法 `@Transactional`，只读方法 `@Transactional(readOnly=true)`；controller、repository 不开事务。
 - 锁顺序统一：先订单行、后商品行，避免互相等待（详见 [05 §4.1](05-trade.md)）。
 - 金额以分（bigint 整数）存储与传输，前端换算为元展示。
-- 时间：库内 `timestamptz` 存 UTC；JSON 为 ISO-8601 UTC；计费日期为 `date`，按 `Asia/Shanghai` 计算。
+- 时间：库内 `datetime(6)` 存 UTC；JSON 为 ISO-8601 UTC；计费日期为 `date`，按 `Asia/Shanghai` 计算。
 - ID 为 `bigint`，JSON 中统一序列化为字符串（字段标注 `@JsonSerialize(using = ToStringSerializer.class)`），避免 JS 精度丢失。
 - 业务异常抛 `BizException(ErrorCode, message)`；全局异常处理在 infrastructure 统一完成。
 
@@ -194,10 +194,10 @@ EduCycle/
 
 ## 6. 数据库约定
 
-- 单库 `educycle`；PostgreSQL 18。
+- 单库 `educycle`；MySQL 8.4。
 - 主键 `bigint generated always as identity`；外键显式声明；枚举用 `varchar` + `check` 约束，不用 enum 类型（便于演进）。
-- 时间 `timestamptz`（UTC）；计费日期 `date`；金额 `bigint` 分并带非负约束。
-- JSONB 使用范围限定为：品类属性定义、商品属性、订单快照、交接检查项、变更提议、AI 输入输出。可筛选的核心字段（状态、金额、参与人、时间）全部独立建列并加约束。
+- 时间 `datetime(6)`（UTC）；计费日期 `date`；金额 `bigint` 分并带非负约束。
+- JSON 使用范围限定为：品类属性定义、商品属性、订单快照、交接检查项、变更提议、AI 输入输出。可筛选的核心字段（状态、金额、参与人、时间）全部独立建列并加约束。
 - 索引按查询条件建立（各模块文档给出对应索引），不为每个字段建索引。
 - 业务数据不物理删除；“删除”是状态变更（下架/关闭），保证订单始终能查询成交时的信息。
 
@@ -244,8 +244,8 @@ EduCycle/
 
 ### 7.2 拓扑
 
-- 开发：docker compose 只起 `postgres:18`；后端本地 `./gradlew bootRun`。
-- 生产：Nginx（托管两个前端静态构建 + `/api/` 反代 + HTTPS 终止）→ 后端（单容器）→ PostgreSQL（数据卷）+ 文件卷。
+- 开发：docker compose 只起 `mysql:8.4`；后端本地 `./gradlew bootRun`。
+- 生产：Nginx（托管两个前端静态构建 + `/api/` 反代 + HTTPS 终止）→ 后端（单容器）→ MySQL（数据卷）+ 文件卷。
 - Nginx 路径：`/` 学生端、`/admin/` 管理端、`/api/` 后端；两个 SPA 各自回退入口页，API 的 404 不回退成网页。
 - Dockerfile：多阶段，Gradle 构建 → JRE 21 精简镜像，非 root 运行。
 - 健康检查 `GET /actuator/health` 供容器探针；数据库与附件目录同一批次备份，交付时做一次恢复走查。
@@ -283,6 +283,6 @@ Git 纪律：按文档（模块）为单位分阶段提交，禁止一次性全�
 
 ## 10. 验证范围
 
-- 后端：编译检查；核心规则单测（计价、结清条件判定、状态流转、押金结算等式）；Testcontainers 在真实 PostgreSQL 走查并发占用与超时竞态。
+- 后端：编译检查；核心规则单测（计价、结清条件判定、状态流转、押金结算等式）；Testcontainers 在真实 MySQL 走查并发占用与超时竞态。
 - 全流程走查：两个学生 + 一个后台账号走通出售、租赁、异常处理。
 - 不做 hash 校验流程，不建设复杂生产测试体系。

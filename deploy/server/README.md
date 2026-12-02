@@ -1,6 +1,6 @@
-# EduCycle 云服务器环境
+# EduCycle 云服务器部署
 
-服务器为 `EduCycle`（`43.128.144.39`），系统 Ubuntu 24.04，4 核 CPU、约 8 GB 内存。远程连接使用 `/home/adachi/project/EasyRemote/remote.py` 的 `EduCycle` 配置。
+部署使用 Ubuntu、Docker Compose 和 Nginx。目标服务器通过 `/home/adachi/project/EasyRemote/remote.py` 中对应的主机配置连接。
 
 - 学生端：<https://xixixi.site/>
 - 管理端：<https://xixixi.site/admin/>
@@ -14,11 +14,11 @@
 | Node.js | 22 LTS，NodeSource 软件源 |
 | pnpm | 10.14.0，与前端 packageManager 一致 |
 | Docker | 官方稳定软件源，包含 Buildx 与 Compose 插件 |
-| PostgreSQL | 18，容器 `educycle-postgres`，自动重启 |
+| MySQL | 8.4，容器 `educycle-mysql`，自动重启 |
 | Nginx | 系统服务，监听 80 |
 | Gradle | 使用项目的 wrapper |
 
-后端由 `educycle-backend.service` 管理，Nginx 托管两个前端并代理 `/api/`。后端监听 `127.0.0.1:8080`，数据库监听 `127.0.0.1:5432`。
+后端由 `educycle-backend.service` 管理，Nginx 托管两个前端并代理 `/api/`。后端监听 `127.0.0.1:8080`，数据库监听 `127.0.0.1:3306`。
 
 | 产物 | 路径 |
 |---|---|
@@ -37,7 +37,7 @@
 | `/srv/educycle/app` | 应用目录，`adachi:educycle`，2750 |
 | `/srv/educycle/www` | 前端静态文件目录，`adachi:www-data`，2750 |
 | `/srv/educycle/data/files` | 附件目录，`educycle:educycle`，2770 |
-| `/srv/educycle/data/postgres` | 数据库挂载根目录，容器 UID/GID 999，0700 |
+| `/srv/educycle/data/mysql` | MySQL 数据目录，容器初始化时设置所有权 |
 | `/etc/educycle/runtime.env` | 私有环境变量，`root:educycle`，0640 |
 | `/etc/educycle/backend.env` | 宿主机后端参数，`root:educycle`，0640 |
 | `/etc/educycle/compose.yml` | 数据库 Compose 配置 |
@@ -47,7 +47,7 @@
 
 数据库管理口令、应用数据库口令、JWT 密钥和初始应用管理员口令在服务器独立随机生成。实际值仅保存在私有环境文件中，不写入仓库。重复执行存储配置保留已有环境变量和数据。
 
-`educycle` 数据库角色具有本项目数据库及 schema 的所有权，不具有超级用户、创建数据库或管理角色权限。后端依次读取 `runtime.env` 和 `backend.env`，后者将数据库地址设为 `jdbc:postgresql://127.0.0.1:5432/educycle`，附件目录设为 `/srv/educycle/data/files`。容器内运行时，`runtime.env` 的数据库地址为同一 Compose 网络中的 `postgres:5432`，附件挂载路径为 `/data/educycle/files`。
+MySQL 容器在空数据目录中初始化 `educycle` 库和应用账号。应用账号的权限限定在该库。后端读取 `runtime.env` 与 `backend.env`，通过 `jdbc:mysql://127.0.0.1:3306/educycle` 连接，会话使用 UTC。启动时执行建表脚本和种子脚本。附件保存在 `/srv/educycle/data/files`。
 
 DeepSeek 接口密钥通过 `runtime.env` 的 `AI_API_KEY` 注入，模型为 `deepseek-flash`。
 
@@ -58,7 +58,7 @@ DeepSeek 接口密钥通过 `runtime.env` 的 `AI_API_KEY` 注入，模型为 `d
 - SSH 使用 22 端口，禁止 root 登录和空密码，允许账号密码及公钥认证；最多尝试 3 次认证，关闭 X11 转发。
 - UFW 默认拒绝入站，仅放行 TCP 22、80、443，IPv4 和 IPv6 同时生效。
 - Fail2ban 监控 SSH，10 分钟内 5 次失败封禁 1 小时。
-- 数据库仅绑定 `127.0.0.1:5432`。部署其他容器时同样显式限制端口绑定地址，Docker 发布端口需要单独约束。
+- 数据库仅绑定 `127.0.0.1:3306`。部署其他容器时同样显式限制端口绑定地址，Docker 发布端口需要单独约束。
 - Ubuntu 自动安全更新已启用，自动重启关闭；Node.js 和 Docker 通过各自的软件源更新。
 - Docker 日志每份最多 10 MB、保留 3 份；系统日志最多 256 MB、保留 14 天。
 - 内核地址信息、硬链接和符号链接保护已配置，关闭 ICMP 重定向接收与发送。

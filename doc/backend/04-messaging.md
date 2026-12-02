@@ -6,77 +6,7 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table conversation (
-    id              bigint generated always as identity primary key,
-    kind            varchar(8) not null,
-    item_id         bigint references item(id),
-    order_id        bigint,
-    source_demand_id bigint references rental_demand(id),
-    participant1_id bigint not null references app_user(id),
-    participant2_id bigint not null references app_user(id),
-    status          varchar(8) not null default 'ACTIVE',
-    created_at      timestamptz not null default now(),
-    constraint ck_conv_kind check (kind in ('ITEM','ORDER','DEMAND')),
-    constraint ck_conv_participants check (participant1_id < participant2_id),
-    constraint ck_conv_ref check (
-        (kind = 'ITEM' and item_id is not null and order_id is null)
-        or (kind = 'ORDER' and order_id is not null and item_id is null)
-        or (kind = 'DEMAND' and order_id is null and source_demand_id is not null)
-    )
-);
-create unique index uk_conv_item on conversation (item_id, participant1_id, participant2_id) where kind = 'ITEM';
-create unique index uk_conv_order on conversation (order_id) where kind = 'ORDER';
-create index idx_conv_participant on conversation (participant1_id, created_at desc);
-create index idx_conversation_demand on conversation (source_demand_id);
-create unique index uk_conv_demand on conversation (source_demand_id, participant1_id, participant2_id)
-    where kind = 'DEMAND';
-
-create table chat_message (
-    id              bigint generated always as identity primary key,
-    conversation_id bigint not null references conversation(id),
-    sender_id       bigint not null references app_user(id),
-    content_type    varchar(8) not null default 'TEXT',
-    text            text,
-    file_id         bigint references file_object(id),
-    trade_event_id  bigint,
-    client_msg_id   varchar(64) not null,
-    status          varchar(8) not null default 'VISIBLE',
-    created_at      timestamptz not null default now(),
-    constraint ck_msg_type check (content_type in ('TEXT','IMAGE','TRADE')),
-    constraint ck_msg_content check (
-        (content_type = 'TEXT' and text is not null)
-        or (content_type = 'IMAGE' and file_id is not null)
-        or (content_type = 'TRADE' and text is not null and trade_event_id is not null)),
-    constraint uk_msg_client unique (conversation_id, client_msg_id)
-);
-create index idx_msg_conv on chat_message (conversation_id, id desc);
-create unique index uk_msg_trade_event on chat_message (trade_event_id) where trade_event_id is not null;
-
-create table conversation_read (
-    conversation_id    bigint not null references conversation(id),
-    user_id            bigint not null references app_user(id),
-    last_read_message_id bigint not null default 0,
-    updated_at         timestamptz not null default now(),
-    primary key (conversation_id, user_id)
-);
-
-create table notification (
-    id         bigint generated always as identity primary key,
-    user_id    bigint not null references app_user(id),
-    event_type varchar(32) not null,
-    event_key  varchar(64) not null,
-    ref_type   varchar(16),
-    ref_id     bigint,
-    title      varchar(128) not null,
-    body       text not null default '',
-    read_at    timestamptz,
-    created_at timestamptz not null default now(),
-    constraint ck_notification_ref check (ref_type is null or ref_type in ('ORDER','ITEM','FUND','CASE','SANCTION','VERIFICATION','DEMAND'))
-);
-create unique index uk_notification on notification (user_id, event_key);
-create index idx_notification_user on notification (user_id, created_at desc);
-```
+`conversation`、`chat_message`、`conversation_read`、`notification` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。
 
 说明：
 
@@ -84,7 +14,7 @@ create index idx_notification_user on notification (user_id, created_at desc);
 - `order_id` 不加外键（`trade_order` 在 V3 创建，晚于本表），服务层校验订单存在与参与者身份。
 - `source_demand_id`：来源求租（08 §4）；联系求租者建立的 DEMAND 会话与匹配进入的 ITEM 会话均写入，需求结束后会话仍可聊天；不能再发起约定。
 - 消息内容不可由用户修改（无编辑接口）；`status = HIDDEN` 为后台隐藏违规内容，参与者看到“该消息已被隐藏”，后台案件界面仍可查看原文。
-- `content_type = TRADE` 为交易卡片消息：05 模块在约定/交接/取消等事件的事务内写入（`trade_event_id` = `order_event` 行 ID，`client_msg_id = "trade-" + trade_event_id`，`uk_msg_trade_event` 部分唯一索引保证同一事件只写一条）；`text` 为卡片摘要（“【交易约定】…”）。消息列表接口对 TRADE 消息按 `trade_event_id` 富化 `trade` 对象（订单当前状态视图），卡片内容随订单最新态刷新。
+- `content_type = TRADE` 为交易卡片消息：05 模块在约定/交接/取消等事件的事务内写入（`trade_event_id` = `order_event` 行 ID，`client_msg_id = "trade-" + trade_event_id`，`uk_msg_trade_event` 唯一索引保证同一事件只写一条）；`text` 为卡片摘要（“【交易约定】…”）。消息列表接口对 TRADE 消息按 `trade_event_id` 富化 `trade` 对象（订单当前状态视图），卡片内容随订单最新态刷新。
 - 未读口径：对方发送 + `status = VISIBLE`（隐藏消息不计）+ `id > coalesce(conversation_read.last_read_message_id, 0)`；自己发的消息不计未读。
 - 业务系统消息（如“该求租已通过其他物主完成交易”）由系统通知账号 `system` 写入 TEXT 消息；该账号在首次写入时按需创建（不可登录、`DISABLED`、不参与交易），仅业务服务内部调用，不开放发送接口。
 - 已读游标只进不退：`update ... set last_read_message_id = greatest(last_read_message_id, :messageId)` 原子推进，重复/乱序上报不回退。

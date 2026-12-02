@@ -6,22 +6,7 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table review (
-    id          bigint generated always as identity primary key,
-    order_id    bigint not null references trade_order(id),
-    reviewer_id bigint not null references app_user(id),
-    target_id   bigint not null references app_user(id),
-    score       smallint not null,
-    content     text not null default '',
-    status      varchar(8) not null default 'VISIBLE',
-    created_at  timestamptz not null default now(),
-    constraint uk_review unique (order_id, reviewer_id),
-    constraint ck_review_score check (score between 1 and 5),
-    constraint ck_review_status check (status in ('VISIBLE','HIDDEN'))
-);
-create index idx_review_target on review (target_id, status);
-```
+`review` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。
 
 ## 2. 评价接口
 

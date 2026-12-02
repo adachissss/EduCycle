@@ -6,91 +6,14 @@
 
 ## 1. 数据表（db/schema.sql）
 
-```sql
-create table category (
-    id                bigint generated always as identity primary key,
-    code              varchar(32) not null,
-    name              varchar(64) not null,
-    sale_enabled      boolean not null default true,
-    rental_enabled    boolean not null default true,
-    attribute_schema  jsonb not null default '[]',
-    handover_template jsonb not null default '[]',
-    reference_price   jsonb,
-    sort              int not null default 0,
-    created_at        timestamptz not null default now(),
-    updated_at        timestamptz not null default now(),
-    constraint uk_category_code unique (code)
-);
-
-insert into category (code, name, sale_enabled, rental_enabled, attribute_schema, handover_template, reference_price, sort) values
- ('TEXTBOOK', '教材教辅', true, true,
-  '[{"key":"title","label":"书名","type":"text","required":true},
-    {"key":"isbn","label":"ISBN","type":"text","required":false},
-    {"key":"edition","label":"版次","type":"text","required":false},
-    {"key":"publisher","label":"出版社","type":"text","required":false}]',
-  '["核对书名与版次一致","检查有无缺页、破损","检查有无笔记或标注","检查随书讲义/资料是否齐全"]',
-  '{"saleRange":[200,15000],"dailyRentRange":[100,500]}', 1),
- ('FORMAL_WEAR', '面试正装', true, true,
-  '[{"key":"size","label":"尺码","type":"select","options":["XS","S","M","L","XL","XXL","3XL"],"required":true},
-    {"key":"color","label":"颜色","type":"text","required":false}]',
-  '["检查污渍、异味","检查纽扣、拉链、里衬","核对尺码与颜色","检查衣架/防尘袋等配件"]',
-  '{"saleRange":[3000,30000],"dailyRentRange":[500,1500]}', 2),
- ('DIGITAL_ACCESSORY', '数码配件', true, true,
-  '[{"key":"brand","label":"品牌","type":"text","required":true},
-    {"key":"model","label":"型号","type":"text","required":false},
-    {"key":"interface","label":"接口","type":"select","options":["USB-C","Lightning","USB-A","其他"],"required":false}]',
-  '["检查外观破损","检查接口完好","检查数据线/包装等配件","通电测试基本功能"]',
-  '{"saleRange":[500,20000],"dailyRentRange":[200,1000]}', 3);
-```
+`category` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。 初始数据见 [种子脚本](../../backend/src/main/resources/db/data.sql)。
 
 - `attribute_schema`：数组，元素 `{key, label, type: text|select, options?, required}`；商品 `attrs` 按此校验（必填、类型、枚举值）。
 - `handover_template`：基础检查项文案数组，作为交接单模板（05）；后台可修改，已生成的交接单不受影响。
 - `reference_price`：`{saleRange:[min,max], dailyRentRange:[min,max]}`（分），仅作为 AI 双轨定价与运营的参考参数，不是成交价。
 - 品类配置修改（含模板、开关）只影响后续行为，不覆盖已有订单快照。
 
-```sql
-create table item (
-    id                bigint generated always as identity primary key,
-    owner_id          bigint not null references app_user(id),
-    category_id       bigint not null references category(id),
-    title             varchar(80) not null,
-    description       text not null default '',
-    condition_grade   varchar(16) not null,
-    flaws             text not null default '',
-    accessories       jsonb not null default '[]',
-    for_sale          boolean not null default false,
-    sale_price_cents  bigint,
-    for_rent          boolean not null default false,
-    daily_rent_cents  bigint,
-    deposit_cents     bigint not null default 0,
-    min_rent_days     smallint,
-    max_rent_days     smallint,
-    service_fee_cents bigint not null default 0,
-    service_fee_note  varchar(128) not null default '',
-    attrs             jsonb not null default '{}',
-    review_status     varchar(16) not null default 'DRAFT',
-    review_reason     varchar(255),
-    reviewed_by       bigint references app_user(id),
-    reviewed_at       timestamptz,
-    availability      varchar(16) not null default 'AVAILABLE',
-    published_at      timestamptz,
-    created_at        timestamptz not null default now(),
-    updated_at        timestamptz not null default now(),
-    search_text       text not null generated always as (title || ' ' || description) stored,
-    constraint ck_item_grade check (condition_grade in ('LIKE_NEW','VERY_GOOD','GOOD','FAIR')),
-    constraint ck_item_review_status check (review_status in ('DRAFT','PENDING','APPROVED','REJECTED')),
-    constraint ck_item_availability check (availability in ('AVAILABLE','OCCUPIED','RENTING_OUT','SOLD','OFF_SHELF')),
-    constraint ck_item_trade_mode check (for_sale or for_rent),
-    constraint ck_item_sale_price check (not for_sale or (sale_price_cents is not null and sale_price_cents > 0)),
-    constraint ck_item_rent_price check (not for_rent or (daily_rent_cents is not null and daily_rent_cents > 0)),
-    constraint ck_item_deposit check (deposit_cents >= 0),
-    constraint ck_item_fee check (service_fee_cents >= 0),
-    constraint ck_item_rent_days check (min_rent_days is null or min_rent_days >= 1),
-    constraint ck_item_rent_range check (min_rent_days is null or max_rent_days is null or max_rent_days >= min_rent_days)
-);
-create index idx_item_list on item (category_id, review_status, availability, created_at desc);
-create index idx_item_owner on item (owner_id, availability, created_at desc);
-```
+`item` 的字段、外键和索引见 [MySQL 建表脚本](../../backend/src/main/resources/db/schema.sql)。
 
 字段与状态说明：
 
@@ -102,7 +25,7 @@ create index idx_item_owner on item (owner_id, availability, created_at desc);
   - DRAFT 草稿、PENDING 待审、APPROVED 通过、REJECTED 驳回；
   - AVAILABLE 可用、OCCUPIED 已占用（交易约定双方确认同一修订后占用；待确认期间不占用）、RENTING_OUT 租出中、SOLD 已售出、OFF_SHELF 已下架（物主主动、待清洁/维修、违规下架）。
 - 商品图片存 `file_attachment`（`business_type='item_image'`，按 `sort` 排序，最多 9 张）；卡片首图取 `sort=0`。
-- 列表查询使用 `search_text` 的 `ILIKE`；数据量增长后再评估 pg_trgm 索引。
+- 列表查询对 `search_text` 执行忽略大小写的 `LIKE` 查询。
 - 已有关联订单的商品不物理删除；被订单快照引用的图片文件永久保留（编辑替换图片时旧文件 `retention_until` 置空）。
 
 ## 2. 接口
