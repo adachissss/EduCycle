@@ -11,12 +11,8 @@ import com.educycle.infrastructure.web.*;
 import com.educycle.support.domain.*;
 import com.educycle.support.dto.TicketDto.*;
 import com.educycle.support.repository.*;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
-import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
@@ -31,13 +27,12 @@ public class TicketServiceImpl implements TicketService {
     private final RateLimiter limiter;
     private final UserNotifier notifier;
     private final AuditService audit;
-    private final EntityManager entityManager;
 
     @Override
     @Transactional
     public TicketView create(CurrentUser user, CreateRequest req) {
         // 按提交者串行化创建，保证重复网络请求只创建一份工单。
-        entityManager.find(AppUser.class, user.id(), LockModeType.PESSIMISTIC_WRITE);
+        users.lockById(user.id());
         var existing = tickets.findByUserIdAndClientRequestId(user.id(), req.clientRequestId());
         if (existing.isPresent()) return view(existing.get());
         String pagePath = req.pagePath() == null ? null : req.pagePath().trim();
@@ -65,17 +60,10 @@ public class TicketServiceImpl implements TicketService {
                                         TicketCategory category, String keyword, PageQuery query) {
         if (admin) requireAdmin(user);
         String search = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
-        var page = tickets.findAll((root, cq, cb) -> {
-            List<Predicate> filters = new ArrayList<>();
-            if (!admin) filters.add(cb.equal(root.get("userId"), user.id()));
-            if (status != null) filters.add(cb.equal(root.get("status"), status));
-            if (category != null) filters.add(cb.equal(root.get("category"), category));
-            if (!search.isEmpty()) {
-                String escaped = search.replace("!", "!!").replace("%", "!%").replace("_", "!_");
-                filters.add(cb.like(cb.lower(root.get("title")), "%" + escaped + "%", '!'));
-            }
-            return cb.and(filters.toArray(Predicate[]::new));
-        }, PageRequest.of(query.getPage(), query.getSize(), Sort.by(Sort.Direction.DESC, "updatedAt", "id")));
+        String titlePattern = search.isEmpty() ? null
+                : "%" + search.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        var page = tickets.search(admin ? null : user.id(), status, category, titlePattern,
+                PageRequest.of(query.getPage(), query.getSize()));
         return PageResponse.of(page.getContent().stream().map(this::view).toList(),
                 page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -151,6 +139,8 @@ public class TicketServiceImpl implements TicketService {
         ticket.setVersion(ticket.getVersion() + 1);
         ticket.setMessageCount(ticket.getMessageCount() + 1);
         ticket.setUpdatedAt(Instant.now());
+        // Mapper 查询不做脏检查，状态、计数和回复必须在同一事务内显式写回。
+        tickets.updateAfterMessage(ticket);
         return message;
     }
 
