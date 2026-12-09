@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.governance.repository.AppealRepository">
+    <sql id="adminPageFilter">
+        FROM appeal
+        <if test="status != null">WHERE status = #{status}</if>
+    </sql>
+
+    <select id="listForAdmin" resultMap="mybatis-plus_Appeal">
+        SELECT * <include refid="adminPageFilter"/>
+        ORDER BY submitted_at ASC, id ASC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countForAdmin" resultType="long">
+        SELECT COUNT(*) <include refid="adminPageFilter"/>
+    </select>
+</mapper>

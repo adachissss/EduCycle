@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.governance.repository.SanctionRepository">
+    <sql id="adminPageFilter">
+        FROM sanction
+        <where>
+            <if test="status != null">AND status = #{status}</if>
+            <if test="userId != null">AND user_id = #{userId}</if>
+        </where>
+    </sql>
+
+    <select id="listForAdmin" resultMap="mybatis-plus_Sanction">
+        SELECT * <include refid="adminPageFilter"/>
+        ORDER BY created_at DESC, id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countForAdmin" resultType="long">
+        SELECT COUNT(*) <include refid="adminPageFilter"/>
+    </select>
+</mapper>
