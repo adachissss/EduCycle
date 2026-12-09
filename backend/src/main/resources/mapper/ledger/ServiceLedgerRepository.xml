@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.ledger.repository.ServiceLedgerRepository">
+    <sql id="limit">
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </sql>
+    <sql id="serviceFilter">
+        WHERE l.created_at &gt;= #{f.from} AND l.created_at &lt; #{f.to}
+        <if test="f.direction != null">AND l.direction = #{f.direction}</if>
+    </sql>
+    <select id="serviceRows" resultType="com.educycle.ledger.repository.ServiceLedgerRepository$ServiceRow">
+        SELECT l.id, l.item_name, l.direction, l.amount_cents, o.order_no, l.fund_id,
+               l.evidence_file_id, l.note, l.created_at, p.nickname AS providerNickname,
+               r.nickname AS payeeNickname, c.nickname AS confirmedByNickname,
+               (p.is_demo OR r.is_demo OR c.is_demo) AS demo
+        FROM service_ledger l
+        JOIN app_user p ON p.id = l.provider_id
+        JOIN app_user r ON r.id = l.payee_id
+        JOIN app_user c ON c.id = l.confirmed_by
+        LEFT JOIN trade_order o ON o.id = l.order_id
+        <include refid="serviceFilter"/>
+        ORDER BY l.created_at DESC, l.id DESC <include refid="limit"/>
+    </select>
+    <select id="countServiceRows" resultType="long">
+        SELECT COUNT(*) FROM service_ledger l <include refid="serviceFilter"/>
+    </select>
+
+    <sql id="fundJoins">
+        FROM fund_record f JOIN trade_order o ON o.id = f.order_id
+        LEFT JOIN fund_confirmation dcl ON dcl.fund_id = f.id
+            AND dcl.user_id = f.payer_id AND dcl.state = 'DECLARED'
+        LEFT JOIN fund_confirmation conf ON conf.fund_id = f.id
+            AND conf.user_id = f.payee_id AND conf.state = 'CONFIRMED'
+    </sql>
+    <sql id="fundFilter">
+        WHERE f.created_at &gt;= #{f.from} AND f.created_at &lt; #{f.to}
+        <if test="f.fundType != null">AND f.fund_type = #{f.fundType}</if>
+        <if test="f.orderNo != null">AND o.order_no = #{f.orderNo}</if>
+        <if test="f.settlement != null">AND f.settlement = #{f.settlement}</if>
+        <if test="f.confirmed">AND dcl.id IS NOT NULL AND conf.id IS NOT NULL</if>
+    </sql>
+    <select id="fundRows" resultType="com.educycle.ledger.repository.ServiceLedgerRepository$FundRow">
+        SELECT f.id AS fundId, o.order_no, f.fund_type, f.amount_cents, f.settlement, f.due_context,
+               f.note, p.nickname AS payerNickname, r.nickname AS payeeNickname,
+               (p.is_demo OR r.is_demo) AS demo, dcl.updated_at AS payerDeclaredAt,
+               conf.updated_at AS payeeConfirmedAt
+        <include refid="fundJoins"/>
+        JOIN app_user p ON p.id = f.payer_id
+        JOIN app_user r ON r.id = f.payee_id
+        <include refid="fundFilter"/>
+        ORDER BY f.created_at DESC, f.id DESC <include refid="limit"/>
+    </select>
+    <select id="countFundRows" resultType="long">
+        SELECT COUNT(*) <include refid="fundJoins"/> <include refid="fundFilter"/>
+    </select>
+
+    <sql id="orderFilter">
+        WHERE o.created_at &gt;= #{f.from} AND o.created_at &lt; #{f.to}
+        <if test="f.orderType != null">AND o.order_type = #{f.orderType}</if>
+        <if test="f.stage != null">AND o.stage = #{f.stage}</if>
+    </sql>
+    <select id="orderRows" resultType="com.educycle.ledger.repository.ServiceLedgerRepository$OrderRow">
+        SELECT o.order_no, o.order_type, o.stage, o.created_at, o.completed_at,
+               b.nickname AS buyerNickname, w.nickname AS ownerNickname,
+               CASE WHEN o.order_type = 'SALE' THEN o.unit_price_cents ELSE o.base_rent_cents END AS tradeAmountCents,
+               o.deposit_cents, COALESCE((SELECT SUM(f.amount_cents) FROM fund_record f
+                   WHERE f.order_id = o.id AND f.fund_type = 'SERVICE_FEE'), 0) AS serviceFeeCents,
+               (b.is_demo OR w.is_demo) AS demo
+        FROM trade_order o JOIN app_user b ON b.id = o.buyer_id JOIN app_user w ON w.id = o.owner_id
+        <include refid="orderFilter"/>
+        ORDER BY o.created_at DESC, o.id DESC <include refid="limit"/>
+    </select>
+    <select id="countOrderRows" resultType="long">
+        SELECT COUNT(*) FROM trade_order o <include refid="orderFilter"/>
+    </select>
+</mapper>
