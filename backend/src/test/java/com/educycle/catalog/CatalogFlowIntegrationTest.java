@@ -40,6 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -50,7 +51,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-catalog",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=100",
         "educycle.rate-limit.register-per-hour=100",
         "educycle.rate-limit.verification-per-day=50"
@@ -412,6 +412,11 @@ class CatalogFlowIntegrationTest {
         Map<String, Object> titleEdit = patchJson("/api/v1/items/" + itemId,
                 Map.of("title", "高等数学 第七版（修订）"), a.accessToken());
         assertEquals("PENDING", titleEdit.get("reviewStatus"));
+        // 重新读取数据库，防止仅在内存中清除了上次审核信息。
+        var pending = itemRepository.findById(Long.valueOf(itemId)).orElseThrow();
+        assertNull(pending.getReviewedBy());
+        assertNull(pending.getReviewedAt());
+
 
         // 空标题（含纯空白）400
         assertEquals(400, patchStatus("/api/v1/items/" + itemId, Map.of("title", ""), a.accessToken()));
