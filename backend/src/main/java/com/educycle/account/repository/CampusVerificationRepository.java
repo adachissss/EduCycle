@@ -1,23 +1,32 @@
 package com.educycle.account.repository;
 
 import com.educycle.account.domain.CampusVerification;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
-import java.util.Optional;
+@Mapper
+public interface CampusVerificationRepository extends CrudMapper<CampusVerification> {
 
-public interface CampusVerificationRepository extends JpaRepository<CampusVerification, Long> {
+    @Select("SELECT * FROM campus_verification WHERE user_id = #{userId}")
+    Optional<CampusVerification> findByUserId(@Param("userId") Long userId);
 
-    Optional<CampusVerification> findByUserId(Long userId);
+    @Select("SELECT EXISTS (SELECT 1 FROM campus_verification WHERE proof_file_id = #{proofFileId} AND user_id = #{userId})")
+    boolean existsByProofFileIdAndUserId(@Param("proofFileId") Long proofFileId, @Param("userId") Long userId);
 
+    default Page<CampusVerification> findByStatusPage(CampusVerification.Status status, Pageable page) {
+        return PageableExecutionUtils.getPage(listByStatus(status, page), page,
+                () -> countByStatus(status));
+    }
 
-    boolean existsByProofFileIdAndUserId(Long proofFileId, Long userId);
+    List<CampusVerification> listByStatus(@Param("status") CampusVerification.Status status,
+                                                  @Param("page") Pageable page);
 
-    /** 待审列表（02 §2.4），join 展示用户名与昵称。 */
-    @Query("select v from CampusVerification v where v.status = :status order by v.submittedAt asc")
-    Page<CampusVerification> findByStatusPage(@Param("status") CampusVerification.Status status,
-                                              Pageable pageable);
+    long countByStatus(@Param("status") CampusVerification.Status status);
 }
