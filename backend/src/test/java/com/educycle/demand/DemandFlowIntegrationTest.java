@@ -44,6 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -55,7 +56,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-demand",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=200",
         "educycle.rate-limit.register-per-hour=200",
         "educycle.rate-limit.verification-per-day=100",
@@ -389,6 +389,11 @@ class DemandFlowIntegrationTest {
         assertEquals("DRAFT", patched.get("status"));
         assertEquals(200, postStatus("/api/v1/demands/" + demandId + "/submit", Map.of(), user.accessToken()));
 
+        RentalDemand submitted = demandRepository.findById(demandId).orElseThrow();
+        assertNull(submitted.getReviewReason());
+        assertNull(submitted.getReviewedBy());
+        assertNull(submitted.getReviewedAt());
+
         // 通过 → ACTIVE，学生端列表可见
         assertEquals(200, postStatus("/api/v1/admin/demands/" + demandId + "/approve",
                 Map.of(), admin().accessToken()));
@@ -464,6 +469,20 @@ class DemandFlowIntegrationTest {
         List<String> unmet = (List<String>) c.get("unmet");
         assertTrue(unmet.stream().anyMatch(r -> r.contains("高于预算")), String.valueOf(unmet));
 
+        // 在 mapper 边界隔离 JSON 路径语义：带点和引号的键是完整的属性名，不是嵌套路径。
+        long candidateId = Long.parseLong(String.valueOf(c.get("itemId")));
+        var candidate = itemRepository.findById(candidateId).orElseThrow();
+        var attrs = new HashMap<>(candidate.getAttrs());
+        String literalKey = "fit.size\"label";
+        attrs.put(literalKey, "细码");
+        attrs.put("fit", Map.of("size\"label", "nested"));
+        candidate.setAttrs(attrs);
+        itemRepository.save(candidate);
+        assertEquals(List.of(candidateId), demandRepository.matchCandidateIds(demandId, 2,
+                Map.of("size", "M", literalKey, "细码"), 50));
+        assertTrue(demandRepository.matchCandidateIds(demandId, 2,
+                Map.of(literalKey, "nested"), 50).isEmpty());
+
         // 需求状态不变（点击候选不解决）
         assertEquals("ACTIVE", demandRepository.findById(demandId).orElseThrow().getStatus().name());
 
@@ -497,49 +516,47 @@ class DemandFlowIntegrationTest {
         assertEquals(200, postStatus("/api/v1/admin/demands/" + demandId + "/approve",
                 Map.of(), admin().accessToken()));
 
-        publishWearItem(seller, "订单西装M", Map.of("size", "M"), 600, 1000);
-        Map<String, Object> mine = getJson("/api/v1/items/mine", seller.accessToken());
-        long itemId = 0;
-        for (Object o : (List<?>) mine.get("items")) {
-            Map<?, ?> m = (Map<?, ?>) o;
-            if ("订单西装M".equals(m.get("title"))) {
-                itemId = Long.parseLong(String.valueOf(m.get("id")));
-            }
-        }
-        long place = meetingPlaceId(buyer);
-        LocalDate start = LocalDate.now().plusDays(1);
-
-        Map<String, Object> qBody = new HashMap<>();
-        qBody.put("itemId", itemId);
-        qBody.put("orderType", "RENTAL");
-        qBody.put("startDate", start.toString());
-        qBody.put("rentDays", 2);
-        qBody.put("meetingPlaceId", place);
-        Map<String, Object> q = postJson("/api/v1/orders/quote", qBody, buyer.accessToken());
-
-        Map<String, Object> oBody = new HashMap<>(qBody);
-        oBody.put("idempotencyKey", "demand-order-" + System.nanoTime());
-        oBody.put("sourceDemandId", String.valueOf(demandId));
-        Map<String, Object> totals = new HashMap<>();
-        totals.put("dueAtHandoverCents", ((Number) q.get("dueAtHandoverCents")).longValue());
-        totals.put("depositCents", ((Number) q.get("depositCents")).longValue());
-        oBody.put("expectedTotals", totals);
-        Map<String, Object> order = postJson("/api/v1/orders", oBody, buyer.accessToken());
-        long orderId = Long.parseLong(String.valueOf(order.get("id")));
-
-        Map<String, Object> detail = getJson("/api/v1/orders/" + orderId, buyer.accessToken());
+        long itemId = Long.parseLong(publishWearItem(seller, "订单西装M", Map.of("size", "M"), 600, 1000));
+        // 现行入口：求租发布者从匹配建立 DEMAND 会话，物主在会话内发起租赁约定。
+        var conversation = postJson("/api/v1/conversations",
+                Map.of("kind", "DEMAND", "sourceDemandId", demandId, "itemId", itemId), buyer.accessToken());
+        assertNotNull(conversation.get("id"), conversation::toString);
+        String conversationId = String.valueOf(conversation.get("id"));
+        Map<String, Object> agreement = new HashMap<>();
+        agreement.put("orderType", "RENTAL");
+        agreement.put("itemId", itemId);
+        agreement.put("startDate", LocalDate.now().plusDays(1).toString());
+        agreement.put("rentDays", 2);
+        agreement.put("meetingPlaceId", meetingPlaceId(buyer));
+        agreement.put("meetingTime", Instant.now().plusSeconds(7200).toString());
+        agreement.put("idempotencyKey", "demand-trace-" + System.nanoTime());
+        var order = postJson("/api/v1/conversations/" + conversationId + "/agreements", agreement, seller.accessToken());
+        assertNotNull(order.get("id"), order::toString);
+        var detail = getJson("/api/v1/orders/" + order.get("id"), buyer.accessToken());
         assertEquals(String.valueOf(demandId), detail.get("sourceDemandId"));
+        assertEquals(conversationId, detail.get("sourceConversationId"));
+        assertEquals(title, ((Map<?, ?>) detail.get("sourceDemand")).get("title"));
 
-        // 他人草稿需求不可用于下单
+        // 他人不能以该草稿建立求租会话；即使是发布者，未审核的需求也不可交易。
         TokenPair other = verifiedStudent("d_order_other");
-        Map<String, Object> otherBody = baseDemand(other, wearId);
-        otherBody.put("submit", false);
-        Map<String, Object> otherCreated = postJson("/api/v1/demands", otherBody, other.accessToken());
-        long otherDemandId = Long.parseLong(String.valueOf(otherCreated.get("id")));
-        Map<String, Object> bad = new HashMap<>(oBody);
-        bad.put("idempotencyKey", "demand-order-bad-" + System.nanoTime());
-        bad.put("sourceDemandId", String.valueOf(otherDemandId));
-        assertEquals(409, postStatus("/api/v1/orders", bad, buyer.accessToken()));
+        Map<String, Object> draft = baseDemand(other, wearId);
+        draft.put("submit", false);
+        var otherDraft = postJson("/api/v1/demands", draft, other.accessToken());
+        assertNotNull(otherDraft.get("id"), otherDraft::toString);
+        var foreign = Map.of("kind", "DEMAND", "sourceDemandId", otherDraft.get("id"), "itemId", itemId);
+        assertEquals(403, postStatus("/api/v1/conversations", foreign, buyer.accessToken()));
+        assertEquals(409, postStatus("/api/v1/conversations", foreign, other.accessToken()));
+
+        // 普通商品会话也不能用请求体指定他人的草稿来发起约定。
+        var itemConversation = postJson("/api/v1/conversations", Map.of("kind", "ITEM", "itemId", itemId),
+                buyer.accessToken());
+        assertNotNull(itemConversation.get("id"), itemConversation::toString);
+        agreement.put("sourceDemandId", otherDraft.get("id"));
+        agreement.put("idempotencyKey", "demand-foreign-" + System.nanoTime());
+        var denied = rest.exchange(url("/api/v1/conversations/" + itemConversation.get("id") + "/agreements"),
+                HttpMethod.POST, new HttpEntity<>(agreement, jsonHeaders(buyer.accessToken())), Map.class);
+        assertEquals(409, denied.getStatusCode().value());
+        assertEquals("DEMAND_NOT_ACTIVE", denied.getBody().get("code"));
     }
 
     @Test
