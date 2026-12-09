@@ -1,23 +1,37 @@
 package com.educycle.trade.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.trade.domain.FundConfirmation;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
 import java.util.Optional;
 
-public interface FundConfirmationRepository extends JpaRepository<FundConfirmation, Long> {
+@Mapper
+public interface FundConfirmationRepository extends CrudMapper<FundConfirmation> {
 
-    Optional<FundConfirmation> findByFundIdAndUserId(long fundId, long userId);
+    default Optional<FundConfirmation> findByFundIdAndUserId(long fundId, long userId) {
+        return Optional.ofNullable(selectOne(Wrappers.lambdaQuery(FundConfirmation.class)
+                .eq(FundConfirmation::getFundId, fundId).eq(FundConfirmation::getUserId, userId)));
+    }
 
-    List<FundConfirmation> findByFundId(long fundId);
+    default List<FundConfirmation> findByFundId(long fundId) {
+        return selectList(Wrappers.lambdaQuery(FundConfirmation.class).eq(FundConfirmation::getFundId, fundId));
+    }
 
-    boolean existsByFundIdAndUserIdAndState(long fundId, long userId, String state);
+    default boolean existsByFundIdAndUserIdAndState(long fundId, long userId, String state) {
+        return exists(Wrappers.lambdaQuery(FundConfirmation.class)
+                .eq(FundConfirmation::getFundId, fundId).eq(FundConfirmation::getUserId, userId)
+                .eq(FundConfirmation::getState, state));
+    }
 
-    void deleteAllByFundId(long fundId);
+    default void deleteAllByFundId(long fundId) {
+        delete(Wrappers.lambdaQuery(FundConfirmation.class).eq(FundConfirmation::getFundId, fundId));
+    }
 
-    @Query("select c from FundConfirmation c where c.fundId in :fundIds")
-    List<FundConfirmation> findByFundIdIn(@Param("fundIds") List<Long> fundIds);
+    default List<FundConfirmation> findByFundIdIn(List<Long> fundIds) {
+        return fundIds.isEmpty() ? List.of()
+                : selectList(Wrappers.lambdaQuery(FundConfirmation.class).in(FundConfirmation::getFundId, fundIds));
+    }
 }

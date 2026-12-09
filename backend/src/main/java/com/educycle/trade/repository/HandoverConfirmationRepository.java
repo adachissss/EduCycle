@@ -1,21 +1,33 @@
 package com.educycle.trade.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.trade.domain.HandoverConfirmation;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
 
-public interface HandoverConfirmationRepository extends JpaRepository<HandoverConfirmation, Long> {
+@Mapper
+public interface HandoverConfirmationRepository extends CrudMapper<HandoverConfirmation> {
 
-    boolean existsByHandoverIdAndUserId(long handoverId, long userId);
+    default boolean existsByHandoverIdAndUserId(long handoverId, long userId) {
+        return exists(Wrappers.lambdaQuery(HandoverConfirmation.class)
+                .eq(HandoverConfirmation::getHandoverId, handoverId).eq(HandoverConfirmation::getUserId, userId));
+    }
 
-    List<HandoverConfirmation> findByHandoverId(long handoverId);
+    default List<HandoverConfirmation> findByHandoverId(long handoverId) {
+        return selectList(Wrappers.lambdaQuery(HandoverConfirmation.class)
+                .eq(HandoverConfirmation::getHandoverId, handoverId));
+    }
 
-    /** 确认行永不删除（05 §3.5）；撤销修订时保留。 */
-    @Query("select c from HandoverConfirmation c where c.handoverId in :handoverIds order by c.confirmedAt, c.id")
-    List<HandoverConfirmation> findByHandoverIdIn(@Param("handoverIds") List<Long> handoverIds);
+    /** 保留所有修订的确认行，并按原时间线顺序返回。 */
+    default List<HandoverConfirmation> findByHandoverIdIn(List<Long> handoverIds) {
+        return handoverIds.isEmpty() ? List.of() : selectList(Wrappers.lambdaQuery(HandoverConfirmation.class)
+                .in(HandoverConfirmation::getHandoverId, handoverIds)
+                .orderByAsc(HandoverConfirmation::getConfirmedAt).orderByAsc(HandoverConfirmation::getId));
+    }
 
-    void deleteAllByHandoverId(long handoverId);
+    default void deleteAllByHandoverId(long handoverId) {
+        delete(Wrappers.lambdaQuery(HandoverConfirmation.class).eq(HandoverConfirmation::getHandoverId, handoverId));
+    }
 }

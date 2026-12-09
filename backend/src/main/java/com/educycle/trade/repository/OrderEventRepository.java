@@ -1,22 +1,27 @@
 package com.educycle.trade.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.trade.domain.OrderEvent;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
 
-public interface OrderEventRepository extends JpaRepository<OrderEvent, Long> {
+@Mapper
+public interface OrderEventRepository extends CrudMapper<OrderEvent> {
 
-    /** 时间线：最近 50 条（05 §4.3）。 */
-    @Query("select e from OrderEvent e where e.orderId = :orderId order by e.createdAt desc, e.id desc")
-    List<OrderEvent> findLatest(@Param("orderId") long orderId, Pageable pageable);
+    List<OrderEvent> findLatest(@Param("orderId") long orderId, @Param("page") Pageable pageable);
 
-    long countByOrderIdAndEventType(long orderId, String eventType);
+    default long countByOrderIdAndEventType(long orderId, String eventType) {
+        return selectCount(Wrappers.lambdaQuery(OrderEvent.class).eq(OrderEvent::getOrderId, orderId)
+                .eq(OrderEvent::getEventType, eventType));
+    }
 
-    /** 是否存在更新的卡片类事件（交易卡片判定最新卡；交接/完成等事件不产生卡片）。 */
-    boolean existsByOrderIdAndEventTypeInAndIdGreaterThan(Long orderId, Collection<String> eventTypes, Long id);
+    default boolean existsByOrderIdAndEventTypeInAndIdGreaterThan(Long orderId, Collection<String> eventTypes, Long id) {
+        return !eventTypes.isEmpty() && exists(Wrappers.lambdaQuery(OrderEvent.class).eq(OrderEvent::getOrderId, orderId)
+                .in(OrderEvent::getEventType, eventTypes).gt(OrderEvent::getId, id));
+    }
 }

@@ -1,41 +1,40 @@
 package com.educycle.trade.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.trade.domain.HandoverKind;
 import com.educycle.trade.domain.HandoverRecord;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 import java.util.Optional;
 
-public interface HandoverRecordRepository extends JpaRepository<HandoverRecord, Long> {
+@Mapper
+public interface HandoverRecordRepository extends CrudMapper<HandoverRecord> {
 
-    /** 该 kind 最新修订。 */
-    @Query("select h from HandoverRecord h where h.orderId = :orderId and h.kind = :kind "
-            + "order by h.revision desc, h.id desc fetch first 1 rows only")
-    Optional<HandoverRecord> findLatestByOrderAndKind(@Param("orderId") long orderId,
-                                                      @Param("kind") HandoverKind kind);
+    default Optional<HandoverRecord> findLatestByOrderAndKind(long orderId, HandoverKind kind) {
+        return Optional.ofNullable(selectOne(Wrappers.lambdaQuery(HandoverRecord.class)
+                .eq(HandoverRecord::getOrderId, orderId).eq(HandoverRecord::getKind, kind)
+                .orderByDesc(HandoverRecord::getRevision).orderByDesc(HandoverRecord::getId).last("LIMIT 1")));
+    }
 
-    @Query("select h from HandoverRecord h where h.orderId = :orderId "
-            + "and h.kind = :kind and h.revision = :revision")
-    Optional<HandoverRecord> findByOrderKindRevision(@Param("orderId") long orderId,
-                                                     @Param("kind") HandoverKind kind,
-                                                     @Param("revision") int revision);
+    default Optional<HandoverRecord> findByOrderKindRevision(long orderId, HandoverKind kind, int revision) {
+        return Optional.ofNullable(selectOne(Wrappers.lambdaQuery(HandoverRecord.class)
+                .eq(HandoverRecord::getOrderId, orderId).eq(HandoverRecord::getKind, kind)
+                .eq(HandoverRecord::getRevision, revision)));
+    }
 
-    /** 订单各交接类型的最新修订。 */
-    @Query("select h from HandoverRecord h where h.orderId = :orderId "
-            + "and h.revision = (select max(r.revision) from HandoverRecord r "
-            + "where r.orderId = h.orderId and r.kind = h.kind) order by h.kind")
     List<HandoverRecord> findLatestPerKind(@Param("orderId") long orderId);
 
-    @Query(value = "select * from handover_record where order_id = :orderId "
-            + "order by created_at asc, id asc", nativeQuery = true)
-    List<HandoverRecord> findByOrderIdAsc(@Param("orderId") long orderId);
+    default List<HandoverRecord> findByOrderIdAsc(long orderId) {
+        return selectList(Wrappers.lambdaQuery(HandoverRecord.class).eq(HandoverRecord::getOrderId, orderId)
+                .orderByAsc(HandoverRecord::getCreatedAt).orderByAsc(HandoverRecord::getId));
+    }
 
-    long countByOrderId(long orderId);
+    default long countByOrderId(long orderId) {
+        return selectCount(Wrappers.lambdaQuery(HandoverRecord.class).eq(HandoverRecord::getOrderId, orderId));
+    }
 
-    /** 文件读权限规则：由交接单 id 反查所属订单 id。 */
-    @Query("select distinct h.orderId from HandoverRecord h where h.id in :ids")
     List<Long> findOrderIdsByIds(@Param("ids") List<Long> ids);
 }
