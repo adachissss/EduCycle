@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.trade.repository.OrderEventRepository">
+    <select id="findLatest" resultMap="mybatis-plus_OrderEvent">
+        SELECT * FROM order_event WHERE order_id = #{orderId}
+        ORDER BY created_at DESC, id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+</mapper>
