@@ -69,7 +69,7 @@ public class TradeCompletionServiceImpl implements TradeCompletionService {
                     order.setStage(OrderStage.RENTING);
                     order.setHandoverAt(Instant.now());
                     orderRepository.save(order);
-                    itemRepository.findById(order.getItemId()).ifPresent(i -> {
+                    itemRepository.lockById(order.getItemId()).ifPresent(i -> {
                         i.setAvailability(Availability.RENTING_OUT);
                         itemRepository.save(i);
                     });
