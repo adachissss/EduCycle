@@ -1,41 +1,57 @@
 package com.educycle.governance.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.educycle.governance.domain.CaseKind;
 import com.educycle.governance.domain.CaseRecord;
 import com.educycle.governance.domain.CaseStatus;
 import com.educycle.governance.domain.ReasonType;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
-import java.util.List;
+@Mapper
+public interface CaseRecordRepository extends CrudMapper<CaseRecord> {
 
-public interface CaseRecordRepository extends JpaRepository<CaseRecord, Long> {
+    default Page<CaseRecord> reportedBy(long me, Pageable page) {
+        return PageableExecutionUtils.getPage(listReportedBy(me, page), page, () -> countReportedBy(me));
+    }
 
-    /** 我发起的案件。 */
-    @Query("select c from CaseRecord c where c.reporterId = :me order by c.createdAt desc, c.id desc")
-    Page<CaseRecord> reportedBy(@Param("me") long me, Pageable pageable);
+    List<CaseRecord> listReportedBy(@Param("me") long me, @Param("page") Pageable page);
 
-    /** 涉及我的案件：被举报人，或订单参与方。 */
-    @Query("select c from CaseRecord c where (c.targetUserId = :me or (c.orderId is not null "
-            + "and exists (select o from com.educycle.trade.domain.TradeOrder o where o.id = c.orderId "
-            + "and (o.buyerId = :me or o.ownerId = :me)))) "
-            + "order by c.createdAt desc, c.id desc")
-    Page<CaseRecord> involving(@Param("me") long me, Pageable pageable);
+    long countReportedBy(@Param("me") long me);
 
-    /** 后台案件查询（kind/status/reasonType 可选过滤）。 */
-    @Query("select c from CaseRecord c where "
-            + "(:kind is null or c.kind = :kind) "
-            + "and (:status is null or c.status = :status) "
-            + "and (:reasonType is null or c.reasonType = :reasonType) "
-            + "order by c.createdAt desc, c.id desc")
-    Page<CaseRecord> adminPage(@Param("kind") CaseKind kind, @Param("status") CaseStatus status,
-                               @Param("reasonType") ReasonType reasonType, Pageable pageable);
+    default Page<CaseRecord> involving(long me, Pageable page) {
+        return PageableExecutionUtils.getPage(listInvolving(me, page), page, () -> countInvolving(me));
+    }
 
-    /** 订单未决案件（OPEN/PROCESSING），用于 dispute_flag 重算。 */
-    long countByOrderIdAndStatusIn(long orderId, List<CaseStatus> statuses);
+    List<CaseRecord> listInvolving(@Param("me") long me, @Param("page") Pageable page);
 
-    List<CaseRecord> findByOrderIdAndStatusIn(long orderId, List<CaseStatus> statuses);
+    long countInvolving(@Param("me") long me);
+
+    default Page<CaseRecord> adminPage(CaseKind kind, CaseStatus status, ReasonType reasonType, Pageable page) {
+        return PageableExecutionUtils.getPage(listForAdmin(kind, status, reasonType, page), page,
+                () -> countForAdmin(kind, status, reasonType));
+    }
+
+    List<CaseRecord> listForAdmin(@Param("kind") CaseKind kind, @Param("status") CaseStatus status,
+                                   @Param("reasonType") ReasonType reasonType, @Param("page") Pageable page);
+
+    long countForAdmin(@Param("kind") CaseKind kind, @Param("status") CaseStatus status,
+                        @Param("reasonType") ReasonType reasonType);
+
+    default long countByOrderIdAndStatusIn(long orderId, List<CaseStatus> statuses) {
+        if (statuses.isEmpty()) return 0;
+        return selectCount(Wrappers.<CaseRecord>lambdaQuery()
+                .eq(CaseRecord::getOrderId, orderId).in(CaseRecord::getStatus, statuses));
+    }
+
+    default List<CaseRecord> findByOrderIdAndStatusIn(long orderId, List<CaseStatus> statuses) {
+        if (statuses.isEmpty()) return List.of();
+        return selectList(Wrappers.<CaseRecord>lambdaQuery()
+                .eq(CaseRecord::getOrderId, orderId).in(CaseRecord::getStatus, statuses));
+    }
 }

@@ -1,32 +1,47 @@
 package com.educycle.governance.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.educycle.governance.domain.Sanction;
 import com.educycle.governance.domain.SanctionStatus;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
-
+import com.educycle.infrastructure.persistence.CrudMapper;
 import java.time.Instant;
 import java.util.List;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.support.PageableExecutionUtils;
 
-public interface SanctionRepository extends JpaRepository<Sanction, Long> {
+@Mapper
+public interface SanctionRepository extends CrudMapper<Sanction> {
 
-    List<Sanction> findByUserIdOrderByEffectiveAtDescIdDesc(long userId);
+    default List<Sanction> findByUserIdOrderByEffectiveAtDescIdDesc(long userId) {
+        return selectList(Wrappers.<Sanction>lambdaQuery().eq(Sanction::getUserId, userId)
+                .orderByDesc(Sanction::getEffectiveAt, Sanction::getId));
+    }
 
-    List<Sanction> findByStatus(SanctionStatus status);
+    default List<Sanction> findByStatus(SanctionStatus status) {
+        return selectList(Wrappers.<Sanction>lambdaQuery().eq(Sanction::getStatus, status));
+    }
 
-    /** sanction-expire 任务：ACTIVE 且已过 expires_at。 */
-    List<Sanction> findByStatusAndExpiresAtIsNotNullAndExpiresAtLessThanEqual(SanctionStatus status, Instant now);
+    /** sanction-expire：NULL 和未过期记录均不进入清理批次。 */
+    default List<Sanction> findByStatusAndExpiresAtIsNotNullAndExpiresAtLessThanEqual(SanctionStatus status, Instant now) {
+        return selectList(Wrappers.<Sanction>lambdaQuery().eq(Sanction::getStatus, status)
+                .le(Sanction::getExpiresAt, now));
+    }
 
-    /** 后台列表（status/userId 可选过滤）。 */
-    @Query("select s from Sanction s where "
-            + "(:status is null or s.status = :status) "
-            + "and (:userId is null or s.userId = :userId) "
-            + "order by s.createdAt desc, s.id desc")
-    Page<Sanction> adminPage(@Param("status") SanctionStatus status, @Param("userId") Long userId,
-                             Pageable pageable);
+    default List<Sanction> findByCaseIdOrderByCreatedAtAscIdAsc(long caseId) {
+        return selectList(Wrappers.<Sanction>lambdaQuery().eq(Sanction::getCaseId, caseId)
+                .orderByAsc(Sanction::getCreatedAt, Sanction::getId));
+    }
 
-    List<Sanction> findByCaseIdOrderByCreatedAtAscIdAsc(long caseId);
+    default Page<Sanction> adminPage(SanctionStatus status, Long userId, Pageable page) {
+        return PageableExecutionUtils.getPage(listForAdmin(status, userId, page), page,
+                () -> countForAdmin(status, userId));
+    }
+
+    List<Sanction> listForAdmin(@Param("status") SanctionStatus status, @Param("userId") Long userId,
+                                 @Param("page") Pageable page);
+
+    long countForAdmin(@Param("status") SanctionStatus status, @Param("userId") Long userId);
 }
