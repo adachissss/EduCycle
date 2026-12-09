@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.feedback.repository.UserFeedbackRepository">
+    <sql id="filters">
+        FROM user_feedback
+        <where>
+            <if test="filter.category != null">AND category = #{filter.category}</if>
+            <if test="filter.contentPattern != null">AND LOWER(content) LIKE #{filter.contentPattern} ESCAPE '!'</if>
+            <if test="filter.fromInclusive != null">AND created_at &gt;= #{filter.fromInclusive}</if>
+            <if test="filter.toExclusive != null">AND created_at &lt; #{filter.toExclusive}</if>
+        </where>
+    </sql>
+
+    <select id="rows" resultMap="mybatis-plus_UserFeedback">
+        SELECT * <include refid="filters"/>
+        <choose>
+            <when test="ascending">ORDER BY created_at ASC, id ASC</when>
+            <otherwise>ORDER BY created_at DESC, id DESC</otherwise>
+        </choose>
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countMatching" resultType="long">
+        SELECT COUNT(*) <include refid="filters"/>
+    </select>
+</mapper>
