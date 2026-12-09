@@ -1,20 +1,22 @@
 package com.educycle.infrastructure.platform.repository;
 
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.infrastructure.platform.domain.Notice;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 import java.util.Optional;
 
-public interface NoticeRepository extends JpaRepository<Notice, Long> {
-
+@Mapper
+public interface NoticeRepository extends CrudMapper<Notice> {
+    @Select("SELECT * FROM notice ORDER BY published_at DESC")
     List<Notice> findAllByOrderByPublishedAtDesc();
 
+    @Select("SELECT * FROM notice WHERE is_current = TRUE LIMIT 1")
     Optional<Notice> findFirstByIsCurrentTrue();
 
-    @Modifying
-    @Query("update Notice n set n.isCurrent = false where n.isCurrent = true")
+    @Update("UPDATE notice SET is_current = FALSE WHERE is_current = TRUE")
     void clearCurrent();
 }
