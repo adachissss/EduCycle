@@ -44,7 +44,7 @@ public class JwtService {
             String[] profiles = environment.getActiveProfiles();
             boolean devMode = profiles.length == 0 || Arrays.stream(profiles).noneMatch(p -> p.equals("prod"));
             if (!devMode) {
-                throw new IllegalStateException("prod 环境必须通过 JWT_SECRET 注入独立密钥");
+                throw new IllegalStateException("prod 环境必须配置独立的 educycle.jwt.secret");
             }
             log.warn("使用 JWT 开发默认密钥，仅限本地/开发环境");
         }

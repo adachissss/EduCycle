@@ -6,11 +6,11 @@ services:
     command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_as_cs"]
     environment:
       MYSQL_DATABASE: educycle
-      MYSQL_USER: ${DB_USER:-educycle}
-      MYSQL_PASSWORD: ${DB_PASSWORD:-educycle}
+      MYSQL_USER: educycle
+      MYSQL_PASSWORD: educycle
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-educycle-local-root}
     ports:
-      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysqldata:/var/lib/mysql
     healthcheck:
@@ -31,7 +31,7 @@ services:
       - --protected-mode
       - "yes"
       - --requirepass
-      - "${REDIS_PASSWORD:-educycle-local-redis}"
+      - educycle-local-redis
       - --save
       - ""
       - --appendonly
@@ -41,9 +41,9 @@ services:
       - --maxmemory-policy
       - allkeys-lru
     environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD:-educycle-local-redis}
+      REDISCLI_AUTH: educycle-local-redis
     ports:
-      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
       interval: 5s

@@ -5,16 +5,16 @@ spring:
   application:
     name: educycle-backend
   datasource:
-    url: ${DB_URL:jdbc:mysql://127.0.0.1:3306/educycle?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
-    username: ${DB_USER:educycle}
-    password: ${DB_PASSWORD:educycle}
+    url: jdbc:mysql://127.0.0.1:3306/educycle?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true
+    username: educycle
+    password: educycle
     hikari:
       transaction-isolation: TRANSACTION_READ_COMMITTED
   data:
     redis:
-      host: ${REDIS_HOST:127.0.0.1}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:educycle-local-redis}
+      host: 127.0.0.1
+      port: 6379
+      password: educycle-local-redis
       connect-timeout: 1s
       timeout: 1s
       repositories:
@@ -44,8 +44,8 @@ spring:
 educycle:
   school-name: 校循环演示学校
   jwt:
-    # 生产经 JWT_SECRET 环境变量注入，长度 ≥ 32 字节
-    secret: ${JWT_SECRET:dev-local-secret-0123456789-0123456789abcdef}
+    # 本地开发密钥，长度 ≥ 32 字节
+    secret: dev-local-secret-0123456789-0123456789abcdef
     access-ttl: 2h
     refresh-ttl: 30d
   trade:
@@ -54,15 +54,14 @@ educycle:
     appeal-window: 72h
     review-sla: 48h
   file:
-    # 生产容器内为 /data/educycle/files（Dockerfile 设置 FILE_DIR）
-    dir: ${FILE_DIR:./data/files}
+    dir: ./data/files
     item-image-max: 5MB
     item-image-count: 9
     video-max: 50MB
   ai:
-    base-url: ${AI_BASE_URL:https://api.deepseek.com}
-    api-key: ${AI_API_KEY:}
-    model: ${AI_MODEL:deepseek-flash}
+    base-url: https://api.deepseek.com
+    api-key: ""
+    model: deepseek-flash
     timeout: 30s
     max-concurrent: 4
     queue: 16
@@ -75,7 +74,7 @@ educycle:
     register-per-hour: 0
     verification-per-day: 0
     message-per-minute: 300
-    message-store: ${MESSAGE_RATE_LIMIT_STORE:memory}
+    message-store: memory
     order-per-hour: 0
     case-per-day: 0
     demand-per-day: 0

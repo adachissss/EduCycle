@@ -20,9 +20,9 @@ mkdir -p "$LOGS"
 # —— 路径与常量 ——
 BACKEND_JAR="$ROOT/backend/build/libs/educycle-backend-0.1.0.jar"
 MYSQL_CONTAINER="educycle-mysql"
-MYSQL_PORT="${MYSQL_PORT:-3306}"
+MYSQL_PORT=3306
 REDIS_CONTAINER="educycle-redis"
-REDIS_PORT="${REDIS_PORT:-6379}"
+REDIS_PORT=6379
 STUDENT_APP="$ROOT/frontend/apps/student"
 ADMIN_APP="$ROOT/frontend/apps/admin"
 
@@ -154,8 +154,7 @@ start_backend() {
   fi
 
   log "启动后端（$java_bin）…"
-  local db_url="${DB_URL:-jdbc:mysql://127.0.0.1:$MYSQL_PORT/educycle?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}"
-  (cd "$ROOT/backend" && exec setsid env DB_URL="$db_url" REDIS_PORT="$REDIS_PORT" "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
+  (cd "$ROOT/backend" && exec setsid "$java_bin" -jar "$BACKEND_JAR" >> "$LOGS/backend.log" 2>&1 < /dev/null) &
   wait_for 60 backend_healthy || die "后端未通过健康检查，查看日志: $LOGS/backend.log"
   log "后端就绪（http://localhost:8080，日志 $LOGS/backend.log）"
 }

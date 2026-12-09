@@ -14,7 +14,7 @@ RUN useradd -r -u 10001 educycle \
     && chown -R educycle:educycle /data
 USER educycle
 WORKDIR /app
-ENV FILE_DIR=/data/educycle/files
+ENV EDUCYCLE_FILE_DIR=/data/educycle/files
 COPY --from=build --chown=educycle:educycle /src/build/libs/*.jar app.jar
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=90s --retries=3 \

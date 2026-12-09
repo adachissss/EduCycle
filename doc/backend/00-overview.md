@@ -53,7 +53,7 @@ Spring Boot 4.1、Java 21 和 Gradle Wrapper。应用使用 Spring MVC 提供 RE
 
 `educycle.rate-limit.enabled` 控制接口频率限制，配置值 `0` 表示不限。验证码由 `educycle.captcha` 独立配置。超过令牌桶额度时返回 HTTP `429 RATE_LIMITED`。
 
-聊天发送默认每个用户的桶容量为 300，补充速率为每分钟 300 个令牌。`MESSAGE_RATE_LIMIT_STORE` 可设为 `memory`（默认）或 `redis`。Redis 模式下实例用同一用户 ID 找到同一个桶。Lua 脚本使用 Redis 时间补充令牌、检查余额并扣减，距上次扣减满一个补充周期后键过期。其他接口场景使用本地桶，AI 日次数通过任务记录统计。
+聊天发送默认每个用户的桶容量为 300，补充速率为每分钟 300 个令牌。`educycle.rate-limit.message-store` 可设为 `memory`（默认）或 `redis`。Redis 模式下实例用同一用户 ID 找到同一个桶。Lua 脚本使用 Redis 时间补充令牌、检查余额并扣减，距上次扣减满一个补充周期后键过期。其他接口场景使用本地桶，AI 日次数通过任务记录统计。
 
 ## 6. 数据库
 
@@ -61,19 +61,18 @@ Spring Boot 4.1、Java 21 和 Gradle Wrapper。应用使用 Spring MVC 提供 RE
 
 ## 7. 运行配置
 
-### 7.1 环境变量
+### 7.1 本地配置
 
-| 变量 | 用途 |
+| 配置项 | 用途 |
 |---|---|
-| `DB_URL`、`DB_USER`、`DB_PASSWORD` | MySQL 地址、账号、口令。开发默认库为 `127.0.0.1:3306/educycle`，会话使用 UTC |
-| `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` | Redis 连接，开发默认 `127.0.0.1:6379`。连接和命令超时均为 1 秒 |
-| `MESSAGE_RATE_LIMIT_STORE` | 聊天限流存储方式 |
-| `JWT_SECRET` | 签名密钥，云端使用独立密钥 |
-| `FILE_DIR` | 附件目录，开发默认 `./data/files` |
-| `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL` | 模型调用配置，默认 DeepSeek `deepseek-flash` |
-| `EDUCYCLE_ADMIN_INITIAL_PASSWORD` | 空库初始化 `admin` 账号 |
+| `spring.datasource` | MySQL 地址、账号、口令。默认库为 `127.0.0.1:3306/educycle`，会话使用 UTC |
+| `spring.data.redis` | Redis 连接，默认 `127.0.0.1:6379`。连接和命令超时均为 1 秒 |
+| `educycle.rate-limit.message-store` | 聊天限流存储方式 |
+| `educycle.jwt.secret` | JWT 签名密钥 |
+| `educycle.file.dir` | 附件目录，默认 `./data/files` |
+| `educycle.ai` | 模型调用配置，默认 DeepSeek `deepseek-flash` |
 
-完整默认值见 [application.yml](../../backend/src/main/resources/application.yml)。Redis 实例验证用 `docker exec educycle-redis redis-cli ping`，正常返回 `PONG`。应用健康检查 `GET /actuator/health` 同时查询 MySQL 和 Redis。云端配置见[部署说明](../../deploy/server/README.md)。
+完整默认值见 [application.yml](../../backend/src/main/resources/application.yml)。启动时可以用 `EDUCYCLE_ADMIN_INITIAL_PASSWORD` 初始化空库中的 `admin` 账号。Redis 实例验证用 `docker exec educycle-redis redis-cli ping`，正常返回 `PONG`。应用健康检查 `GET /actuator/health` 同时查询 MySQL 和 Redis。云端配置见[部署说明](../../deploy/server/README.md)。
 
 ## 8. 复现跨实例消息限流
 
