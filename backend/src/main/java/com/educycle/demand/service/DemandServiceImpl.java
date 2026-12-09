@@ -20,8 +20,6 @@ import com.educycle.infrastructure.ratelimit.RateLimitScenario;
 import com.educycle.infrastructure.ratelimit.RateLimiter;
 import com.educycle.infrastructure.web.PageQuery;
 import com.educycle.infrastructure.web.PageResponse;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -58,9 +56,6 @@ public class DemandServiceImpl implements DemandService {
     private final RateLimiter rateLimiter;
     private final AuditService auditService;
     private final com.educycle.governance.service.UserCapabilityService capabilityService;
-
-    @PersistenceContext
-    private EntityManager em;
 
     public DemandServiceImpl(RentalDemandRepository demandRepository,
                              CategoryRepository categoryRepository,
@@ -245,37 +240,8 @@ public class DemandServiceImpl implements DemandService {
     /** 候选 SQL：硬条件即 08 §2.1 四条规则；必要规格 key 存在且值一致。 */
     private List<Long> matchCandidateIds(RentalDemand demand) {
         long rentDays = ChronoUnit.DAYS.between(demand.getStartDate(), demand.getReturnDate());
-        Map<String, String> required = stringAttrs(demand.getRequiredAttrs());
-        StringBuilder sql = new StringBuilder(
-                "select i.id from item i join rental_demand d on d.id = :demandId "
-                        + "where i.category_id = d.category_id "
-                        + "and i.review_status = 'APPROVED' "
-                        + "and i.for_rent = true "
-                        + "and i.availability = 'AVAILABLE' "
-                        + "and i.daily_rent_cents <= d.max_daily_rent_cents "
-                        + "and i.owner_id <> d.publisher_id "
-                        + "and (i.min_rent_days is null or i.min_rent_days <= :rentDays) "
-                        + "and (i.max_rent_days is null or i.max_rent_days >= :rentDays) ");
-        int idx = 0;
-        for (Map.Entry<String, String> e : required.entrySet()) {
-            // 对属性名做 JSON 转义，按完整键名取字符串值。
-            sql.append("and json_unquote(json_extract(i.attrs, concat('$.', json_quote(:k").append(idx)
-                    .append(")))) = :v").append(idx).append(" ");
-            idx++;
-        }
-        sql.append("order by i.daily_rent_cents asc, i.published_at desc, i.created_at desc ")
-                .append("limit ").append(MATCH_LIMIT);
-        var query = em.createNativeQuery(sql.toString()).setParameter("demandId", demand.getId())
-                .setParameter("rentDays", rentDays);
-        int i = 0;
-        for (Map.Entry<String, String> e : required.entrySet()) {
-            query.setParameter("k" + i, e.getKey());
-            query.setParameter("v" + i, e.getValue());
-            i++;
-        }
-        @SuppressWarnings("unchecked")
-        List<Long> ids = query.getResultList().stream().map(r -> (Long) r).toList();
-        return ids;
+        return demandRepository.matchCandidateIds(demand.getId(), rentDays,
+                stringAttrs(demand.getRequiredAttrs()), MATCH_LIMIT);
     }
 
     private DemandDto.MatchCandidate toCandidate(RentalDemand demand, Category category, Item item) {
