@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.messaging.repository.ConversationRepository">
+    <sql id="conversationColumns">
+        c.id, c.kind, c.status, c.participant1_id, c.participant2_id, c.item_id, c.order_id,
+        c.source_demand_id, c.created_at,
+        m.id AS lastMessageId, m.content_type AS lastMessageType, m.text AS lastMessageText,
+        m.file_id AS lastMessageFileId, m.status AS lastMessageStatus, m.created_at AS lastMessageAt
+    </sql>
+    <sql id="latestMessageJoin">
+        LEFT JOIN chat_message m ON m.id = (
+            SELECT MAX(cm2.id) FROM chat_message cm2 WHERE cm2.conversation_id = c.id
+        )
+    </sql>
+    <sql id="cursorJoin">
+        LEFT JOIN conversation_read cr ON cr.conversation_id = c.id AND cr.user_id = #{me}
+    </sql>
+    <sql id="mine">
+        (c.participant1_id = #{me} OR c.participant2_id = #{me})
+    </sql>
+    <sql id="unread">
+        cm.sender_id &lt;&gt; #{me} AND cm.status = 'VISIBLE'
+        AND cm.id &gt; COALESCE(cr.last_read_message_id, 0)
+    </sql>
+    <sql id="participantSelect">
+        SELECT <include refid="conversationColumns"/>,
+               (SELECT COUNT(*) FROM chat_message cm
+                WHERE cm.conversation_id = c.id AND <include refid="unread"/>) AS unreadCount
+        FROM conversation c <include refid="latestMessageJoin"/> <include refid="cursorJoin"/>
+    </sql>
+    <sql id="orderAndPage">
+        ORDER BY COALESCE(m.created_at, c.created_at) DESC, c.id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </sql>
+    <sql id="adminFilters">
+        <where>
+            <if test="kind != null">AND c.kind = #{kind}</if>
+            <if test="participantId != null">
+                AND (c.participant1_id = #{participantId} OR c.participant2_id = #{participantId})
+            </if>
+        </where>
+    </sql>
+
+    <select id="listParticipantRows" resultType="com.educycle.messaging.repository.ConversationRepository$ConversationRow">
+        <include refid="participantSelect"/> WHERE <include refid="mine"/> <include refid="orderAndPage"/>
+    </select>
+    <select id="countParticipantRows" resultType="long">
+        SELECT COUNT(*) FROM conversation c WHERE <include refid="mine"/>
+    </select>
+    <select id="listAdminRows" resultType="com.educycle.messaging.repository.ConversationRepository$ConversationRow">
+        SELECT <include refid="conversationColumns"/> FROM conversation c
+        <include refid="latestMessageJoin"/> <include refid="adminFilters"/> <include refid="orderAndPage"/>
+    </select>
+    <select id="countAdminRows" resultType="long">
+        SELECT COUNT(*) FROM conversation c <include refid="adminFilters"/>
+    </select>
+    <select id="isParticipant" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM conversation WHERE id = #{cid} AND (participant1_id = #{uid} OR participant2_id = #{uid}))
+    </select>
+    <select id="findRowsById" resultType="com.educycle.messaging.repository.ConversationRepository$ConversationRow">
+        <include refid="participantSelect"/> WHERE c.id = #{cid}
+    </select>
+    <select id="unreadCountSummary" resultType="com.educycle.messaging.repository.ConversationRepository$UnreadCountSummary">
+        SELECT COUNT(DISTINCT c.id) AS conversationCount, COUNT(*) AS count
+        FROM conversation c
+        <include refid="cursorJoin"/>
+        JOIN chat_message cm ON cm.conversation_id = c.id
+        WHERE <include refid="mine"/> AND <include refid="unread"/>
+    </select>
+</mapper>

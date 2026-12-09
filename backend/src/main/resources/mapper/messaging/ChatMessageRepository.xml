@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.messaging.repository.ChatMessageRepository">
+    <sql id="pageLimit">
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </sql>
+
+    <select id="findOlder" resultMap="mybatis-plus_ChatMessage">
+        SELECT * FROM chat_message WHERE conversation_id = #{cid} AND id &lt; #{beforeId}
+        ORDER BY id DESC <include refid="pageLimit"/>
+    </select>
+    <select id="findNewer" resultMap="mybatis-plus_ChatMessage">
+        SELECT * FROM chat_message WHERE conversation_id = #{cid} AND id &gt; #{afterId}
+        ORDER BY id ASC <include refid="pageLimit"/>
+    </select>
+    <select id="findLatest" resultMap="mybatis-plus_ChatMessage">
+        SELECT * FROM chat_message WHERE conversation_id = #{cid}
+        ORDER BY id DESC <include refid="pageLimit"/>
+    </select>
+    <select id="existsOlderThan" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM chat_message WHERE conversation_id = #{cid} AND id &lt; #{id})
+    </select>
+</mapper>
