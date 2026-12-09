@@ -1,16 +1,13 @@
 package com.educycle.ledger.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
@@ -20,49 +17,35 @@ import java.time.Instant;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "service_ledger")
+@TableName(value = "service_ledger", autoResultMap = true)
 public class ServiceLedger {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
     /** 服务项目名称（INCOME 取款项说明；EXPENSE 为录入名称，1–64） */
-    @Column(name = "item_name", nullable = false, length = 64)
     private String itemName;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 8)
     private LedgerDirection direction;
 
-    @Column(name = "amount_cents", nullable = false)
     private Long amountCents;
 
-    @Column(name = "order_id")
     private Long orderId;
 
     /** 来源款项；同一业务来源唯一入账（uk_ledger_fund） */
-    @Column(name = "fund_id")
     private Long fundId;
 
-    @Column(name = "provider_id", nullable = false)
     private Long providerId;
 
-    @Column(name = "payee_id", nullable = false)
     private Long payeeId;
 
     /** 确认人：INCOME 为收款确认的平台账号；EXPENSE 为录入的后台账号 */
-    @Column(name = "confirmed_by", nullable = false)
     private Long confirmedBy;
 
-    @Column(name = "evidence_file_id")
     private Long evidenceFileId;
 
-    @Column(nullable = false, columnDefinition = "text")
     private String note = "";
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 }
