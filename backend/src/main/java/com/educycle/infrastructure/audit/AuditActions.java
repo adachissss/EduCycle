@@ -45,6 +45,8 @@ public final class AuditActions {
     /** 评价治理（09 §2.2） */
     public static final String REVIEW_HIDE = "REVIEW_HIDE";
     public static final String REVIEW_SHOW = "REVIEW_SHOW";
+    /** 运营统计导出（09 §3） */
+    public static final String REPORT_EXPORT = "REPORT_EXPORT";
 
     private AuditActions() {
     }

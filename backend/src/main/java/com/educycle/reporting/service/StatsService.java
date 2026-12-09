@@ -124,6 +124,14 @@ public class StatsService {
         Instant toTs = to.plusDays(1).atStartOfDay(ZONE).toInstant();
         String demo = includeDemo ? "" : DEMO_EXCLUDE;
 
+        // 平台用户：累计口径（不随区间变化），仅计学生账号，按演示开关过滤
+        String demoUser = includeDemo ? "" : " and is_demo = false";
+        long registeredUsers = scalar(
+                "select count(*) from app_user where role = 'STUDENT'" + demoUser, q -> q);
+        long verifiedUsers = scalar(
+                "select count(*) from app_user where role = 'STUDENT' and auth_status = 'VERIFIED'" + demoUser,
+                q -> q);
+
         // 订单：批次 = 统计期内创建的订单；完成按 completed_at 落在期内
         long created = scalar("select count(*) from trade_order o where o.created_at >= :fromTs "
                 + "and o.created_at < :toTs " + demo, p -> p.setParameter("fromTs", fromTs).setParameter("toTs", toTs));
@@ -207,6 +215,7 @@ public class StatsService {
 
         return new StatsDto.SummaryResponse(
                 new StatsDto.SummaryPeriod(from.toString(), to.toString()),
+                new StatsDto.SummaryUsers(registeredUsers, verifiedUsers),
                 new StatsDto.SummaryOrders(created, completedSale, completedRental),
                 new StatsDto.SummaryAmounts(saleAmountCents, rentAmountCents, avgDailyRentCents),
                 new StatsDto.SummaryCycleHours(

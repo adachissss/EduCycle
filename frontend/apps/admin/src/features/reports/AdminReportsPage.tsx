@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   downloadBlob,
   exportLedgerCsv,
+  exportSummaryCsv,
   getAdminOverview,
   getItemLifecycle,
   getStatsFunnel,
@@ -68,6 +69,19 @@ export function AdminReportsPage() {
     },
   });
 
+  const summaryExportMut = useMutation({
+    mutationFn: () => exportSummaryCsv(from, to, includeDemo),
+    onSuccess: ({ blob, filename }) => {
+      downloadBlob(blob, filename);
+      message.success('汇总统计 CSV 已导出');
+    },
+    onError: (err) => {
+      const msg = err instanceof Error ? err.message : '导出失败';
+      const trace = (err as { traceId?: string | null })?.traceId;
+      message.error(trace ? `${msg}（${trace}）` : msg);
+    },
+  });
+
   return (
     <div>
       <PageHeader title="运营统计" />
@@ -102,6 +116,12 @@ export function AdminReportsPage() {
           >
             导出订单 CSV
           </Button>
+          <Button
+            loading={summaryExportMut.isPending}
+            onClick={() => summaryExportMut.mutate()}
+          >
+            导出汇总 CSV
+          </Button>
         </Space>
       </Card>
 
@@ -120,7 +140,7 @@ export function AdminReportsPage() {
       </Card>
 
       {/* ③ 汇总统计 */}
-      <Card size="small" title={`汇总统计（${from} ~ ${to}，${includeDemo ? '含演示账号' : '剔除演示账号'}）`} style={{ marginBottom: 12 }}>
+      <Card size="small" title={`汇总统计（${from} ~ ${to}）`} style={{ marginBottom: 12 }}>
         {summaryQ.isLoading ? (
           <LoadingBlock tip="汇总数据加载中" />
         ) : summaryQ.isError ? (
@@ -223,6 +243,23 @@ function FunnelChart({ data }: { data: StatsFunnel }) {
 function SummaryGroups({ data }: { data: StatsSummary }) {
   return (
     <Row gutter={[12, 12]}>
+      <Col xs={24} md={12}>
+        <GroupTitle>平台用户（累计）</GroupTitle>
+        <Row gutter={[12, 12]}>
+          <Col span={8}><MiniStat label="注册用户" value={String(data.users.registered)} /></Col>
+          <Col span={8}><MiniStat label="已认证用户" value={String(data.users.verified)} /></Col>
+          <Col span={8}>
+            <MiniStat
+              label="认证率"
+              value={
+                data.users.registered === 0
+                  ? '—'
+                  : `${((data.users.verified / data.users.registered) * 100).toFixed(0)}%`
+              }
+            />
+          </Col>
+        </Row>
+      </Col>
       <Col xs={24} md={12}>
         <GroupTitle>订单</GroupTitle>
         <Row gutter={[12, 12]}>

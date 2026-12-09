@@ -611,6 +611,22 @@ export async function exportLedgerCsv(
   return { blob: res.data, filename };
 }
 
+/** 运营汇总统计 CSV 导出，blob 下载；文件名取 Content-Disposition。 */
+export async function exportSummaryCsv(
+  from: string,
+  to: string,
+  includeDemo: boolean,
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await api.getRaw<Blob>('/admin/reports/summary/export', {
+    params: { from, to, includeDemo },
+    responseType: 'blob',
+  });
+  const cd = res.headers['content-disposition'] as string | undefined;
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd ?? '');
+  const filename = m?.[1] ? decodeURIComponent(m[1]) : `summary-${from}_${to}.csv`;
+  return { blob: res.data, filename };
+}
+
 /** 触发浏览器下载。 */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);

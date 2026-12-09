@@ -1532,6 +1532,8 @@ export interface StatsFunnel {
 
 export interface StatsSummary {
   period: { from: string; to: string };
+  /** 平台用户（累计口径）：registered 含未认证，verified 为已认证。 */
+  users: { registered: number; verified: number };
   orders: { created: number; completedSale: number; completedRental: number };
   amounts: {
     saleAmountCents: number;

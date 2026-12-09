@@ -43,6 +43,7 @@ public final class StatsDto {
     /** 汇总统计（09 §3.3）。 */
     public record SummaryResponse(
             SummaryPeriod period,
+            SummaryUsers users,
             SummaryOrders orders,
             SummaryAmounts amounts,
             SummaryCycleHours avgCycleHours,
@@ -53,6 +54,10 @@ public final class StatsDto {
     }
 
     public record SummaryPeriod(String from, String to) {
+    }
+
+    /** 平台用户（累计口径，不随区间变化）：registered 含未认证，verified 为已认证。 */
+    public record SummaryUsers(long registered, long verified) {
     }
 
     public record SummaryOrders(long created, long completedSale, long completedRental) {

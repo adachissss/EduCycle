@@ -1,8 +1,13 @@
 package com.educycle.reporting.controller;
 
+import com.educycle.infrastructure.web.CurrentUser;
 import com.educycle.reporting.dto.StatsDto;
+import com.educycle.reporting.service.StatsExportService;
 import com.educycle.reporting.service.StatsService;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -16,9 +21,11 @@ import java.time.LocalDate;
 public class AdminStatsController {
 
     private final StatsService statsService;
+    private final StatsExportService exportService;
 
-    public AdminStatsController(StatsService statsService) {
+    public AdminStatsController(StatsService statsService, StatsExportService exportService) {
         this.statsService = statsService;
+        this.exportService = exportService;
     }
 
     /** 后台首页待办快照。 */
@@ -43,6 +50,22 @@ public class AdminStatsController {
             @RequestParam(name = "includeDemo", required = false, defaultValue = "false")
             boolean includeDemo) {
         return statsService.summary(from, to, includeDemo);
+    }
+
+    /** 汇总统计 CSV 导出：指标/数值两列。 */
+    @GetMapping("/reports/summary/export")
+    public ResponseEntity<byte[]> summaryExport(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(name = "includeDemo", required = false, defaultValue = "false")
+            boolean includeDemo) {
+        StatsExportService.Export export =
+                exportService.exportSummary(CurrentUser.require().id(), from, to, includeDemo);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
+        headers.set(HttpHeaders.CONTENT_DISPOSITION,
+                "attachment; filename=\"" + export.filename() + "\"");
+        return ResponseEntity.ok().headers(headers).body(export.bytes());
     }
 
     /** 单件资产周转：收益归属物主。 */
