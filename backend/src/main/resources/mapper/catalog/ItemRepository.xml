@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.catalog.repository.ItemRepository">
+    <select id="lockById" resultMap="mybatis-plus_Item" useCache="false" flushCache="true">
+        SELECT i.* FROM item i WHERE i.id = #{id} FOR UPDATE
+    </select>
+
+    <sql id="pageWindow">
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </sql>
+
+    <!-- 仅按商品行分页。图片在 service 中按本页商品 ID 批量取得，不改变页大小。 -->
+    <sql id="studentFilter">
+        WHERE i.review_status = 'APPROVED'
+        <choose>
+            <when test="f.availabilitySet != null and f.availabilitySet.size > 0">
+                AND i.availability IN
+                <foreach collection="f.availabilitySet" item="state" open="(" close=")" separator=",">#{state}</foreach>
+            </when>
+            <otherwise>AND 1 = 0</otherwise>
+        </choose>
+        <if test="f.ownerId != null">AND i.owner_id = #{f.ownerId}</if>
+        <if test="f.keyword != null">
+            AND i.search_text COLLATE utf8mb4_0900_as_ci LIKE CONCAT('%', #{f.keyword}, '%')
+        </if>
+        <if test="f.categoryId != null">AND i.category_id = #{f.categoryId}</if>
+        <if test="f.mode != null">
+            <choose>
+                <when test='f.mode == "sale"'>
+                    AND i.for_sale
+                    <if test="f.priceMin != null">AND i.sale_price_cents &gt;= #{f.priceMin}</if>
+                    <if test="f.priceMax != null">AND i.sale_price_cents &lt;= #{f.priceMax}</if>
+                </when>
+                <when test='f.mode == "rent"'>
+                    AND i.for_rent
+                    <if test="f.priceMin != null">AND i.daily_rent_cents &gt;= #{f.priceMin}</if>
+                    <if test="f.priceMax != null">AND i.daily_rent_cents &lt;= #{f.priceMax}</if>
+                </when>
+                <otherwise>AND 1 = 0</otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <sql id="itemColumns">
+        i.id, i.title, i.category_id AS categoryId, c.name AS categoryName,
+        i.condition_grade AS conditionGrade, i.for_sale AS forSale, i.sale_price_cents AS salePriceCents,
+        i.for_rent AS forRent, i.daily_rent_cents AS dailyRentCents, i.availability,
+        u.id AS ownerId, u.nickname AS ownerNickname, u.avatar_file_id AS ownerAvatarFileId
+    </sql>
+    <sql id="withOwnerAndCategory">
+        FROM item i JOIN app_user u ON u.id = i.owner_id JOIN category c ON c.id = i.category_id
+    </sql>
+
+    <select id="studentRows" resultType="com.educycle.catalog.repository.ItemRepository$StudentRow">
+        SELECT <include refid="itemColumns"/>
+        <include refid="withOwnerAndCategory"/>
+        <include refid="studentFilter"/>
+        ORDER BY i.created_at DESC, i.id DESC
+        <include refid="pageWindow"/>
+    </select>
+
+    <select id="countStudent" resultType="long">
+        SELECT COUNT(*) FROM item i <include refid="studentFilter"/>
+    </select>
+
+    <sql id="adminFilter">
+        <where>
+            <if test="f.reviewStatus != null">AND i.review_status = #{f.reviewStatus}</if>
+            <if test="f.availability != null">AND i.availability = #{f.availability}</if>
+            <if test="f.categoryId != null">AND i.category_id = #{f.categoryId}</if>
+            <if test="f.keyword != null">
+                AND i.search_text COLLATE utf8mb4_0900_as_ci LIKE CONCAT('%', #{f.keyword}, '%')
+            </if>
+        </where>
+    </sql>
+
+    <select id="adminRows" resultType="com.educycle.catalog.repository.ItemRepository$AdminRow">
+        SELECT <include refid="itemColumns"/>, i.review_status AS reviewStatus, i.review_reason AS reviewReason,
+               i.created_at AS createdAt, i.published_at AS publishedAt, u.username AS ownerUsername
+        <include refid="withOwnerAndCategory"/>
+        <include refid="adminFilter"/>
+        ORDER BY i.created_at DESC, i.id DESC
+        <include refid="pageWindow"/>
+    </select>
+
+    <select id="countAdmin" resultType="long">
+        SELECT COUNT(*) FROM item i <include refid="adminFilter"/>
+    </select>
+
+    <sql id="ownerFilter">
+        WHERE owner_id = #{me}
+        <if test="reviewStatus != null">AND review_status = #{reviewStatus}</if>
+        <if test="availability != null">AND availability = #{availability}</if>
+    </sql>
+    <select id="ownerRows" resultMap="mybatis-plus_Item">
+        SELECT * FROM item <include refid="ownerFilter"/>
+        ORDER BY created_at DESC, id DESC <include refid="pageWindow"/>
+    </select>
+    <select id="countOwner" resultType="long">
+        SELECT COUNT(*) FROM item <include refid="ownerFilter"/>
+    </select>
+
+    <select id="pricingSamples" resultMap="mybatis-plus_Item">
+        SELECT * FROM item
+        WHERE category_id = #{categoryId} AND review_status = 'APPROVED'
+        <if test="excludeId != null">AND id != #{excludeId}</if>
+          AND ((for_sale AND sale_price_cents IS NOT NULL) OR (for_rent AND daily_rent_cents IS NOT NULL))
+        ORDER BY published_at DESC, created_at DESC, id DESC
+        <include refid="pageWindow"/>
+    </select>
+</mapper>
