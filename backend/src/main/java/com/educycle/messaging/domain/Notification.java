@@ -1,14 +1,13 @@
 package com.educycle.messaging.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
@@ -18,40 +17,29 @@ import java.time.Instant;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "notification")
+@TableName(value = "notification", autoResultMap = true)
 public class Notification {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Column(name = "user_id", nullable = false)
     private Long userId;
 
-    @Column(name = "event_type", nullable = false, length = 32)
     private String eventType;
 
-    @Column(name = "event_key", nullable = false, length = 64)
     private String eventKey;
 
     /** ORDER/ITEM/FUND/CASE/SANCTION/VERIFICATION/DEMAND，可空 */
-    @Column(name = "ref_type", length = 16)
     private String refType;
 
-    @Column(name = "ref_id")
     private Long refId;
 
-    @Column(nullable = false, length = 128)
     private String title;
 
-    @Column(nullable = false, columnDefinition = "text")
     private String body = "";
 
-    @Column(name = "read_at")
     private Instant readAt;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 }
