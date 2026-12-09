@@ -28,7 +28,9 @@ dependencies {
 
     implementation("org.springframework.boot:spring-boot-starter-web")
     implementation("org.springframework.boot:spring-boot-starter-validation")
-    implementation("org.springframework.boot:spring-boot-starter-data-jpa")
+    implementation("com.baomidou:mybatis-plus-spring-boot4-starter:3.5.18")
+    // 保留原有 HTTP 分页契约（Page/Pageable），不引入 Spring Data Repository 或 Hibernate。
+    implementation("org.springframework.data:spring-data-commons")
     implementation("org.springframework.boot:spring-boot-starter-data-redis")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
