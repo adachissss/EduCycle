@@ -1,9 +1,8 @@
 package com.educycle.trade.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -12,20 +11,15 @@ import java.time.Instant;
 /** 物品占用（05 §4.1）：“是否存在有效占用”的权威来源，与 item.availability 同事务更新。 */
 @Getter
 @Setter
-@Entity
-@Table(name = "item_occupancy")
+@TableName(value = "item_occupancy", autoResultMap = true)
 public class ItemOccupancy {
 
-    @Id
-    @Column(name = "item_id")
+    @TableId(value = "item_id", type = IdType.INPUT)
     private Long itemId;
 
-    @Column(name = "order_id", nullable = false, unique = true)
     private Long orderId;
 
-    @Column(name = "occupied_at", nullable = false)
     private Instant occupiedAt = Instant.now();
 
-    @Column(name = "released_at")
     private Instant releasedAt;
 }

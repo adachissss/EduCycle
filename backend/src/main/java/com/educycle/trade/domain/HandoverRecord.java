@@ -1,18 +1,14 @@
 package com.educycle.trade.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.educycle.infrastructure.persistence.JsonColumn;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,55 +21,39 @@ import java.util.Map;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "handover_record")
+@TableName(value = "handover_record", autoResultMap = true)
 public class HandoverRecord {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Column(name = "order_id", nullable = false)
     private Long orderId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 10)
     private HandoverKind kind;
 
-    @Column(nullable = false)
     private Integer revision = 1;
 
-    @Column(name = "submitted_by", nullable = false)
     private Long submittedBy;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "json")
+    @TableField(typeHandler = JsonColumn.Objects.class)
     private List<Map<String, Object>> checklist = new ArrayList<>();
 
-    @Column(nullable = false, columnDefinition = "text")
     private String flaws = "";
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(nullable = false, columnDefinition = "json")
+    @TableField(typeHandler = JsonColumn.Strings.class)
     private List<String> accessories = new ArrayList<>();
 
-    @Column(nullable = false, columnDefinition = "text")
     private String note = "";
 
     /** RETURN 交接的物主必填：商品归还后状态（AVAILABLE 重新上架 / OFF_SHELF 待处理） */
-    @Column(name = "item_state", length = 12)
     private String itemState;
 
     /** 线下款项处理声明：{offlineSettled, depositRefundCents, depositDeductionCents, deductionReason} */
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "settlement_summary", columnDefinition = "json")
+    @TableField(typeHandler = JsonColumn.ObjectMap.class)
     private Map<String, Object> settlementSummary;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 12)
     private HandoverStatus status = HandoverStatus.SUBMITTED;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 }
