@@ -51,7 +51,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-governance",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=200",
         "educycle.rate-limit.register-per-hour=200",
         "educycle.rate-limit.verification-per-day=100",
@@ -275,23 +274,21 @@ class GovernanceFlowIntegrationTest {
         return Long.parseLong(String.valueOf(places.get(0).get("id")));
     }
 
-    @SuppressWarnings("unchecked")
-    Map<String, Object> quote(String token, long itemId, long meetingPlaceId) {
-        return postJson("/api/v1/orders/quote",
-                Map.of("itemId", itemId, "orderType", "SALE", "meetingPlaceId", meetingPlaceId), token);
+    String itemConversation(String buyerToken, long itemId) {
+        return String.valueOf(postExpect("/api/v1/conversations", Map.of("kind", "ITEM", "itemId", itemId),
+                buyerToken, 200).get("id"));
     }
 
-    @SuppressWarnings("unchecked")
-    long createOrder(String token, long itemId, long meetingPlaceId, long due) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
-        body.put("orderType", "SALE");
-        body.put("meetingPlaceId", meetingPlaceId);
-        body.put("idempotencyKey", "gov-" + System.nanoTime());
-        body.put("expectedTotals", Map.of("dueAtHandoverCents", due));
-        Map<String, Object> c = postJson("/api/v1/orders", body, token);
-        assertTrue(c.containsKey("id"), "创建订单失败: " + c);
-        return Long.parseLong(String.valueOf(c.get("id")));
+    Map<String, Object> saleAgreement(long meetingPlaceId) {
+        return Map.of("orderType", "SALE", "meetingPlaceId", meetingPlaceId,
+                "meetingTime", Instant.now().plusSeconds(7200).toString(), "idempotencyKey", "gov-" + System.nanoTime());
+    }
+
+    long createOrder(String buyerToken, long itemId, long meetingPlaceId) {
+        String convId = itemConversation(buyerToken, itemId);
+        Map<String, Object> order = postExpect("/api/v1/conversations/" + convId + "/agreements",
+                saleAgreement(meetingPlaceId), buyerToken, 200);
+        return Long.parseLong(String.valueOf(order.get("id")));
     }
 
     @SuppressWarnings("unchecked")
@@ -425,14 +422,13 @@ class GovernanceFlowIntegrationTest {
         TokenPair buyer = verifiedStudent("g_buyer1");
         long place = meetingPlaceId(buyer);
         long itemId = Long.parseLong(publishItem(seller, "争议教材"));
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, place);
-        long orderId = createOrder(buyer.accessToken(), itemId, place,
-                ((Number) q.get("dueAtHandoverCents")).longValue());
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        long orderId = createOrder(buyer.accessToken(), itemId, place);
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of("revision", 1), seller.accessToken()));
 
-        // 交接确认 → AWAITING_SETTLEMENT
+        // 物主先提交交接；在买家确认前发起纠纷。
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "SALE");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
         long hoId = 0;
@@ -446,12 +442,7 @@ class GovernanceFlowIntegrationTest {
             }
         }
         assertTrue(hoId > 0, "未找到 SALE 交接单");
-        assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
-        assertEquals("AWAITING_SETTLEMENT", orderStage(orderId));
-
-        // 买家声明货款（未确认 → 不完成）
-        long fundId = fundIdByType(orderId, "SALE_PAYMENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of(), buyer.accessToken()));
+        assertEquals("AWAITING_HANDOVER", orderStage(orderId));
 
         // 发起纠纷：dispute_flag = true + 事件
         Map<String, Object> caseBody = new HashMap<>();
@@ -470,29 +461,17 @@ class GovernanceFlowIntegrationTest {
         sBody.put("reasonType", "OTHER");
         assertEquals(403, postStatus("/api/v1/cases", sBody, stranger.accessToken()));
 
-        // 争议中：物主确认货款 → 自动完成被暂停
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/confirm", Map.of(), seller.accessToken()));
-        assertEquals("AWAITING_SETTLEMENT", orderStage(orderId));
+        // 争议中双方已确认交接，自动完成仍被暂停。
+        assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
+        assertEquals("AWAITING_HANDOVER", orderStage(orderId));
 
         // 结案：dispute_flag 重算为 false
         postExpect("/api/v1/admin/cases/" + disputeCaseId + "/process",
                 Map.of("status", "RESOLVED", "result", "双方协商一致"), admin().accessToken(), 200);
         assertTrue(!orderDisputeFlag(orderId), "结案后争议标记未清除");
 
-        // 下一笔确认动作（重新声明）恢复自动完成 → COMPLETED + SOLD
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of(), buyer.accessToken()));
+        // 结案后的重新评估立即恢复自动完成。
         assertEquals("COMPLETED", orderStage(orderId));
-    }
-
-    long fundIdByType(long orderId, String type) {
-        Map<String, Object> detail = getJson("/api/v1/admin/orders/" + orderId, admin().accessToken());
-        for (Object o : (List<?>) detail.get("funds")) {
-            Map<?, ?> f = (Map<?, ?>) o;
-            if (type.equals(f.get("type"))) {
-                return Long.parseLong(String.valueOf(f.get("id")));
-            }
-        }
-        throw new IllegalStateException("订单 " + orderId + " 无 " + type + " 款项");
     }
 
     @Test
@@ -519,14 +498,20 @@ class GovernanceFlowIntegrationTest {
         // 先建订单（SUSPENDED 前，验证新单能力不受影响），再处罚
         TokenPair seller = verifiedStudent("g_seller2");
         String sellerItem = publishItem(seller, "履约教材");
-        Map<String, Object> q = quote(user.accessToken(), Long.parseLong(sellerItem), place);
-        long orderId = createOrder(user.accessToken(), Long.parseLong(sellerItem), place,
-                ((Number) q.get("dueAtHandoverCents")).longValue());
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        long orderId = createOrder(user.accessToken(), Long.parseLong(sellerItem), place);
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of("revision", 1), seller.accessToken()));
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "SALE");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of());
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
+
+        // 新约定不自动创建 ORDER 类型的履约会话；在处罚前由订单参与方打开。
+        Map<String, Object> orderConversation = postExpect("/api/v1/conversations",
+                Map.of("kind", "ORDER", "orderId", orderId), user.accessToken(), 200);
+        long orderConvId = Long.parseLong(String.valueOf(orderConversation.get("id")));
+        String sellerItem2 = publishItem(seller, "履约教材2");
+        String itemConvId = itemConversation(user.accessToken(), Long.parseLong(sellerItem2));
 
         // L4 ACCOUNT_SUSPENDED：账号 SUSPENDED，新业务禁止、履约保留
         List<Long> suspend = sanctionUser(admin().accessToken(), user.userId(), "L4",
@@ -534,44 +519,15 @@ class GovernanceFlowIntegrationTest {
         assertEquals("SUSPENDED", accountStatus(user.userId()));
         assertEquals(403, postStatus("/api/v1/items",
                 basePublish(categoryCodeId("TEXTBOOK", user.accessToken()), "暂停发布教材"), user.accessToken()));
-        // SUSPENDED 不能再下新单
-        String sellerItem2 = publishItem(seller, "履约教材2");
-        Map<String, Object> q2 = quote(user.accessToken(), Long.parseLong(sellerItem2), place);
-        Map<String, Object> orderBody = new HashMap<>();
-        orderBody.put("itemId", Long.parseLong(sellerItem2));
-        orderBody.put("orderType", "SALE");
-        orderBody.put("meetingPlaceId", place);
-        orderBody.put("idempotencyKey", "gov-susp-" + System.nanoTime());
-        orderBody.put("expectedTotals", Map.of("dueAtHandoverCents", q2.get("dueAtHandoverCents")));
-        assertEquals(403, postStatus("/api/v1/orders", orderBody, user.accessToken()));
-        // 订单会话内发消息：SUSPENDED 允许（履约沟通）
-        Map<String, Object> convs = getJson("/api/v1/conversations", user.accessToken());
-        long orderConvId = 0;
-        for (Object o : (List<?>) convs.get("items")) {
-            Map<?, ?> c = (Map<?, ?>) o;
-            if ("ORDER".equals(c.get("kind")) && c.get("order") instanceof Map<?, ?> om
-                    && String.valueOf(orderId).equals(String.valueOf(om.get("id")))) {
-                orderConvId = Long.parseLong(String.valueOf(c.get("id")));
-            }
-        }
-        assertTrue(orderConvId > 0, "ORDER 会话未找到");
+        // 已能进入商品会话，不等于暂停期间仍可发起新的约定。
+        assertEquals(403, postStatus("/api/v1/conversations/" + itemConvId + "/agreements",
+                saleAgreement(place), user.accessToken()));
+        // 已有订单会话内仍能履约沟通。
         Map<String, Object> sendBody = new HashMap<>();
         sendBody.put("text", "东西还在吗");
         sendBody.put("clientMsgId", "gov-msg-1");
         assertEquals(201, postStatus("/api/v1/conversations/" + orderConvId + "/messages", sendBody, user.accessToken()));
-        // 新商品咨询会话被禁
-        Map<String, Object> itemConvBody = new HashMap<>();
-        itemConvBody.put("kind", "ITEM");
-        itemConvBody.put("itemId", Long.parseLong(sellerItem));
-        assertEquals(200, postStatus("/api/v1/conversations", itemConvBody, user.accessToken()));
-        Map<String, Object> itemConvs = getJson("/api/v1/conversations", user.accessToken());
-        long itemConvId = 0;
-        for (Object o : (List<?>) itemConvs.get("items")) {
-            Map<?, ?> c = (Map<?, ?>) o;
-            if ("ITEM".equals(c.get("kind"))) {
-                itemConvId = Long.parseLong(String.valueOf(c.get("id")));
-            }
-        }
+        // 同一账号在普通商品咨询会话中不能发送。
         Map<String, Object> itemSend = new HashMap<>(sendBody);
         itemSend.put("clientMsgId", "gov-msg-2");
         assertEquals(403, postStatus("/api/v1/conversations/" + itemConvId + "/messages", itemSend, user.accessToken()));

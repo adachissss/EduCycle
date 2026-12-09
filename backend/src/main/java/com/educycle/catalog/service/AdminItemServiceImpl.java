@@ -114,8 +114,8 @@ public class AdminItemServiceImpl implements AdminItemService {
         List<String> images = attachmentRepository
                 .findByBusinessTypeAndBusinessId(ItemImageFileRule.BUSINESS_TYPE, itemId).stream()
                 .sorted(Comparator.comparing(com.educycle.infrastructure.file.FileAttachment::getSort)
-                        .thenComparing(a -> a.getFile().getId()))
-                .map(a -> String.valueOf(a.getFile().getId()))
+                        .thenComparing(a -> a.getFileId()))
+                .map(a -> String.valueOf(a.getFileId()))
                 .toList();
         return new AdminItemDto.Detail(item.getId(), item.getTitle(), item.getDescription(),
                 item.getConditionGrade().name(), item.getFlaws(), item.getAccessories(), images,

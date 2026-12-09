@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.demand.repository.RentalDemandRepository">
+    <sql id="pageWindow">
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </sql>
+
+    <sql id="listedFilter">
+        WHERE d.status = 'ACTIVE' AND d.expires_at &gt; NOW()
+        <if test="categoryId != null">AND d.category_id = #{categoryId}</if>
+        <if test="keyword != null">
+            AND (d.title COLLATE utf8mb4_0900_as_ci LIKE CONCAT('%', #{keyword}, '%')
+              OR d.purpose COLLATE utf8mb4_0900_as_ci LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+    <select id="listIds" resultType="long">
+        SELECT d.id FROM rental_demand d <include refid="listedFilter"/>
+        ORDER BY d.created_at DESC, d.id DESC <include refid="pageWindow"/>
+    </select>
+    <select id="countListed" resultType="long">
+        SELECT COUNT(*) FROM rental_demand d <include refid="listedFilter"/>
+    </select>
+
+    <sql id="demandFilter">
+        <where>
+            <if test="f.publisherId != null">AND publisher_id = #{f.publisherId}</if>
+            <if test="f.status != null">AND status = #{f.status}</if>
+            <if test="f.expiresAfter != null">AND expires_at &gt; #{f.expiresAfter}</if>
+        </where>
+    </sql>
+    <select id="demandRows" resultMap="mybatis-plus_RentalDemand">
+        SELECT * FROM rental_demand <include refid="demandFilter"/>
+        <choose>
+            <when test="byCreation">ORDER BY created_at DESC, id DESC</when>
+            <otherwise>ORDER BY updated_at DESC, id DESC</otherwise>
+        </choose>
+        <include refid="pageWindow"/>
+    </select>
+    <select id="countDemandRows" resultType="long">
+        SELECT COUNT(*) FROM rental_demand <include refid="demandFilter"/>
+    </select>
+
+    <!-- 每条必选属性都必须匹配。键和值均绑定为参数；JSON_QUOTE 让带点/引号的键按完整名称读取。 -->
+    <select id="matchCandidateIds" resultType="long">
+        SELECT i.id
+          FROM item i JOIN rental_demand d ON d.id = #{demandId}
+         WHERE i.category_id = d.category_id
+           AND i.review_status = 'APPROVED' AND i.for_rent = TRUE AND i.availability = 'AVAILABLE'
+           AND i.daily_rent_cents &lt;= d.max_daily_rent_cents AND i.owner_id != d.publisher_id
+           AND (i.min_rent_days IS NULL OR i.min_rent_days &lt;= #{rentDays})
+           AND (i.max_rent_days IS NULL OR i.max_rent_days &gt;= #{rentDays})
+        <foreach collection="required" index="attributeKey" item="attributeValue">
+           AND JSON_UNQUOTE(JSON_EXTRACT(i.attrs, CONCAT('$.', JSON_QUOTE(#{attributeKey})))) = #{attributeValue}
+        </foreach>
+         ORDER BY i.daily_rent_cents ASC, i.published_at DESC, i.created_at DESC
+         LIMIT #{limit}
+    </select>
+</mapper>

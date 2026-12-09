@@ -25,13 +25,6 @@ spring:
       mode: always
       schema-locations: classpath:db/schema.sql
       data-locations: classpath:db/data.sql
-  jpa:
-    properties:
-      hibernate.jdbc.time_zone: UTC
-    hibernate:
-      # 表结构由 db/schema.sql 建库脚本创建，启动时仅校验
-      ddl-auto: validate
-    open-in-view: false
   servlet:
     multipart:
       max-file-size: 50MB
@@ -40,6 +33,15 @@ spring:
     scheduling:
       # 定时任务按上海时区执行
       time-zone: Asia/Shanghai
+
+mybatis-plus:
+  config-location: classpath:mybatis-config.xml
+  mapper-locations: classpath*:/mapper/**/*.xml
+  global-config:
+    banner: false
+    db-config:
+      # 业务写入的是完整实体；置空确认时间、审核备注等字段时必须生成 SET column = NULL。
+      update-strategy: ALWAYS
 
 educycle:
   school-name: 校循环演示学校

@@ -1,20 +1,32 @@
 package com.educycle.trade.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.trade.domain.FundRecord;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import com.educycle.trade.domain.FundType;
+import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
 
-public interface FundRecordRepository extends JpaRepository<FundRecord, Long> {
+@Mapper
+public interface FundRecordRepository extends CrudMapper<FundRecord> {
 
-    List<FundRecord> findByOrderIdOrderByCreatedAtAscIdAsc(long orderId);
+    default List<FundRecord> findByOrderIdOrderByCreatedAtAscIdAsc(long orderId) {
+        return selectList(Wrappers.lambdaQuery(FundRecord.class).eq(FundRecord::getOrderId, orderId)
+                .orderByAsc(FundRecord::getCreatedAt).orderByAsc(FundRecord::getId));
+    }
 
-    @Query("select f from FundRecord f where f.orderId = :orderId and f.fundType = 'DEPOSIT'")
-    List<FundRecord> findDeposit(@Param("orderId") long orderId);
+    default List<FundRecord> findDeposit(long orderId) {
+        return selectList(Wrappers.lambdaQuery(FundRecord.class).eq(FundRecord::getOrderId, orderId)
+                .eq(FundRecord::getFundType, FundType.DEPOSIT));
+    }
 
-    List<FundRecord> findByOrderIdAndDisputedTrue(long orderId);
+    default List<FundRecord> findByOrderIdAndDisputedTrue(long orderId) {
+        return selectList(Wrappers.lambdaQuery(FundRecord.class).eq(FundRecord::getOrderId, orderId)
+                .eq(FundRecord::getDisputed, true));
+    }
 
-    long countByOrderId(long orderId);
+    default long countByOrderId(long orderId) {
+        return selectCount(Wrappers.lambdaQuery(FundRecord.class).eq(FundRecord::getOrderId, orderId));
+    }
 }

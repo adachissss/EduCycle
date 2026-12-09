@@ -1,20 +1,30 @@
 package com.educycle.governance.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.educycle.governance.domain.Appeal;
 import com.educycle.governance.domain.AppealStatus;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
-import java.util.Optional;
+@Mapper
+public interface AppealRepository extends CrudMapper<Appeal> {
 
-public interface AppealRepository extends JpaRepository<Appeal, Long> {
+    default Optional<Appeal> findBySanctionId(long sanctionId) {
+        return Optional.ofNullable(selectOne(Wrappers.<Appeal>lambdaQuery().eq(Appeal::getSanctionId, sanctionId)));
+    }
 
-    Optional<Appeal> findBySanctionId(long sanctionId);
+    default Page<Appeal> adminPage(AppealStatus status, Pageable page) {
+        return PageableExecutionUtils.getPage(listForAdmin(status, page), page,
+                () -> countForAdmin(status));
+    }
 
-    @Query("select a from Appeal a where (:status is null or a.status = :status) "
-            + "order by a.submittedAt asc, a.id asc")
-    Page<Appeal> adminPage(@Param("status") AppealStatus status, Pageable pageable);
+    List<Appeal> listForAdmin(@Param("status") AppealStatus status, @Param("page") Pageable page);
+
+    long countForAdmin(@Param("status") AppealStatus status);
 }

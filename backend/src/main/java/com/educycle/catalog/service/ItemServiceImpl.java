@@ -507,10 +507,9 @@ public class ItemServiceImpl implements ItemService {
         List<FileAttachment> current =
                 attachmentRepository.findByBusinessTypeAndBusinessId(ItemImageFileRule.BUSINESS_TYPE, item.getId());
         for (FileAttachment att : current) {
-            if (!newSet.contains(att.getFile().getId())) {
-                fileService.unbind(att.getFile().getId(), ItemImageFileRule.BUSINESS_TYPE, item.getId());
-                fileRepository.findById(att.getFile().getId())
-                        .ifPresent(f -> f.setRetentionUntil(null));
+            if (!newSet.contains(att.getFileId())) {
+                fileService.unbind(att.getFileId(), ItemImageFileRule.BUSINESS_TYPE, item.getId());
+                fileRepository.clearRetentionUntil(att.getFileId());
             }
         }
         for (int i = 0; i < newFiles.size(); i++) {
@@ -525,8 +524,8 @@ public class ItemServiceImpl implements ItemService {
         return attachmentRepository
                 .findByBusinessTypeAndBusinessId(ItemImageFileRule.BUSINESS_TYPE, itemId).stream()
                 .sorted(Comparator.comparing(FileAttachment::getSort)
-                        .thenComparing(a -> a.getFile().getId()))
-                .map(a -> a.getFile().getId())
+                        .thenComparing(FileAttachment::getFileId))
+                .map(FileAttachment::getFileId)
                 .toList();
     }
 

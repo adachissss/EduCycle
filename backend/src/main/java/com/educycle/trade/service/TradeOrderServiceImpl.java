@@ -39,8 +39,6 @@ import com.educycle.trade.repository.OrderChangeRepository;
 import com.educycle.trade.repository.ItemOccupancyRepository;
 import com.educycle.trade.repository.OrderEventRepository;
 import com.educycle.trade.repository.TradeOrderRepository;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -90,9 +88,6 @@ public class TradeOrderServiceImpl implements TradeOrderService {
     private final DemandQueryPort demandQueryPort;
     private final com.educycle.governance.service.UserCapabilityService capabilityService;
     private final com.educycle.infrastructure.common.TradeCardMessagePort cardMessagePort;
-
-    @PersistenceContext
-    private EntityManager em;
 
     // ---------- 确认 / 拒绝 / 撤回（05 §3.3：双方确认同一修订后锁定） ----------
 
@@ -165,7 +160,6 @@ public class TradeOrderServiceImpl implements TradeOrderService {
     private void occupyForLock(TradeOrder order) {
         Item locked = itemRepository.lockById(order.getItemId())
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "商品不存在"));
-        em.refresh(locked); // 同上下文旧实例强制重读锁后状态
         if (locked.getReviewStatus() != ReviewStatus.APPROVED || locked.getAvailability() != Availability.AVAILABLE) {
             throw locked.getAvailability() == Availability.SOLD
                     ? new BizException(ErrorCode.ITEM_NOT_AVAILABLE, "商品已售出")
@@ -180,7 +174,8 @@ public class TradeOrderServiceImpl implements TradeOrderService {
         occ.setOrderId(order.getId());
         occ.setOccupiedAt(Instant.now());
         try {
-            occupancyRepository.saveAndFlush(occ);
+            // 商品 ID 是指定主键，只能尝试 INSERT；冲突不能覆盖另一个订单。
+            occupancyRepository.insert(occ);
         } catch (DataIntegrityViolationException ex) {
             throw new BizException(ErrorCode.ITEM_OCCUPIED, "商品已被占用");
         }
@@ -427,14 +422,14 @@ public class TradeOrderServiceImpl implements TradeOrderService {
 
     @Override
     public void releaseOccupancy(TradeOrder order, Availability target) {
-        ItemOccupancy occ = occupancyRepository.findByOrderId(order.getId()).orElse(null);
-        if (occ == null) {
+        if (occupancyRepository.findByOrderId(order.getId()).isEmpty()) {
             return;
         }
-        occ.setReleasedAt(Instant.now());
-        occupancyRepository.deleteByItemIdAndOrderId(order.getItemId(), order.getId());
-        em.flush();
-        Item item = itemRepository.findById(order.getItemId()).orElse(null);
+        // 与占用时保持相同顺序：订单 → 商品 → 占用记录。锁读取代快照读。
+        Item item = itemRepository.lockById(order.getItemId()).orElse(null);
+        if (occupancyRepository.deleteByItemIdAndOrderId(order.getItemId(), order.getId()) == 0) {
+            return;
+        }
         if (item != null && (item.getAvailability() == Availability.OCCUPIED
                 || item.getAvailability() == Availability.RENTING_OUT)) {
             item.setAvailability(target);

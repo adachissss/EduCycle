@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.messaging.repository.NotificationRepository">
+    <sql id="filters">
+        WHERE user_id = #{userId} <if test="unreadOnly">AND read_at IS NULL</if>
+    </sql>
+    <select id="listRows" resultMap="mybatis-plus_Notification">
+        SELECT * FROM notification <include refid="filters"/>
+        ORDER BY created_at DESC, id DESC <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+    <select id="countRows" resultType="long">
+        SELECT COUNT(*) FROM notification <include refid="filters"/>
+    </select>
+    <insert id="insertIgnore">
+        INSERT INTO notification (user_id, event_type, event_key, ref_type, ref_id, title, body)
+        VALUES (#{userId}, #{type}, #{eventKey}, #{refType}, #{refId}, #{title}, #{body})
+        ON DUPLICATE KEY UPDATE id = notification.id
+    </insert>
+    <update id="markAllRead">
+        UPDATE notification SET read_at = #{now} WHERE user_id = #{userId} AND read_at IS NULL
+    </update>
+</mapper>

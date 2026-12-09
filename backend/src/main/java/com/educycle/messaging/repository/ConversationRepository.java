@@ -1,154 +1,106 @@
 package com.educycle.messaging.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.messaging.domain.Conversation;
+import lombok.Getter;
+import lombok.Setter;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-public interface ConversationRepository extends JpaRepository<Conversation, Long> {
+@Mapper
+public interface ConversationRepository extends CrudMapper<Conversation> {
 
-    /** ITEM 会话：同一商品同一两人唯一（04 §1）。 */
-    Optional<Conversation> findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
-            Conversation.Kind kind, Long itemId, Long participant1Id, Long participant2Id);
-
-    /** ORDER 会话：按订单唯一（04 §1）。 */
-    Optional<Conversation> findByKindAndOrderId(Conversation.Kind kind, Long orderId);
-
-    /** DEMAND 会话：同一需求同一两人唯一（求租沟通，无商品）。 */
-    Optional<Conversation> findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
-            Conversation.Kind kind, Long sourceDemandId, Long participant1Id, Long participant2Id);
-
-    /** 某商品下我参与的全部 ITEM 会话（物主打开咨询幂等用）。 */
-    @Query("select c from Conversation c where c.kind = :kind and c.itemId = :itemId " +
-            "and (c.participant1Id = :me or c.participant2Id = :me)")
-    List<Conversation> findItemConversations(@Param("kind") Conversation.Kind kind,
-                                             @Param("itemId") long itemId, @Param("me") long me);
-
-    /** 会话行（学生端列表）：最近一条消息 + 未读数，按最近消息时间倒序（04 §2.1）。 */
-    @Query(value =
-            "select c.id as id, c.kind as kind, c.status as status, " +
-            "c.participant1_id as participant1Id, c.participant2_id as participant2Id, " +
-            "c.item_id as itemId, c.order_id as orderId, c.source_demand_id as sourceDemandId, c.created_at as createdAt, " +
-            "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
-            "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt, " +
-            "(select count(*) from chat_message cm " +
-            "  where cm.conversation_id = c.id and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
-            "  and cm.id > coalesce(cr.last_read_message_id, 0)) as unreadCount " +
-            "from conversation c " +
-            "left join chat_message m on m.id = (select max(cm2.id) from chat_message cm2 where cm2.conversation_id = c.id) " +
-            "left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
-            "where c.participant1_id = :me or c.participant2_id = :me " +
-            "order by coalesce(m.created_at, c.created_at) desc, c.id desc",
-            countQuery =
-            "select count(*) from conversation c where c.participant1_id = :me or c.participant2_id = :me",
-            nativeQuery = true)
-    Page<ConversationRow> participantPage(@Param("me") long me, Pageable pageable);
-
-    /** 后台排查列表（04 §2.2）：kind/participantId 可选过滤。 */
-    @Query(value =
-            "select c.id as id, c.kind as kind, c.status as status, " +
-            "c.participant1_id as participant1Id, c.participant2_id as participant2Id, " +
-            "c.item_id as itemId, c.order_id as orderId, c.source_demand_id as sourceDemandId, c.created_at as createdAt, " +
-            "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
-            "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt " +
-            "from conversation c " +
-            "left join chat_message m on m.id = (select max(cm2.id) from chat_message cm2 where cm2.conversation_id = c.id) " +
-            "where (:kind is null or c.kind = :kind) " +
-            "and (:participantId is null or c.participant1_id = :participantId or c.participant2_id = :participantId) " +
-            "order by coalesce(m.created_at, c.created_at) desc, c.id desc",
-            countQuery =
-            "select count(*) from conversation c " +
-            "where (:kind is null or c.kind = :kind) " +
-            "and (:participantId is null or c.participant1_id = :participantId or c.participant2_id = :participantId)",
-            nativeQuery = true)
-    Page<ConversationRow> adminPage(@Param("kind") String kind,
-                                    @Param("participantId") Long participantId,
-                                    Pageable pageable);
-
-    /** 用户是否为会话参与者（FileAccessRule 判定用）。 */
-    @Query("select count(c) > 0 from Conversation c where c.id = :cid " +
-            "and (c.participant1Id = :uid or c.participant2Id = :uid)")
-    boolean isParticipant(@Param("cid") long conversationId, @Param("uid") long userId);
-
-    /** 单会话行（getOrCreate 响应用），形状同 participantPage。 */
-    @Query(value =
-            "select c.id as id, c.kind as kind, c.status as status, " +
-            "c.participant1_id as participant1Id, c.participant2_id as participant2Id, " +
-            "c.item_id as itemId, c.order_id as orderId, c.source_demand_id as sourceDemandId, c.created_at as createdAt, " +
-            "m.id as lastMessageId, m.content_type as lastMessageType, m.text as lastMessageText, " +
-            "m.file_id as lastMessageFileId, m.status as lastMessageStatus, m.created_at as lastMessageAt, " +
-            "(select count(*) from chat_message cm " +
-            "  where cm.conversation_id = c.id and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
-            "  and cm.id > coalesce(cr.last_read_message_id, 0)) as unreadCount " +
-            "from conversation c " +
-            "left join chat_message m on m.id = (select max(cm2.id) from chat_message cm2 where cm2.conversation_id = c.id) " +
-            "left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
-            "where c.id = :cid",
-            nativeQuery = true)
-    List<ConversationRow> findRowsById(@Param("cid") long conversationId, @Param("me") long me);
-
-    /** 全局聊天未读（与列表 unreadCount 同口径：对方发送 + 可见 + ID 大于本人游标）。 */
-    @Query(value =
-            "select (select count(*) from conversation c " +
-            "          left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
-            "          where (c.participant1_id = :me or c.participant2_id = :me) " +
-            "          and exists (select 1 from chat_message cm " +
-            "                       where cm.conversation_id = c.id and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
-            "                       and cm.id > coalesce(cr.last_read_message_id, 0))) as conversationCount, " +
-            "(select count(*) from conversation c " +
-            "   left join conversation_read cr on cr.conversation_id = c.id and cr.user_id = :me " +
-            "   join chat_message cm on cm.conversation_id = c.id " +
-            "   where (c.participant1_id = :me or c.participant2_id = :me) " +
-            "   and cm.sender_id <> :me and cm.status = 'VISIBLE' " +
-            "   and cm.id > coalesce(cr.last_read_message_id, 0)) as count",
-            nativeQuery = true)
-    UnreadCountSummary unreadCountSummary(@Param("me") long me);
-
-    /** 全局未读计数：{未读消息数 count, 未读会话数 conversationCount}。 */
-    interface UnreadCountSummary {
-        Long getCount();
-
-        Long getConversationCount();
+    default Optional<Conversation> findByKindAndItemIdAndParticipant1IdAndParticipant2Id(
+            Conversation.Kind kind, Long itemId, Long participant1Id, Long participant2Id) {
+        return Optional.ofNullable(selectOne(Wrappers.<Conversation>lambdaQuery().eq(Conversation::getKind, kind)
+                .eq(Conversation::getItemId, itemId).eq(Conversation::getParticipant1Id, participant1Id)
+                .eq(Conversation::getParticipant2Id, participant2Id)));
     }
 
-    /** 会话列表行（Java 侧补充 partner/item/order 信息）。 */
-    interface ConversationRow {
-        Long getId();
+    default Optional<Conversation> findByKindAndOrderId(Conversation.Kind kind, Long orderId) {
+        return Optional.ofNullable(selectOne(Wrappers.<Conversation>lambdaQuery()
+                .eq(Conversation::getKind, kind).eq(Conversation::getOrderId, orderId)));
+    }
 
-        String getKind();
+    default Optional<Conversation> findByKindAndSourceDemandIdAndParticipant1IdAndParticipant2Id(
+            Conversation.Kind kind, Long sourceDemandId, Long participant1Id, Long participant2Id) {
+        return Optional.ofNullable(selectOne(Wrappers.<Conversation>lambdaQuery().eq(Conversation::getKind, kind)
+                .eq(Conversation::getSourceDemandId, sourceDemandId).eq(Conversation::getParticipant1Id, participant1Id)
+                .eq(Conversation::getParticipant2Id, participant2Id)));
+    }
 
-        String getStatus();
+    default List<Conversation> findItemConversations(Conversation.Kind kind, long itemId, long me) {
+        return selectList(Wrappers.<Conversation>lambdaQuery()
+                .eq(Conversation::getKind, kind).eq(Conversation::getItemId, itemId)
+                .and(w -> w.eq(Conversation::getParticipant1Id, me).or().eq(Conversation::getParticipant2Id, me)));
+    }
 
-        Long getParticipant1Id();
+    default void updateItemId(long conversationId, long itemId) {
+        update(Wrappers.<Conversation>lambdaUpdate()
+                .eq(Conversation::getId, conversationId).set(Conversation::getItemId, itemId));
+    }
 
-        Long getParticipant2Id();
+    /** 商品会话只认第一个来源需求，并发设置也不覆盖。 */
+    default void bindSourceDemandIfEmpty(long conversationId, long sourceDemandId) {
+        update(Wrappers.<Conversation>lambdaUpdate().eq(Conversation::getId, conversationId)
+                .isNull(Conversation::getSourceDemandId).set(Conversation::getSourceDemandId, sourceDemandId));
+    }
 
-        Long getItemId();
+    default Page<ConversationRow> participantPage(long me, Pageable page) {
+        return new PageImpl<>(listParticipantRows(me, page), page, countParticipantRows(me));
+    }
 
-        Long getOrderId();
+    List<ConversationRow> listParticipantRows(@Param("me") long me, @Param("page") Pageable page);
 
-        Long getSourceDemandId();
+    long countParticipantRows(@Param("me") long me);
 
-        LocalDateTime getCreatedAt();
+    default Page<ConversationRow> adminPage(String kind, Long participantId, Pageable page) {
+        return new PageImpl<>(listAdminRows(kind, participantId, page), page, countAdminRows(kind, participantId));
+    }
 
-        Long getLastMessageId();
+    List<ConversationRow> listAdminRows(@Param("kind") String kind, @Param("participantId") Long participantId,
+                                        @Param("page") Pageable page);
 
-        String getLastMessageType();
+    long countAdminRows(@Param("kind") String kind, @Param("participantId") Long participantId);
 
-        String getLastMessageText();
+    boolean isParticipant(@Param("cid") long conversationId, @Param("uid") long userId);
 
-        Long getLastMessageFileId();
+    List<ConversationRow> findRowsById(@Param("cid") long conversationId, @Param("me") long me);
 
-        String getLastMessageStatus();
+    UnreadCountSummary unreadCountSummary(@Param("me") long me);
 
-        LocalDateTime getLastMessageAt();
+    @Getter @Setter
+    class UnreadCountSummary {
+        private Long count;
+        private Long conversationCount;
+    }
 
-        Long getUnreadCount();
+    /** 列表投影，不去关联表反序列化完整领域实体。 */
+    @Getter @Setter
+    class ConversationRow {
+        private Long id;
+        private String kind;
+        private String status;
+        private Long participant1Id;
+        private Long participant2Id;
+        private Long itemId;
+        private Long orderId;
+        private Long sourceDemandId;
+        private LocalDateTime createdAt;
+        private Long lastMessageId;
+        private String lastMessageType;
+        private String lastMessageText;
+        private Long lastMessageFileId;
+        private String lastMessageStatus;
+        private LocalDateTime lastMessageAt;
+        private Long unreadCount;
     }
 }

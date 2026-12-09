@@ -1,43 +1,48 @@
 package com.educycle.messaging.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.messaging.domain.Notification;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
-public interface NotificationRepository extends JpaRepository<Notification, Long> {
+@Mapper
+public interface NotificationRepository extends CrudMapper<Notification> {
 
-    /**
-     * 事件实例去重写入（04 §1）：(user_id, event_key) 已存在时忽略，
-     * 同一事件实例重复扫描/重复通知不重复入库。
-     */
-    @Modifying
-    @Query(value =
-            "insert into notification (user_id, event_type, event_key, ref_type, ref_id, title, body) " +
-            "values (:userId, :type, :eventKey, :refType, :refId, :title, :body) " +
-            "on duplicate key update id = notification.id",
-            nativeQuery = true)
+    /** (user_id, event_key) 保证同一事件重复通知不重复入库。 */
     void insertIgnore(@Param("userId") long userId, @Param("type") String type, @Param("eventKey") String eventKey,
                       @Param("refType") String refType, @Param("refId") Long refId,
                       @Param("title") String title, @Param("body") String body);
 
-    @Query("select n from Notification n where n.userId = :userId " +
-            "and (:unreadOnly = false or n.readAt is null) " +
-            "order by n.createdAt desc, n.id desc")
-    Page<Notification> listPage(@Param("userId") long userId, @Param("unreadOnly") boolean unreadOnly,
-                                Pageable pageable);
+    default Page<Notification> listPage(long userId, boolean unreadOnly, Pageable page) {
+        return new PageImpl<>(listRows(userId, unreadOnly, page), page, countRows(userId, unreadOnly));
+    }
 
-    long countByUserIdAndReadAtIsNull(long userId);
+    List<Notification> listRows(@Param("userId") long userId, @Param("unreadOnly") boolean unreadOnly,
+                                @Param("page") Pageable page);
 
-    Optional<Notification> findByIdAndUserId(long id, long userId);
+    long countRows(@Param("userId") long userId, @Param("unreadOnly") boolean unreadOnly);
 
-    @Modifying
-    @Query("update Notification n set n.readAt = :now where n.userId = :userId and n.readAt is null")
+    default long countByUserIdAndReadAtIsNull(long userId) {
+        return countRows(userId, true);
+    }
+
+    default Optional<Notification> findByIdAndUserId(long id, long userId) {
+        return Optional.ofNullable(selectOne(Wrappers.<Notification>lambdaQuery()
+                .eq(Notification::getId, id).eq(Notification::getUserId, userId)));
+    }
+
+    default void markRead(long id, long userId, Instant now) {
+        update(Wrappers.<Notification>lambdaUpdate().eq(Notification::getId, id).eq(Notification::getUserId, userId)
+                .isNull(Notification::getReadAt).set(Notification::getReadAt, now));
+    }
+
     void markAllRead(@Param("userId") long userId, @Param("now") Instant now);
 }

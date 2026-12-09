@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.reporting.repository.StatsMapper">
+    <select id="overview" resultType="com.educycle.reporting.dto.StatsDto$OverviewResponse">
+        SELECT (SELECT COUNT(*) FROM campus_verification WHERE status = 'PENDING') AS pendingVerifications,
+               (SELECT COUNT(*) FROM item WHERE review_status = 'PENDING') AS pendingItems,
+               (SELECT COUNT(*) FROM rental_demand WHERE status = 'PENDING') AS pendingDemands,
+               (SELECT COUNT(*) FROM case_record WHERE status IN ('OPEN', 'PROCESSING')) AS openCases,
+               (SELECT COUNT(*) FROM appeal WHERE status = 'PENDING') AS pendingAppeals,
+               (SELECT COUNT(*) FROM trade_order WHERE stage = 'PENDING_RESPONSE'
+                       AND response_deadline_at &lt; NOW()) AS overduePendingOrders,
+               (SELECT COUNT(*) FROM trade_order WHERE created_at >= CURRENT_TIMESTAMP(6) - INTERVAL 24 HOUR) AS newOrders24h,
+               (SELECT COUNT(*) FROM item WHERE review_status = 'APPROVED'
+                       AND availability IN ('AVAILABLE', 'OCCUPIED', 'RENTING_OUT')) AS activeItems
+    </select>
+
+    <!-- 批次按商品创建时间选取；咨询、订单、履约均累计至查询时刻。 -->
+    <select id="funnel" resultType="com.educycle.reporting.repository.StatsMapper$Funnel">
+        WITH batch AS (
+            SELECT id, review_status FROM item WHERE created_at >= #{fromTs} AND created_at &lt; #{toTs}
+        ), batch_orders AS (
+            SELECT o.stage, o.order_type, o.accepted_at, o.handover_at
+            FROM trade_order o JOIN batch b ON b.id = o.item_id
+        )
+        SELECT (SELECT COUNT(*) FROM batch) AS items,
+               (SELECT COUNT(*) FROM batch WHERE review_status = 'APPROVED') AS approved,
+               (SELECT COUNT(*) FROM conversation c JOIN batch b ON b.id = c.item_id
+                WHERE c.kind = 'ITEM' AND EXISTS (
+                    SELECT 1 FROM chat_message m WHERE m.conversation_id = c.id AND m.status = 'VISIBLE'
+                )) AS consultations,
+               COUNT(*) AS ordersCreated,
+               COUNT(accepted_at) AS ordersAccepted,
+               COUNT(handover_at) AS handoversDone,
+               COUNT(CASE WHEN stage = 'COMPLETED' AND order_type = 'SALE' THEN 1 END) AS completedSale,
+               COUNT(CASE WHEN stage = 'COMPLETED' AND order_type = 'RENTAL' THEN 1 END) AS completedRental
+        FROM batch_orders
+    </select>
+
+    <sql id="excludeDemoOrders">
+        <if test="!includeDemo">
+            AND o.buyer_id NOT IN (SELECT id FROM app_user WHERE is_demo = TRUE)
+            AND o.owner_id NOT IN (SELECT id FROM app_user WHERE is_demo = TRUE)
+        </if>
+    </sql>
+    <sql id="completedInPeriod">
+        o.stage = 'COMPLETED' AND o.completed_at >= #{fromTs} AND o.completed_at &lt; #{toTs}
+    </sql>
+    <!-- 确认租金不含押金、平台服务费；只额外纳入 ADJUSTMENT 款项。 -->
+    <sql id="adjustedRent">
+        o.base_rent_cents + (SELECT COALESCE(SUM(f.amount_cents), 0) FROM fund_record f
+                             WHERE f.order_id = o.id AND f.fund_type = 'ADJUSTMENT')
+    </sql>
+
+    <select id="users" resultType="com.educycle.reporting.repository.StatsMapper$Users">
+        SELECT COUNT(*) AS registered,
+               COUNT(CASE WHEN auth_status = 'VERIFIED' THEN 1 END) AS verified
+        FROM app_user WHERE role = 'STUDENT'
+        <if test="!includeDemo">AND is_demo = FALSE</if>
+    </select>
+
+    <select id="created" resultType="com.educycle.reporting.repository.StatsMapper$Created">
+        SELECT COUNT(*) AS orders, COUNT(CASE WHEN o.dispute_flag THEN 1 END) AS disputed
+        FROM trade_order o
+        WHERE o.created_at >= #{fromTs} AND o.created_at &lt; #{toTs}
+        <include refid="excludeDemoOrders"/>
+    </select>
+
+    <select id="completions" resultType="com.educycle.reporting.repository.StatsMapper$Completions">
+        SELECT COUNT(CASE WHEN o.order_type = 'SALE' THEN 1 END) AS sales,
+               COUNT(CASE WHEN o.order_type = 'RENTAL' THEN 1 END) AS rentals,
+               COALESCE(SUM(CASE WHEN o.order_type = 'SALE' THEN o.unit_price_cents END), 0) AS saleCents
+        FROM trade_order o WHERE <include refid="completedInPeriod"/>
+        <include refid="excludeDemoOrders"/>
+    </select>
+
+    <select id="rent" resultType="com.educycle.reporting.repository.StatsMapper$Rent">
+        SELECT COALESCE(SUM(<include refid="adjustedRent"/>), 0) AS cents,
+               COALESCE(SUM(o.rent_days), 0) AS days
+        FROM trade_order o WHERE o.order_type = 'RENTAL' AND <include refid="completedInPeriod"/>
+        <include refid="excludeDemoOrders"/>
+    </select>
+
+    <select id="platform" resultType="com.educycle.reporting.repository.StatsMapper$Platform">
+        SELECT COALESCE(SUM(CASE WHEN direction = 'INCOME' THEN amount_cents END), 0) AS income,
+               COALESCE(SUM(CASE WHEN direction = 'EXPENSE' THEN amount_cents END), 0) AS expense
+        FROM service_ledger
+        WHERE created_at >= #{fromTs} AND created_at &lt; #{toTs}
+    </select>
+
+    <select id="scores" resultType="com.educycle.reporting.repository.StatsMapper$Score">
+        SELECT r.score AS score, COUNT(*) AS quantity
+        FROM review r JOIN trade_order o ON o.id = r.order_id
+        WHERE <include refid="completedInPeriod"/>
+        <if test="!includeDemo">
+            AND r.reviewer_id NOT IN (SELECT id FROM app_user WHERE is_demo = TRUE)
+            AND r.target_id NOT IN (SELECT id FROM app_user WHERE is_demo = TRUE)
+        </if>
+        GROUP BY r.score
+    </select>
+
+    <select id="ai" resultType="com.educycle.reporting.repository.StatsMapper$Ai">
+        SELECT COUNT(*) AS calls,
+               COUNT(CASE WHEN t.status = 'SUCCEEDED' THEN 1 END) AS succeeded,
+               COUNT(CASE WHEN t.status = 'FAILED' THEN 1 END) AS failed,
+               AVG(t.duration_ms) AS avgDuration
+        FROM ai_task t
+        WHERE t.created_at >= #{fromTs} AND t.created_at &lt; #{toTs}
+        <if test="!includeDemo">
+            AND t.initiator_id NOT IN (SELECT id FROM app_user WHERE is_demo = TRUE)
+        </if>
+    </select>
+
+    <!-- 先按商品找历史首笔完成交易，再按本次时间窗统计；同一时刻以订单 id 破平。 -->
+    <select id="cycles" resultType="com.educycle.reporting.repository.StatsMapper$Cycle">
+        SELECT o.order_type AS orderType,
+               TIMESTAMPDIFF(MICROSECOND, i.published_at, o.completed_at) / 3600000000.0 AS hours
+        FROM trade_order o JOIN item i ON i.id = o.item_id
+        WHERE <include refid="completedInPeriod"/>
+          AND i.published_at IS NOT NULL
+        <include refid="excludeDemoOrders"/>
+          AND NOT EXISTS (
+              SELECT 1 FROM trade_order o2 WHERE o2.item_id = o.item_id AND o2.stage = 'COMPLETED'
+                AND (o2.completed_at &lt; o.completed_at OR (o2.completed_at = o.completed_at AND o2.id &lt; o.id))
+          )
+    </select>
+
+    <select id="itemRentals" resultType="com.educycle.reporting.repository.StatsMapper$Rental">
+        SELECT o.order_no AS orderNo, o.rent_days AS rentDays, <include refid="adjustedRent"/> AS rentCents,
+               o.completed_at AS completedAt
+        FROM trade_order o
+        WHERE o.item_id = #{itemId} AND o.order_type = 'RENTAL' AND o.stage = 'COMPLETED'
+        ORDER BY o.completed_at, o.id
+    </select>
+
+    <select id="firstSale" resultType="com.educycle.reporting.repository.StatsMapper$Sale">
+        SELECT order_no AS orderNo, unit_price_cents AS amountCents, completed_at AS completedAt
+        FROM trade_order WHERE item_id = #{itemId} AND order_type = 'SALE' AND stage = 'COMPLETED'
+        ORDER BY completed_at, id LIMIT 1
+    </select>
+</mapper>

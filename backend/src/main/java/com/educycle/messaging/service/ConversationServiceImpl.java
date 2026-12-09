@@ -270,8 +270,7 @@ public class ConversationServiceImpl implements ConversationService {
                         }
                     });
             if (conv.getItemId() == null || !conv.getItemId().equals(item.getId())) {
-                conv.setItemId(item.getId());
-                conversationRepository.save(conv);
+                conversationRepository.updateItemId(conv.getId(), item.getId());
             }
         } else if (Conversation.Kind.ORDER.name().equals(kind)) {
             if (!hasOrder) {
@@ -500,8 +499,7 @@ public class ConversationServiceImpl implements ConversationService {
         if (m.getStatus() == ChatMessage.Status.HIDDEN) {
             throw new BizException(ErrorCode.CONFLICT, "消息已隐藏");
         }
-        m.setStatus(ChatMessage.Status.HIDDEN);
-        chatMessageRepository.save(m);
+        chatMessageRepository.updateStatus(messageId, ChatMessage.Status.HIDDEN);
         auditService.record(adminId, AuditActions.MESSAGE_HIDE, "chat_message", messageId, reason.trim(), null);
     }
 
@@ -514,8 +512,7 @@ public class ConversationServiceImpl implements ConversationService {
         if (m.getStatus() == ChatMessage.Status.VISIBLE) {
             throw new BizException(ErrorCode.CONFLICT, "消息已显示");
         }
-        m.setStatus(ChatMessage.Status.VISIBLE);
-        chatMessageRepository.save(m);
+        chatMessageRepository.updateStatus(messageId, ChatMessage.Status.VISIBLE);
         auditService.record(adminId, AuditActions.MESSAGE_SHOW, "chat_message", messageId);
     }
 
@@ -536,8 +533,7 @@ public class ConversationServiceImpl implements ConversationService {
         if (demandId == null || conv.getSourceDemandId() != null) {
             return;
         }
-        conv.setSourceDemandId(sourceDemandIdOf(demandId));
-        conversationRepository.save(conv);
+        conversationRepository.bindSourceDemandIfEmpty(conv.getId(), sourceDemandIdOf(demandId));
     }
 
     private Conversation getParticipantConversation(long me, long conversationId) {

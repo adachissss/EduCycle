@@ -3,7 +3,13 @@ package com.educycle.ledger;
 import com.educycle.testing.MySqlTestDatabase;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.repository.AppUserRepository;
-import com.educycle.catalog.repository.ItemRepository;
+import com.educycle.ledger.service.LedgerService;
+import com.educycle.trade.domain.FundConfirmState;
+import com.educycle.trade.domain.FundConfirmation;
+import com.educycle.trade.domain.FundRecord;
+import com.educycle.trade.domain.FundType;
+import com.educycle.trade.repository.FundConfirmationRepository;
+import com.educycle.trade.repository.FundRecordRepository;
 import com.educycle.infrastructure.common.AuthStatus;
 import com.educycle.infrastructure.common.Role;
 import org.junit.jupiter.api.MethodOrderer;
@@ -30,7 +36,9 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
 import java.sql.DriverManager;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -49,7 +57,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-ledger",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=200",
         "educycle.rate-limit.register-per-hour=200",
         "educycle.rate-limit.verification-per-day=100"
@@ -97,7 +104,13 @@ class LedgerFlowIntegrationTest {
     AppUserRepository userRepository;
 
     @Autowired
-    ItemRepository itemRepository;
+    FundRecordRepository funds;
+
+    @Autowired
+    FundConfirmationRepository confirmations;
+
+    @Autowired
+    LedgerService ledger;
 
     final RestTemplate rest;
     final AtomicInteger studentNo = new AtomicInteger(70000001);
@@ -291,62 +304,51 @@ class LedgerFlowIntegrationTest {
         return Long.parseLong(String.valueOf(places.get(0).get("id")));
     }
 
-    @SuppressWarnings("unchecked")
-    Map<String, Object> quote(String token, long itemId, String orderType, LocalDate startDate,
-                              Integer rentDays, long meetingPlaceId) {
+    /** 经当前会话约定 API 下单；发起人已确认，另一方必须确认相同修订号。 */
+    long acceptedOrder(TokenPair seller, TokenPair buyer, long itemId, String type) {
+        Map<String, Object> conversation = postJson("/api/v1/conversations",
+                Map.of("kind", "ITEM", "itemId", itemId), buyer.accessToken());
         Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
-        body.put("orderType", orderType);
-        if (startDate != null) {
-            body.put("startDate", startDate);
+        body.put("orderType", type);
+        body.put("meetingPlaceId", meetingPlaceId(buyer));
+        body.put("meetingTime", Instant.now().plusSeconds(7200).toString());
+        body.put("idempotencyKey", "ledger-" + System.nanoTime());
+        if ("RENTAL".equals(type)) {
+            body.put("rentDays", 3);
+            body.put("startDate", LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1).toString());
         }
-        if (rentDays != null) {
-            body.put("rentDays", rentDays);
-        }
-        body.put("meetingPlaceId", meetingPlaceId);
-        return postJson("/api/v1/orders/quote", body, token);
+        Map<String, Object> created = postJson("/api/v1/conversations/" + conversation.get("id") + "/agreements",
+                body, seller.accessToken());
+        assertEquals("PENDING_RESPONSE", created.get("stage"), String.valueOf(created));
+        long id = Long.parseLong(String.valueOf(created.get("id")));
+        assertEquals(200, postStatus("/api/v1/orders/" + id + "/accept",
+                Map.of("revision", created.get("agreementRevision")), buyer.accessToken()));
+        return id;
     }
 
-    @SuppressWarnings("unchecked")
-    Map<String, Object> createOrder(String token, long itemId, String orderType, LocalDate startDate,
-                                    Integer rentDays, long meetingPlaceId, String idempotencyKey,
-                                    long dueAtHandover, Long dueAtReturn, Long deposit) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
-        body.put("orderType", orderType);
-        if (startDate != null) {
-            body.put("startDate", startDate);
-        }
-        if (rentDays != null) {
-            body.put("rentDays", rentDays);
-        }
-        body.put("meetingPlaceId", meetingPlaceId);
-        body.put("idempotencyKey", idempotencyKey);
-        Map<String, Object> totals = new HashMap<>();
-        totals.put("dueAtHandoverCents", dueAtHandover);
-        if (dueAtReturn != null) {
-            totals.put("dueAtReturnCents", dueAtReturn);
-        }
-        if (deposit != null) {
-            totals.put("depositCents", deposit);
-        }
-        body.put("expectedTotals", totals);
-        return postJson("/api/v1/orders", body, token);
+    /** 历史线下款项只作为台账输入；当前订单 API 不再创建或确认 fund_record。 */
+    FundRecord legacyFund(long orderId, FundType type, long payer, long payee, long amount, String note) {
+        FundRecord fund = new FundRecord();
+        fund.setOrderId(orderId);
+        fund.setFundType(type);
+        fund.setPayerId(payer);
+        fund.setPayeeId(payee);
+        fund.setAmountCents(amount);
+        fund.setNote(note);
+        funds.insert(fund);
+        return fund;
+    }
+
+    void legacyConfirmation(long fundId, long userId, FundConfirmState state) {
+        FundConfirmation row = new FundConfirmation();
+        row.setFundId(fundId);
+        row.setUserId(userId);
+        row.setState(state);
+        confirmations.insert(row);
     }
 
     String orderStage(long orderId) {
         return String.valueOf(getJson("/api/v1/orders/" + orderId, admin().accessToken()).get("stage"));
-    }
-
-    long fundIdByType(long orderId, String type) {
-        Map<String, Object> detail = getJson("/api/v1/orders/" + orderId, admin().accessToken());
-        for (Object o : (List<?>) detail.get("funds")) {
-            Map<?, ?> f = (Map<?, ?>) o;
-            if (type.equals(f.get("type"))) {
-                return Long.parseLong(String.valueOf(f.get("id")));
-            }
-        }
-        throw new IllegalStateException("订单 " + orderId + " 无 " + type + " 款项");
     }
 
     @SuppressWarnings("unchecked")
@@ -365,28 +367,21 @@ class LedgerFlowIntegrationTest {
 
     /** 走通出售订单到 COMPLETED。 */
     long completeSaleOrder(TokenPair seller, TokenPair buyer) {
-        long place = meetingPlaceId(buyer);
         long itemId = Long.parseLong(publishItem(seller, "台账教材" + System.nanoTime() % 100000, false, 0, 0, 0));
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "SALE", null, null, place);
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null, place,
-                "ledger-sale-" + System.nanoTime(), ((Number) q.get("dueAtHandoverCents")).longValue(), null, null);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        long orderId = acceptedOrder(seller, buyer, itemId, "SALE");
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "SALE");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
         long handoverId = handoverId(orderId, seller.accessToken(), "SALE");
         assertEquals(200, postStatus("/api/v1/handovers/" + handoverId + "/confirm", Map.of(), buyer.accessToken()));
-        long fundId = fundIdByType(orderId, "SALE_PAYMENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/confirm", Map.of(), seller.accessToken()));
         assertEquals("COMPLETED", orderStage(orderId));
         return orderId;
     }
 
     String today() {
-        return LocalDate.now().toString();
+        return LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
     }
 
     // ---------- 用例 ----------
@@ -462,6 +457,9 @@ class LedgerFlowIntegrationTest {
         TokenPair seller = verifiedStudent("ledger_seller1");
         TokenPair buyer = verifiedStudent("ledger_buyer1");
         long orderId = completeSaleOrder(seller, buyer);
+        FundRecord sale = legacyFund(orderId, FundType.SALE_PAYMENT, buyer.userId(), seller.userId(), 10000L, "");
+        legacyConfirmation(sale.getId(), buyer.userId(), FundConfirmState.DECLARED);
+        legacyConfirmation(sale.getId(), seller.userId(), FundConfirmState.CONFIRMED);
 
         Map<String, Object> page = getJson(
                 "/api/v1/admin/ledger/funds?from=" + today() + "&to=" + today() + "&orderNo="
@@ -496,33 +494,17 @@ class LedgerFlowIntegrationTest {
         TokenPair seller = verifiedStudent("ledger_seller2");
         TokenPair buyer = verifiedStudent("ledger_buyer2");
         TokenPair platform = login("platform_op", "platform12345");
-        long place = meetingPlaceId(buyer);
         long itemId = Long.parseLong(publishItem(seller, "台账租赁教材", true, 2000, 20000, 1500));
-        LocalDate start = LocalDate.now().plusDays(1);
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "RENTAL", start, 3, place);
-        Map<?, ?> feeItem = (Map<?, ?>) ((List<?>) q.get("fees")).get(0);
-        assertEquals("SERVICE_FEE", feeItem.get("type"));
-        assertEquals(1500L, ((Number) feeItem.get("amountCents")).longValue());
-        Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "RENTAL", start, 3, place,
-                "ledger-rent-" + System.nanoTime(),
-                ((Number) q.get("dueAtHandoverCents")).longValue(),
-                ((Number) q.get("dueAtReturnCents")).longValue(), 20000L);
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        long orderId = acceptedOrder(seller, buyer, itemId, "RENTAL");
 
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "RENT_OUT");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "配件齐全", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
         long hoId = handoverId(orderId, seller.accessToken(), "RENT_OUT");
         assertEquals(200, postStatus("/api/v1/handovers/" + hoId + "/confirm", Map.of(), buyer.accessToken()));
 
-        long rentFund = fundIdByType(orderId, "RENT");
-        long depositFund = fundIdByType(orderId, "DEPOSIT");
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/confirm", Map.of(), seller.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + depositFund + "/confirm", Map.of(), seller.accessToken()));
         assertEquals("RENTING", orderStage(orderId));
 
         // 归还交接
@@ -530,26 +512,22 @@ class LedgerFlowIntegrationTest {
         ret.put("kind", "RETURN");
         ret.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         ret.put("itemState", "AVAILABLE");
+        ret.put("settlementSummary", Map.of("offlineSettled", true, "depositRefundCents", 20000L, "depositDeductionCents", 0L));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ret, seller.accessToken()));
         long retHoId = handoverId(orderId, buyer.accessToken(), "RETURN");
         assertEquals(200, postStatus("/api/v1/handovers/" + retHoId + "/confirm", Map.of(), buyer.accessToken()));
 
-        // 押金退还
-        Map<String, Object> dr = new HashMap<>();
-        dr.put("fundType", "DEPOSIT_RETURN");
-        dr.put("amountCents", 20000L);
-        dr.put("payerId", String.valueOf(seller.userId()));
-        dr.put("payeeId", String.valueOf(buyer.userId()));
-        long drFund = Long.parseLong(String.valueOf(
-                postJson("/api/v1/orders/" + orderId + "/funds", dr, seller.accessToken()).get("id")));
-        assertEquals(200, postStatus("/api/v1/funds/" + drFund + "/declare", Map.of(), seller.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + drFund + "/confirm", Map.of(), buyer.accessToken()));
-
-        // 服务费：买家声明 → 平台确认 → 结清，订单完成同事务入账
-        long feeFund = fundIdByType(orderId, "SERVICE_FEE");
-        assertEquals(200, postStatus("/api/v1/funds/" + feeFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + feeFund + "/confirm", Map.of(), platform.accessToken()));
         assertEquals("COMPLETED", orderStage(orderId));
+
+        // 旧款项表仍被台账读取，但当前交接不自动触发入账。直接验证历史服务费的入账与幂等契约。
+        FundRecord fee = legacyFund(orderId, FundType.SERVICE_FEE, buyer.userId(), platform.userId(), 1500L, "清洁服务费");
+        long feeFund = fee.getId();
+        legacyConfirmation(feeFund, buyer.userId(), FundConfirmState.DECLARED);
+        ledger.recordServiceFeeOnCompletion(orderId);
+        assertTrue(ledgerRowsForFund(feeFund).isEmpty(), "仅付款方声明不应入账");
+        legacyConfirmation(feeFund, platform.userId(), FundConfirmState.CONFIRMED);
+        ledger.recordServiceFeeOnCompletion(orderId);
+        ledger.recordServiceFeeOnCompletion(orderId);
 
         Map<String, Object> income = getJson(
                 "/api/v1/admin/ledger/service?from=" + today() + "&to=" + today() + "&direction=INCOME",
@@ -567,9 +545,15 @@ class LedgerFlowIntegrationTest {
         }
         assertTrue(found, "服务费结清未入账平台收入");
 
-        // 唯一入账：重复完成判定不重复（uk_ledger_fund）——再次查询仍为一行
-        long total = Long.parseLong(String.valueOf(income.get("total")));
-        assertTrue(total >= 1);
+        assertEquals(1, ledgerRowsForFund(feeFund).size(), "同一笔历史服务费只能入账一次");
+    }
+
+    private List<?> ledgerRowsForFund(long fundId) {
+        var page = getJson("/api/v1/admin/ledger/service?from=" + today() + "&to=" + today() + "&direction=INCOME",
+                admin().accessToken());
+        return ((List<?>) page.get("items")).stream()
+                .filter(row -> String.valueOf(fundId).equals(String.valueOf(((Map<?, ?>) row).get("fundId"))))
+                .toList();
     }
 
     @Test

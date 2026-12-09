@@ -1,31 +1,29 @@
 package com.educycle.feedback.domain;
 
-import jakarta.persistence.*;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
 /** 快捷匿名反馈：不保存提交者、IP 或客户端信息。 */
 @Getter
 @Setter
-@Entity
-@Table(name = "user_feedback")
+@TableName(value = "user_feedback", autoResultMap = true)
 public class UserFeedback {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16)
     private FeedbackCategory category;
 
-    @Column(nullable = false, length = 1000)
     private String content;
 
-    @CreationTimestamp
-    @Column(nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 }

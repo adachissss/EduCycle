@@ -1,11 +1,15 @@
 package com.educycle.account.repository;
 
 import com.educycle.account.domain.AccountRecovery;
-import org.springframework.data.jpa.repository.JpaRepository;
-
+import com.educycle.infrastructure.persistence.CrudMapper;
 import java.util.Optional;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
-public interface AccountRecoveryRepository extends JpaRepository<AccountRecovery, Long> {
+@Mapper
+public interface AccountRecoveryRepository extends CrudMapper<AccountRecovery> {
 
-    Optional<AccountRecovery> findByCredentialHash(String credentialHash);
+    @Select("SELECT * FROM account_recovery WHERE credential_hash = #{credentialHash}")
+    Optional<AccountRecovery> findByCredentialHash(@Param("credentialHash") String credentialHash);
 }

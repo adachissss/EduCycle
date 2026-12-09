@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.support.repository.SupportMessageRepository">
+    <select id="listRows" resultMap="mybatis-plus_SupportMessage">
+        SELECT * FROM support_message WHERE ticket_id = #{ticketId} ORDER BY id ASC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+    <select id="countRows" resultType="long">
+        SELECT COUNT(*) FROM support_message WHERE ticket_id = #{ticketId}
+    </select>
+</mapper>

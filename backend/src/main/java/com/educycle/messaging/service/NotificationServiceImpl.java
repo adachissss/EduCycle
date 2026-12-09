@@ -41,8 +41,7 @@ public class NotificationServiceImpl implements NotificationService {
         Notification n = repository.findByIdAndUserId(notificationId, userId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "通知不存在"));
         if (n.getReadAt() == null) {
-            n.setReadAt(Instant.now());
-            repository.save(n);
+            repository.markRead(notificationId, userId, Instant.now());
         }
     }
 

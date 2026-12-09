@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.governance.repository.CaseRecordRepository">
+    <sql id="reportedByFilter">
+        FROM case_record c WHERE c.reporter_id = #{me}
+    </sql>
+
+    <select id="listReportedBy" resultMap="mybatis-plus_CaseRecord">
+        SELECT * <include refid="reportedByFilter"/>
+        ORDER BY c.created_at DESC, c.id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countReportedBy" resultType="long">
+        SELECT COUNT(*) <include refid="reportedByFilter"/>
+    </select>
+
+    <sql id="involvingFilter">
+        FROM case_record c
+        WHERE c.target_user_id = #{me}
+           OR EXISTS (SELECT 1 FROM trade_order o
+                      WHERE o.id = c.order_id AND (o.buyer_id = #{me} OR o.owner_id = #{me}))
+    </sql>
+
+    <select id="listInvolving" resultMap="mybatis-plus_CaseRecord">
+        SELECT * <include refid="involvingFilter"/>
+        ORDER BY c.created_at DESC, c.id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countInvolving" resultType="long">
+        SELECT COUNT(*) <include refid="involvingFilter"/>
+    </select>
+
+    <sql id="adminPageFilter">
+        FROM case_record c
+        <where>
+            <if test="kind != null">AND c.kind = #{kind}</if>
+            <if test="status != null">AND c.status = #{status}</if>
+            <if test="reasonType != null">AND c.reason_type = #{reasonType}</if>
+        </where>
+    </sql>
+
+    <select id="listForAdmin" resultMap="mybatis-plus_CaseRecord">
+        SELECT * <include refid="adminPageFilter"/>
+        ORDER BY c.created_at DESC, c.id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countForAdmin" resultType="long">
+        SELECT COUNT(*) <include refid="adminPageFilter"/>
+    </select>
+</mapper>

@@ -1,23 +1,28 @@
 package com.educycle.support.domain;
 
-import jakarta.persistence.*;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.educycle.infrastructure.persistence.JsonColumn;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
-@Getter @Setter @Entity @Table(name = "support_message")
+@Getter @Setter @TableName(value = "support_message", autoResultMap = true)
 public class SupportMessage {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    @Column(nullable = false) private Long ticketId;
-    @Column(nullable = false) private Long authorId;
-    @Column(nullable = false) private boolean adminReply;
-    @Column(nullable = false, columnDefinition = "text") private String content;
-    @JdbcTypeCode(SqlTypes.JSON) @Column(nullable = false, columnDefinition = "json")
+    @TableId(value = "id", type = IdType.AUTO)
+    private Long id;
+    private Long ticketId;
+    private Long authorId;
+    private boolean adminReply;
+    private String content;
+    @TableField(typeHandler = JsonColumn.Longs.class)
     private List<Long> fileIds = new ArrayList<>();
-    @Enumerated(EnumType.STRING) @Column(length = 16) private TicketStatus status;
-    @Column(nullable = false, updatable = false) private Instant createdAt = Instant.now();
+    private TicketStatus status;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private Instant createdAt = Instant.now();
 }

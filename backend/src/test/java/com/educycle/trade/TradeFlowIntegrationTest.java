@@ -6,6 +6,7 @@ import com.educycle.account.repository.AppUserRepository;
 import com.educycle.catalog.repository.ItemRepository;
 import com.educycle.infrastructure.common.AuthStatus;
 import com.educycle.infrastructure.common.Role;
+import com.educycle.trade.repository.ItemOccupancyRepository;
 import com.educycle.trade.repository.TradeOrderRepository;
 import com.educycle.trade.service.OrderTimeoutTask;
 import org.junit.jupiter.api.MethodOrderer;
@@ -34,15 +35,21 @@ import org.testcontainers.mysql.MySQLContainer;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -53,7 +60,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource(properties = {
         "educycle.file.dir=./target/test-files-trade",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.captcha.enabled=false",
 
         "educycle.rate-limit.login-per-minute=200",
@@ -89,6 +95,9 @@ class TradeFlowIntegrationTest {
 
     @Autowired
     TradeOrderRepository orderRepository;
+
+    @Autowired
+    ItemOccupancyRepository occupancyRepository;
 
     @Autowired
     OrderTimeoutTask orderTimeoutTask;
@@ -311,7 +320,8 @@ class TradeFlowIntegrationTest {
         Map<String, Object> b = new HashMap<>();
         b.put("orderType", "SALE");
         b.put("meetingPlaceId", place);
-        b.put("meetingTime", Instant.now().plus(2, java.time.temporal.ChronoUnit.HOURS).toString());
+        // 使用数据库可精确往返的时间；幂等重试会逐字段比较原请求。
+        b.put("meetingTime", Instant.now().truncatedTo(ChronoUnit.SECONDS).plus(2, ChronoUnit.HOURS).toString());
         b.put("idempotencyKey", idempotencyKey);
         return b;
     }
@@ -409,7 +419,6 @@ class TradeFlowIntegrationTest {
         // 买家（会话参与者）也可以发起：自动确认本人一份，卖家可确认/拒绝/修改
         Map<String, Object> byBuyer = baseSendBody(place, "bb-" + System.nanoTime());
         byBuyer.put("finalPriceCents", 9000L);
-        byBuyer.put("meetingTime", "2027-01-01T10:00:00Z");
         Map<String, Object> buyerSent = postJson("/api/v1/conversations/" + convId + "/agreements",
                 byBuyer, buyer.accessToken());
         long buyerOrderId = asLong(buyerSent.get("id"));
@@ -429,7 +438,6 @@ class TradeFlowIntegrationTest {
         // 卖家发起（指定成交价 9000）
         Map<String, Object> sendBody = baseSendBody(place, "send-1-" + System.nanoTime());
         sendBody.put("finalPriceCents", 9000L);
-        sendBody.put("meetingTime", "2027-01-01T10:00:00Z");
         Map<String, Object> sent = sendAgreement(seller.accessToken(), convId, sendBody);
         long orderId = asLong(sent.get("id"));
         assertEquals("PENDING_RESPONSE", sent.get("stage"));
@@ -492,7 +500,6 @@ class TradeFlowIntegrationTest {
         // 1) 卖家发送约定 9000 → 卡片消息（买家视角）
         Map<String, Object> sendBody = baseSendBody(place, "flow-1-" + System.nanoTime());
         sendBody.put("finalPriceCents", 9000L);
-        sendBody.put("meetingTime", "2027-01-02T10:00:00Z");
         Map<String, Object> sent = sendAgreement(seller.accessToken(), convId, sendBody);
         long orderId = asLong(sent.get("id"));
 
@@ -712,4 +719,67 @@ class TradeFlowIntegrationTest {
         assertEquals("COMPLETED", orderStage(orderId));
         assertEquals("AVAILABLE", itemAvailability(itemId));
     }
+
+    @Test
+    @Order(5)
+    void onlyOneOrderCanOccupyTheSameItem() throws Exception {
+        TokenPair seller = verifiedStudent("t_race_seller");
+        List<TokenPair> buyers = List.of(verifiedStudent("t_race_a"), verifiedStudent("t_race_b"));
+        long itemId = Long.parseLong(publishItem(seller, "并发确认教材", false, 0, 0));
+        long place = meetingPlaceId(seller);
+
+        record Bid(TokenPair buyer, String conversationId, long orderId) {}
+        record Attempt(Bid bid, int status, String code) {}
+        List<Bid> bids = new ArrayList<>();
+        for (var buyer : buyers) {
+            String conversation = createConversation(buyer.accessToken(), itemId);
+            var body = baseSendBody(place, "race-" + buyer.userId());
+            long id = asLong(sendAgreement(seller.accessToken(), conversation, body).get("id"));
+            bids.add(new Bid(buyer, conversation, id));
+        }
+
+        // 两个 HTTP 请求分别确认不同订单；不预设谁拿到同一商品的占用。
+        var ready = new CountDownLatch(bids.size());
+        var go = new CountDownLatch(1);
+        var workers = Executors.newFixedThreadPool(bids.size());
+        List<Attempt> attempts = new ArrayList<>();
+        try {
+            List<Future<Attempt>> futures = new ArrayList<>();
+            for (Bid bid : bids) {
+                futures.add(workers.submit(() -> {
+                    ready.countDown();
+                    assertTrue(go.await(10, TimeUnit.SECONDS));
+                    var response = rest.exchange(url("/api/v1/orders/" + bid.orderId() + "/accept"),
+                            HttpMethod.POST, new HttpEntity<>(Map.of("revision", 1), jsonHeaders(bid.buyer().accessToken())),
+                            new ParameterizedTypeReference<Map<String, Object>>() {});
+                    return new Attempt(bid, response.getStatusCode().value(), response.getBody() == null
+                            ? null : (String) response.getBody().get("code"));
+                }));
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            go.countDown();
+            for (Future<Attempt> f : futures) {
+                attempts.add(f.get(20, TimeUnit.SECONDS));
+            }
+        } finally {
+            go.countDown();
+            workers.shutdownNow();
+        }
+
+        assertEquals(List.of(200, 409), attempts.stream().map(Attempt::status).sorted().toList());
+        Bid winner = attempts.stream().filter(a -> a.status() == 200).findFirst().orElseThrow().bid();
+        Attempt conflict = attempts.stream().filter(a -> a.status() == 409).findFirst().orElseThrow();
+        Bid loser = conflict.bid();
+        assertEquals("ITEM_OCCUPIED", conflict.code());
+        var claims = occupancyRepository.findByItemIdIn(List.of(itemId));
+        assertEquals(1, claims.size());
+        assertEquals(winner.orderId(), claims.getFirst().getOrderId().longValue());
+        assertEquals("OCCUPIED", itemAvailability(itemId));
+        assertEquals("AWAITING_HANDOVER", orderStage(winner.orderId()));
+        assertEquals("PENDING_RESPONSE", orderStage(loser.orderId()));
+        assertNull(orderRepository.findById(loser.orderId()).orElseThrow().getBuyerConfirmedAt());
+        assertTrue(tradeCards(loser.buyer().accessToken(), loser.conversationId()).stream()
+                .noneMatch(card -> "AGREEMENT_LOCKED".equals(card.get("eventType"))));
+    }
+
 }

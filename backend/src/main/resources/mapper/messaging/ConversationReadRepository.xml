@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.messaging.repository.ConversationReadRepository">
+    <resultMap id="cursor" type="com.educycle.messaging.domain.ConversationRead">
+        <result property="lastReadMessageId" column="last_read_message_id"/>
+        <result property="updatedAt" column="updated_at"/>
+        <association property="id" javaType="com.educycle.messaging.domain.ConversationRead$Key">
+            <id property="conversationId" column="conversation_id"/>
+            <id property="userId" column="user_id"/>
+        </association>
+    </resultMap>
+
+    <select id="findForUser" resultMap="cursor">
+        SELECT conversation_id, user_id, last_read_message_id, updated_at FROM conversation_read
+        WHERE conversation_id = #{cid} AND user_id = #{uid}
+    </select>
+    <insert id="advanceCursor">
+        INSERT INTO conversation_read (conversation_id, user_id, last_read_message_id, updated_at)
+        VALUES (#{cid}, #{uid}, #{msg}, CURRENT_TIMESTAMP(6))
+        ON DUPLICATE KEY UPDATE
+            last_read_message_id = GREATEST(conversation_read.last_read_message_id, #{msg}),
+            updated_at = CURRENT_TIMESTAMP(6)
+    </insert>
+</mapper>

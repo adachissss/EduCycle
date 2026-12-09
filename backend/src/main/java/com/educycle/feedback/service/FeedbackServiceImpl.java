@@ -11,17 +11,12 @@ import com.educycle.infrastructure.error.ErrorCode;
 import com.educycle.infrastructure.web.CurrentUser;
 import com.educycle.infrastructure.web.PageQuery;
 import com.educycle.infrastructure.web.PageResponse;
-import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -49,11 +44,10 @@ public class FeedbackServiceImpl implements FeedbackService {
                                            LocalDate from, LocalDate to, PageQuery query) {
         requireAdmin(user);
         validateWindow(from, to);
-        var page = feedbacks.findAll(spec(category, keyword, from, to),
-                PageRequest.of(query.getPage(), query.getSize(),
-                        Sort.by(Sort.Direction.DESC, "createdAt", "id")));
-        return PageResponse.of(page.getContent().stream().map(FeedbackServiceImpl::view).toList(),
-                page.getNumber(), page.getSize(), page.getTotalElements());
+        var filter = filter(category, keyword, from, to);
+        var rows = feedbacks.rows(filter, false, (long) query.getPage() * query.getSize(), query.getSize());
+        return PageResponse.of(rows.stream().map(FeedbackServiceImpl::view).toList(),
+                query.getPage(), query.getSize(), feedbacks.countMatching(filter));
     }
 
     /** 导出用：按创建时间正序取指定上限，超出由调用方判断。 */
@@ -63,9 +57,8 @@ public class FeedbackServiceImpl implements FeedbackService {
                                    LocalDate from, LocalDate to, int limit) {
         requireAdmin(user);
         validateWindow(from, to);
-        var page = feedbacks.findAll(spec(category, keyword, from, to),
-                PageRequest.of(0, limit, Sort.by(Sort.Direction.ASC, "createdAt", "id")));
-        return page.getContent().stream().map(FeedbackServiceImpl::view).toList();
+        return feedbacks.rows(filter(category, keyword, from, to), true, 0, limit)
+                .stream().map(FeedbackServiceImpl::view).toList();
     }
 
     static void validateWindow(LocalDate from, LocalDate to) {
@@ -74,28 +67,14 @@ public class FeedbackServiceImpl implements FeedbackService {
         }
     }
 
-    private static Specification<UserFeedback> spec(FeedbackCategory category, String keyword,
-                                                    LocalDate from, LocalDate to) {
+    private static UserFeedbackRepository.Filter filter(FeedbackCategory category, String keyword,
+                                                        LocalDate from, LocalDate to) {
         String search = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
-        return (root, cq, cb) -> {
-            List<Predicate> filters = new ArrayList<>();
-            if (category != null) {
-                filters.add(cb.equal(root.get("category"), category));
-            }
-            if (!search.isEmpty()) {
-                String escaped = search.replace("!", "!!").replace("%", "!%").replace("_", "!_");
-                filters.add(cb.like(cb.lower(root.get("content")), "%" + escaped + "%", '!'));
-            }
-            if (from != null) {
-                filters.add(cb.greaterThanOrEqualTo(root.get("createdAt"),
-                        from.atStartOfDay(ZONE).toInstant()));
-            }
-            if (to != null) {
-                filters.add(cb.lessThan(root.get("createdAt"),
-                        to.plusDays(1).atStartOfDay(ZONE).toInstant()));
-            }
-            return cb.and(filters.toArray(Predicate[]::new));
-        };
+        String pattern = search.isEmpty() ? null
+                : "%" + search.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        return new UserFeedbackRepository.Filter(category, pattern,
+                from == null ? null : from.atStartOfDay(ZONE).toInstant(),
+                to == null ? null : to.plusDays(1).atStartOfDay(ZONE).toInstant());
     }
 
     private static void requireAdmin(CurrentUser user) {

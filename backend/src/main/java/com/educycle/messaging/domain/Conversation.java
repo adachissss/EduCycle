@@ -1,16 +1,13 @@
 package com.educycle.messaging.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
@@ -21,42 +18,30 @@ import java.time.Instant;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "conversation")
+@TableName(value = "conversation", autoResultMap = true)
 public class Conversation {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 8)
     private Kind kind;
 
     /** ITEM 会话：关联商品（05 前无 ORDER 会话，itemId 可空） */
-    @Column(name = "item_id")
     private Long itemId;
 
     /** ORDER 会话：关联订单（trade_order 在 V3 创建，不加外键，服务层校验） */
-    @Column(name = "order_id")
     private Long orderId;
 
     /** 来源求租需求（物主主动联系求租者建立会话时写入；需求结束后仍可聊天）。 */
-    @Column(name = "source_demand_id")
     private Long sourceDemandId;
 
-    @Column(name = "participant1_id", nullable = false)
     private Long participant1Id;
 
-    @Column(name = "participant2_id", nullable = false)
     private Long participant2Id;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 8)
     private Status status = Status.ACTIVE;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 
     public boolean isParticipant(long userId) {

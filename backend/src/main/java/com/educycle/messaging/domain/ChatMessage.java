@@ -1,16 +1,13 @@
 package com.educycle.messaging.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
@@ -21,44 +18,31 @@ import java.time.Instant;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "chat_message")
+@TableName(value = "chat_message", autoResultMap = true)
 public class ChatMessage {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Column(name = "conversation_id", nullable = false)
     private Long conversationId;
 
-    @Column(name = "sender_id", nullable = false)
     private Long senderId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "content_type", nullable = false, length = 8)
     private ContentType contentType = ContentType.TEXT;
 
-    @Column(columnDefinition = "text")
     private String text;
 
     /** IMAGE 消息：chat_image 用途文件，发送时同事务绑定 */
-    @Column(name = "file_id")
     private Long fileId;
 
     /** TRADE 消息：关联 order_event 行（交易卡片，服务端写入） */
-    @Column(name = "trade_event_id")
     private Long tradeEventId;
 
-    @Column(name = "client_msg_id", nullable = false, length = 64)
     private String clientMsgId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 8)
     private Status status = Status.VISIBLE;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 
     public enum ContentType {

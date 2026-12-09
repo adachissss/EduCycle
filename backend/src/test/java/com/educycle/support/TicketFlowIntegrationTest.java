@@ -87,6 +87,10 @@ class TicketFlowIntegrationTest {
         assertEquals(403, call(HttpMethod.GET, "/admin/tickets", null, reviewer).getStatusCode().value());
         assertEquals(403, call(HttpMethod.GET, "/admin/tickets/" + id, null, reviewer).getStatusCode().value());
         String originalFile = (String) ((List) request.get("fileIds")).getFirst();
+        // 消息页经 Mapper 返回 JSON 数组；验证其内容是原附件 ID，不只是分页行数。
+        Map firstPage = call(HttpMethod.GET, "/tickets/" + id + "/messages?size=1", null, user).getBody();
+        Map firstMessage = (Map) ((List) firstPage.get("items")).getFirst();
+        assertEquals(List.of(originalFile), firstMessage.get("fileIds"));
         assertEquals(404, imageStatus(other, originalFile)); assertEquals(404, imageStatus(reviewer, originalFile));
         assertEquals(200, imageStatus(admin, originalFile));
         String adminFile = image(admin, "support_image");

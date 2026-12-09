@@ -4,8 +4,7 @@ import com.educycle.testing.MySqlTestDatabase;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.catalog.repository.ItemRepository;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -53,7 +52,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-reporting",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=200",
         "educycle.rate-limit.register-per-hour=200",
         "educycle.rate-limit.verification-per-day=100"
@@ -90,8 +88,8 @@ class ReportingFlowIntegrationTest {
     @Autowired
     com.educycle.trade.repository.TradeOrderRepository orderRepository;
 
-    @PersistenceContext
-    EntityManager em;
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Autowired
     org.springframework.transaction.PlatformTransactionManager transactionManager;
@@ -173,10 +171,6 @@ class ReportingFlowIntegrationTest {
         userRepository.save(u);
         admin = login("admin_report", "admin12345");
         return admin;
-    }
-
-    TokenPair platform() {
-        return login("platform_op", "platform12345");
     }
 
     TokenPair verifiedStudent(String username) {
@@ -318,18 +312,6 @@ class ReportingFlowIntegrationTest {
         assertEquals(201, postStatus("/api/v1/items", body, seller.accessToken()));
     }
 
-    /** 从订单详情取指定类型最新 PENDING 变更的 id。 */
-    long changeIdOf(long orderId) {
-        Map<String, Object> detail = orderById(orderId);
-        for (Object o : (List<?>) detail.get("changes")) {
-            Map<?, ?> c = (Map<?, ?>) o;
-            if ("PENDING".equals(c.get("status"))) {
-                return Long.parseLong(String.valueOf(c.get("id")));
-            }
-        }
-        throw new IllegalStateException("未找到 PENDING 变更: " + orderId);
-    }
-
     long meetingPlaceId(TokenPair user) {
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> places =
@@ -338,64 +320,29 @@ class ReportingFlowIntegrationTest {
         return Long.parseLong(String.valueOf(places.get(0).get("id")));
     }
 
-    @SuppressWarnings("unchecked")
-    Map<String, Object> quote(String token, long itemId, String orderType, LocalDate startDate,
-                              Integer rentDays, long meetingPlaceId) {
+    Map<String, Object> createOrder(String buyerToken, long itemId, String orderType, LocalDate startDate,
+                                    Integer rentDays, long meetingPlaceId, String idempotencyKey) {
+        Map<String, Object> conversation = postJson("/api/v1/conversations",
+                Map.of("kind", "ITEM", "itemId", itemId), buyerToken);
+        assertNotNull(conversation.get("id"), "创建商品会话失败: " + conversation);
         Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
         body.put("orderType", orderType);
-        if (startDate != null) {
-            body.put("startDate", startDate);
-        }
-        if (rentDays != null) {
-            body.put("rentDays", rentDays);
-        }
         body.put("meetingPlaceId", meetingPlaceId);
-        return postJson("/api/v1/orders/quote", body, token);
-    }
-
-    @SuppressWarnings("unchecked")
-    Map<String, Object> createOrder(String token, long itemId, String orderType, LocalDate startDate,
-                                    Integer rentDays, long meetingPlaceId, String idempotencyKey,
-                                    Long dueAtHandover, Long dueAtReturn, Long deposit) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("itemId", itemId);
-        body.put("orderType", orderType);
-        if (startDate != null) {
-            body.put("startDate", startDate);
-        }
-        if (rentDays != null) {
-            body.put("rentDays", rentDays);
-        }
-        body.put("meetingPlaceId", meetingPlaceId);
+        body.put("meetingTime", Instant.now().plusSeconds(7200).toString());
         body.put("idempotencyKey", idempotencyKey);
-        Map<String, Object> totals = new HashMap<>();
-        if (dueAtHandover != null) {
-            totals.put("dueAtHandoverCents", dueAtHandover);
+        if (rentDays != null) {
+            body.put("rentDays", rentDays);
+            body.put("startDate", startDate.toString());
         }
-        if (dueAtReturn != null) {
-            totals.put("dueAtReturnCents", dueAtReturn);
-        }
-        if (deposit != null) {
-            totals.put("depositCents", deposit);
-        }
-        body.put("expectedTotals", totals);
-        return postJson("/api/v1/orders", body, token);
+        Map<String, Object> order = postJson("/api/v1/conversations/" + conversation.get("id") + "/agreements",
+                body, buyerToken);
+        assertEquals("PENDING_RESPONSE", order.get("stage"), "发起约定失败: " + order);
+        assertEquals(1, order.get("agreementRevision"));
+        return order;
     }
 
     String orderStage(long orderId) {
         return orderRepository.findById(orderId).map(o -> o.getStage().name()).orElse("MISSING");
-    }
-
-    long fundIdByType(long orderId, String type) {
-        Map<String, Object> detail = getJson("/api/v1/orders/" + orderId, admin().accessToken());
-        for (Object o : (List<?>) detail.get("funds")) {
-            Map<?, ?> f = (Map<?, ?>) o;
-            if (type.equals(f.get("type"))) {
-                return Long.parseLong(String.valueOf(f.get("id")));
-            }
-        }
-        throw new IllegalStateException("订单 " + orderId + " 无 " + type + " 款项");
     }
 
     @SuppressWarnings("unchecked")
@@ -412,23 +359,20 @@ class ReportingFlowIntegrationTest {
         throw new IllegalStateException("订单 " + orderId + " 无 " + kind + " 交接单");
     }
 
-    /** 完成出售订单：接受 → 交接双方确认 → 货款声明+确认 → COMPLETED。 */
+    /** 完成出售订单：确认约定 → 双方确认线下结算和交接 → COMPLETED。 */
     long completeSaleOrder(TokenPair seller, TokenPair buyer, long itemId, String idemKey) {
         long place = meetingPlaceId(buyer);
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "SALE", null, null, place);
         Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "SALE", null, null, place,
-                idemKey, ((Number) q.get("dueAtHandoverCents")).longValue(), null, null);
+                idemKey);
         long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of("revision", 1), seller.accessToken()));
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "SALE");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
         long handoverId = handoverId(orderId, seller.accessToken(), "SALE");
         assertEquals(200, postStatus("/api/v1/handovers/" + handoverId + "/confirm", Map.of(), buyer.accessToken()));
-        long fundId = fundIdByType(orderId, "SALE_PAYMENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/confirm", Map.of(), seller.accessToken()));
         assertCompleted(orderId);
         return orderId;
     }
@@ -438,28 +382,25 @@ class ReportingFlowIntegrationTest {
         assertEquals("COMPLETED", detail.get("stage"));
     }
 
-    /** 完成租赁订单（0 押金、无服务费）：接受 → 租出交接+租金结清 → 归还交接 → COMPLETED。 */
+    /** 完成租赁订单：确认约定 → 租出交接 → 归还交接 → COMPLETED。 */
     long completeRentalOrder(TokenPair seller, TokenPair buyer, long itemId, String idemKey, int rentDays) {
         long place = meetingPlaceId(buyer);
         LocalDate start = LocalDate.now().plusDays(1);
-        Map<String, Object> q = quote(buyer.accessToken(), itemId, "RENTAL", start, rentDays, place);
         Map<String, Object> created = createOrder(buyer.accessToken(), itemId, "RENTAL", start, rentDays, place,
-                idemKey, ((Number) q.get("dueAtHandoverCents")).longValue(),
-                ((Number) q.get("dueAtReturnCents")).longValue(), null);
+                idemKey);
         long orderId = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of(), seller.accessToken()));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/accept", Map.of("revision", 1), seller.accessToken()));
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "RENT_OUT");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "配件齐全", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ho, seller.accessToken()));
         long rentOutId = handoverId(orderId, seller.accessToken(), "RENT_OUT");
         assertEquals(200, postStatus("/api/v1/handovers/" + rentOutId + "/confirm", Map.of(), buyer.accessToken()));
-        long rentFund = fundIdByType(orderId, "RENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/declare", Map.of(), buyer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + rentFund + "/confirm", Map.of(), seller.accessToken()));
         assertEquals("RENTING", orderStage(orderId));
         Map<String, Object> ret = new HashMap<>();
         ret.put("kind", "RETURN");
+        ret.put("settlementSummary", Map.of("offlineSettled", true));
         ret.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         ret.put("itemState", "AVAILABLE");
         assertEquals(200, postStatus("/api/v1/orders/" + orderId + "/handovers", ret, seller.accessToken()));
@@ -467,18 +408,6 @@ class ReportingFlowIntegrationTest {
         assertEquals(200, postStatus("/api/v1/handovers/" + retId + "/confirm", Map.of(), buyer.accessToken()));
         assertCompleted(orderId);
         return orderId;
-    }
-
-    @SuppressWarnings("unchecked")
-    Map<String, Object> orderById(long orderId) {
-        return getJson("/api/v1/orders/" + orderId, admin().accessToken());
-    }
-
-    /** 付款方声明 + 收款方确认，结清指定类型款项。 */
-    void settleFund(long orderId, String type, TokenPair payer, TokenPair payee) {
-        long fundId = fundIdByType(orderId, type);
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of(), payer.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/confirm", Map.of(), payee.accessToken()));
     }
 
     // ---------- 用例 ----------
@@ -493,13 +422,11 @@ class ReportingFlowIntegrationTest {
         long itemId2 = Long.parseLong(publishItem(s1, "评价教材乙", true, 3000, false, 0, 0, 0));
         long place = meetingPlaceId(b1);
 
-        Map<String, Object> q1 = quote(b1.accessToken(), itemId1, "SALE", null, null, place);
         Map<String, Object> o1 = createOrder(b1.accessToken(), itemId1, "SALE", null, null, place,
-                "rep-o1", ((Number) q1.get("dueAtHandoverCents")).longValue(), null, null);
+                "rep-o1");
         long orderId1 = Long.parseLong(String.valueOf(o1.get("id")));
-        Map<String, Object> q2 = quote(b1.accessToken(), itemId2, "SALE", null, null, place);
         Map<String, Object> o2 = createOrder(b1.accessToken(), itemId2, "SALE", null, null, place,
-                "rep-o2", ((Number) q2.get("dueAtHandoverCents")).longValue(), null, null);
+                "rep-o2");
         long orderId2 = Long.parseLong(String.valueOf(o2.get("id")));
         o2Pending = orderId2;
         o1Completed = orderId1;
@@ -512,17 +439,14 @@ class ReportingFlowIntegrationTest {
                 Map.of("score", 5, "content", "太早了"), b1.accessToken()));
 
         // 完成订单一（出售）
-        long place2 = meetingPlaceId(b1);
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId1 + "/accept", Map.of(), s1.accessToken()));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId1 + "/accept", Map.of("revision", 1), s1.accessToken()));
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "SALE");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId1 + "/handovers", ho, s1.accessToken()));
         long handoverId = handoverId(orderId1, s1.accessToken(), "SALE");
         assertEquals(200, postStatus("/api/v1/handovers/" + handoverId + "/confirm", Map.of(), b1.accessToken()));
-        long fundId = fundIdByType(orderId1, "SALE_PAYMENT");
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/declare", Map.of(), b1.accessToken()));
-        assertEquals(200, postStatus("/api/v1/funds/" + fundId + "/confirm", Map.of(), s1.accessToken()));
         assertEquals("COMPLETED", orderStage(orderId1));
 
         // 评价校验
@@ -636,9 +560,8 @@ class ReportingFlowIntegrationTest {
 
         // 订单三：留 PENDING（漏斗 ordersCreated 口径）
         long place = meetingPlaceId(b2);
-        Map<String, Object> q3 = quote(b2.accessToken(), itemId3, "SALE", null, null, place);
         createOrder(b2.accessToken(), itemId3, "SALE", null, null, place,
-                "rep-o3", ((Number) q3.get("dueAtHandoverCents")).longValue(), null, null);
+                "rep-o3");
 
         // 待办数据：待审商品 / 待审认证 / 待审求租
         TokenPair s4 = verifiedStudent("r_seller4");
@@ -681,7 +604,9 @@ class ReportingFlowIntegrationTest {
         assertEquals(4, ((Number) ((Map<?, ?>) funnel.get("batch")).get("itemsInBatch")).longValue());
         assertEquals(4, ((Number) funnel.get("itemsPublished")).longValue());
         assertEquals(3, ((Number) funnel.get("itemsApproved")).longValue());
-        assertEquals(1, ((Number) funnel.get("consultations")).longValue());
+        // 三笔交易皆由不同 ITEM 会话发起，当前流程在每个会话里都会产生可见约定卡。
+        // 第三个会话既有文本也有约定卡，仍只计一次。
+        assertEquals(3, ((Number) funnel.get("consultations")).longValue());
         assertEquals(3, ((Number) funnel.get("ordersCreated")).longValue());
         assertEquals(1, ((Number) funnel.get("ordersAccepted")).longValue());
         assertEquals(1, ((Number) funnel.get("handoversDone")).longValue());
@@ -695,53 +620,46 @@ class ReportingFlowIntegrationTest {
     void summaryMetricsAndDemoExclusion() {
         TokenPair s3 = verifiedStudent("r_seller3");
         TokenPair b3 = verifiedStudent("r_buyer3");
-        // 租赁商品：2000/天、0 押金、服务费 300（归还时付，结清后计入平台收入）
+        // 租赁商品：2000/天、0 押金、服务费 300（历史流水另建夹具）
         long itemId4 = Long.parseLong(publishItem(s3, "汇总租赁教材", false, 0, true, 2000, 0, 300));
         long place = meetingPlaceId(b3);
         LocalDate start = LocalDate.now().plusDays(1);
-        Map<String, Object> q = quote(b3.accessToken(), itemId4, "RENTAL", start, 2, place);
         Map<String, Object> created = createOrder(b3.accessToken(), itemId4, "RENTAL", start, 2, place,
-                "rep-o4", ((Number) q.get("dueAtHandoverCents")).longValue(),
-                ((Number) q.get("dueAtReturnCents")).longValue(), null);
+                "rep-o4");
         long orderId4 = Long.parseLong(String.valueOf(created.get("id")));
-        assertEquals(200, postStatus("/api/v1/orders/" + orderId4 + "/accept", Map.of(), s3.accessToken()));
+        assertEquals(200, postStatus("/api/v1/orders/" + orderId4 + "/accept", Map.of("revision", 1), s3.accessToken()));
 
-        // 双方确认调整：+100（租金口径 = 约定租金 + 调整）
-        Map<String, Object> change = postJson("/api/v1/orders/changes", Map.of(
-                "orderId", String.valueOf(orderId4),
-                "changeType", "AMOUNT_ADJUST",
-                "proposal", Map.of("fundType", "ADJUSTMENT", "amountCents", 100L,
-                        "payerId", String.valueOf(b3.userId()), "payeeId", String.valueOf(s3.userId()),
-                        "settlement", "CASH", "note", "迟延取件补偿")),
-                b3.accessToken());
-        assertFalse(change.containsKey("code"), "变更提议失败: " + change);
-        long changeId = changeIdOf(orderId4);
-        assertEquals(200, postStatus("/api/v1/orders/changes/" + changeId + "/accept", Map.of(),
-                s3.accessToken()));
-
-        // 租出交接 → 结清 AT_HANDOVER（RENT + ADJUSTMENT）→ RENTING
+        // 租出交接：按现行协议确认线下结算后即进入租期。
         Map<String, Object> ho = new HashMap<>();
         ho.put("kind", "RENT_OUT");
+        ho.put("settlementSummary", Map.of("offlineSettled", true));
         ho.put("checklist", List.of(Map.of("label", "配件齐全", "result", "OK")));
         assertEquals(200, postStatus("/api/v1/orders/" + orderId4 + "/handovers", ho, s3.accessToken()));
         long rentOutId = handoverId(orderId4, s3.accessToken(), "RENT_OUT");
         assertEquals(200, postStatus("/api/v1/handovers/" + rentOutId + "/confirm", Map.of(), b3.accessToken()));
-        settleFund(orderId4, "RENT", b3, s3);
-        settleFund(orderId4, "ADJUSTMENT", b3, s3);
         assertEquals("RENTING", orderStage(orderId4));
 
-        // 归还交接 → 服务费结清（平台入账）→ COMPLETED
+        // 归还交接 → COMPLETED
         Map<String, Object> ret = new HashMap<>();
         ret.put("kind", "RETURN");
+        ret.put("settlementSummary", Map.of("offlineSettled", true));
         ret.put("checklist", List.of(Map.of("label", "外观", "result", "OK")));
         ret.put("itemState", "AVAILABLE");
         assertEquals(200, postStatus("/api/v1/orders/" + orderId4 + "/handovers", ret, s3.accessToken()));
         long retId = handoverId(orderId4, b3.accessToken(), "RETURN");
         assertEquals(200, postStatus("/api/v1/handovers/" + retId + "/confirm", Map.of(), b3.accessToken()));
-        settleFund(orderId4, "SERVICE_FEE", b3, platform());
         assertEquals("COMPLETED", orderStage(orderId4));
         o4Completed = orderId4;
         i4ItemId = itemId4;
+
+        // 报表兼容历史账目：新交接接口不生成 ADJUSTMENT 或服务费流水。
+        // 显式准备两条既有事实，只验证统计口径，不将其当作现行业务流程的输出。
+        inTx(() -> {
+            jdbc.update("INSERT INTO fund_record(order_id,fund_type,payer_id,payee_id,amount_cents) "
+                    + "VALUES (?, 'ADJUSTMENT', ?, ?, 100)", orderId4, b3.userId(), s3.userId());
+            jdbc.update("INSERT INTO service_ledger(item_name,direction,amount_cents,order_id,provider_id,payee_id,confirmed_by) "
+                    + "VALUES ('历史服务费', 'INCOME', 300, ?, ?, ?, ?)", orderId4, s3.userId(), admin().userId(), admin().userId());
+        });
 
         // 平台成本：手工录入 500 分
         TokenPair a = admin();
@@ -753,12 +671,12 @@ class ReportingFlowIntegrationTest {
                 "note", "测试成本"), a.accessToken()));
 
         // AI 调用指标：SUCCEEDED 1 / FAILED 1 / PENDING 1
-        inTx(() -> em.createNativeQuery("insert into ai_task (flow_type, initiator_id, prompt_config_key, "
+        inTx(() -> jdbc.update("insert into ai_task (flow_type, initiator_id, prompt_config_key, "
                         + "model_id, status, duration_ms) values "
-                        + "('PUBLISH_ASSIST', :uid, 'publish-assist.md', 'test-model', 'SUCCEEDED', 1000), "
-                        + "('DUAL_PRICING', :uid, 'dual-pricing.md', 'test-model', 'FAILED', null), "
-                        + "('DEMAND_MATCHING', :uid, 'demand-matching.md', 'test-model', 'PENDING', null)")
-                .setParameter("uid", s1UserId).executeUpdate());
+                        + "('PUBLISH_ASSIST', ?, 'publish-assist.md', 'test-model', 'SUCCEEDED', 1000), "
+                        + "('DUAL_PRICING', ?, 'dual-pricing.md', 'test-model', 'FAILED', null), "
+                        + "('DEMAND_MATCHING', ?, 'demand-matching.md', 'test-model', 'PENDING', null)",
+                s1UserId, s1UserId, s1UserId));
 
         // 汇总（默认剔除演示账号）
         LocalDate today = LocalDate.now(com.educycle.reporting.service.StatsService.ZONE);

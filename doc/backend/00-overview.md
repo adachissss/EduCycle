@@ -1,6 +1,6 @@
 # EduCycle 后端
 
-Spring Boot 4.1、Java 21 和 Gradle Wrapper。应用使用 Spring MVC 提供 REST API，Spring Security 校验身份，Spring Data JPA 读写 MySQL，Spring Data Redis 通过 Lettuce 连接 Redis。
+Spring Boot 4.1、Java 21 和 Gradle Wrapper。应用使用 Spring MVC 提供 REST API，Spring Security 校验身份，MyBatis-Plus 读写 MySQL（单表 CRUD 用 BaseMapper，复杂 SQL 放在 mapper XML 中），Spring Data Redis 通过 Lettuce 连接 Redis。
 
 | 模块 | 职责 |
 |---|---|
@@ -57,7 +57,7 @@ Spring Boot 4.1、Java 21 和 Gradle Wrapper。应用使用 Spring MVC 提供 RE
 
 ## 6. 数据库
 
-[db/schema.sql](../../backend/src/main/resources/db/schema.sql) 定义列、外键、约束和索引，[db/data.sql](../../backend/src/main/resources/db/data.sql) 初始化品类和面交点。Spring Boot 启动时执行脚本，Hibernate 校验结构。金额使用整数分，事件时间按 UTC 保存，租期按北京时间的日期计算。固定字段独立建列，变化的商品属性、交易快照和模型输出使用 JSON。
+[db/schema.sql](../../backend/src/main/resources/db/schema.sql) 定义列、外键、约束和索引，[db/data.sql](../../backend/src/main/resources/db/data.sql) 初始化品类和面交点。Spring Boot 启动时执行脚本，Mapper 对应实际表结构；集成测试使用 MySQL 8.4。金额使用整数分，事件时间按 UTC 保存，租期按北京时间的日期计算。固定字段独立建列，变化的商品属性、交易快照和模型输出使用 JSON。
 
 ## 7. 运行配置
 

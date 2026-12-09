@@ -1,34 +1,48 @@
 package com.educycle.account.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.educycle.account.domain.AppUser;
 import com.educycle.infrastructure.common.AuthStatus;
 import com.educycle.infrastructure.common.Role;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import java.util.List;
+import java.util.Optional;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
-import java.util.Optional;
+@Mapper
+public interface AppUserRepository extends CrudMapper<AppUser> {
 
-public interface AppUserRepository extends JpaRepository<AppUser, Long> {
+    default List<AppUser> findByRoleIn(List<Role> roles) {
+        if (roles.isEmpty()) return List.of();
+        return selectList(Wrappers.<AppUser>lambdaQuery().in(AppUser::getRole, roles));
+    }
 
-    java.util.List<AppUser> findByRoleIn(java.util.List<com.educycle.infrastructure.common.Role> roles);
+    @Select("SELECT * FROM app_user WHERE username = #{username}")
+    Optional<AppUser> findByUsername(@Param("username") String username);
 
-    Optional<AppUser> findByUsername(String username);
+    @Select("SELECT EXISTS (SELECT 1 FROM app_user WHERE username = #{username})")
+    boolean existsByUsername(@Param("username") String username);
 
-    boolean existsByUsername(String username);
+    @Select("SELECT COUNT(*) FROM app_user WHERE role = #{role}")
+    long countByRole(@Param("role") Role role);
 
-    long countByRole(Role role);
+    /** 在当前事务中串行化同一用户的工单提交。 */
+    @Select("SELECT * FROM app_user WHERE id = #{id} FOR UPDATE")
+    Optional<AppUser> lockById(@Param("id") long id);
 
-    /** 后台列表：keyword 匹配 username/nickname，authStatus/role 可选（02 §2.4）。 */
-    @Query("select u from AppUser u where " +
-            "(:keyword is null or u.username like %:keyword% or u.nickname like %:keyword%) " +
-            "and (:authStatus is null or u.authStatus = :authStatus) " +
-            "and (:role is null or u.role = :role) " +
-            "order by u.id desc")
-    Page<AppUser> searchPage(@Param("keyword") String keyword,
-                             @Param("authStatus") AuthStatus authStatus,
-                             @Param("role") Role role,
-                             Pageable pageable);
+    default Page<AppUser> searchPage(String keyword, AuthStatus authStatus, Role role, Pageable page) {
+        return PageableExecutionUtils.getPage(listMatchingUsers(keyword, authStatus, role, page), page,
+                () -> countMatchingUsers(keyword, authStatus, role));
+    }
+
+    List<AppUser> listMatchingUsers(@Param("keyword") String keyword, @Param("authStatus") AuthStatus authStatus,
+                                 @Param("role") Role role, @Param("page") Pageable page);
+
+    long countMatchingUsers(@Param("keyword") String keyword, @Param("authStatus") AuthStatus authStatus,
+                         @Param("role") Role role);
 }

@@ -212,14 +212,14 @@ public class FileService {
         }
         if (!attachmentRepository.existsByFileIdAndBusinessTypeAndBusinessId(fileId, businessType, businessId)) {
             FileAttachment attachment = new FileAttachment();
-            attachment.setFile(obj);
+            attachment.setFileId(obj.getId());
             attachment.setBusinessType(businessType);
             attachment.setBusinessId(businessId);
             attachment.setSort(sort);
             attachmentRepository.save(attachment);
         }
         // 绑定后进入业务保留策略：清理任务只处理无绑定的到期文件
-        obj.setRetentionUntil(null);
+        fileRepository.clearRetentionUntil(fileId);
     }
 
     /** 解绑（如更换头像、重新提交认证）；解绑后若无其他绑定，重新进入清理窗口。 */
@@ -232,10 +232,7 @@ public class FileService {
     /** 解绑后若无其他绑定，重新进入清理窗口。 */
     @Transactional
     public void releaseIfUnreferenced(Long fileId) {
-        if (attachmentRepository.countByFileId(fileId) == 0) {
-            fileRepository.findById(fileId)
-                    .ifPresent(obj -> obj.setRetentionUntil(Instant.now()));
-        }
+        fileRepository.releaseIfUnreferenced(fileId, Instant.now());
     }
 
     /** 清理任务专用：单文件独立事务删除到期记录（返回是否删除）。 */
@@ -244,7 +241,7 @@ public class FileService {
         if (attachmentRepository.countByFileId(file.getId()) > 0) {
             return false;
         }
-        fileRepository.delete(file);
+        fileRepository.deleteById(file.getId());
         return true;
     }
 

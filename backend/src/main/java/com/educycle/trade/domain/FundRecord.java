@@ -1,16 +1,13 @@
 package com.educycle.trade.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
@@ -20,57 +17,39 @@ import java.time.Instant;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "fund_record")
+@TableName(value = "fund_record", autoResultMap = true)
 public class FundRecord {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Column(name = "order_id", nullable = false)
     private Long orderId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "fund_type", nullable = false, length = 16)
     private FundType fundType;
 
-    @Column(name = "payer_id", nullable = false)
     private Long payerId;
 
-    @Column(name = "payee_id", nullable = false)
     private Long payeeId;
 
-    @Column(name = "amount_cents", nullable = false)
     private Long amountCents;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 16)
     private SettlementMethod settlement = SettlementMethod.OFFLINE;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "due_context", nullable = false, length = 16)
     private DueContext dueContext = DueContext.AT_HANDOVER;
 
     /** 押金抵扣指向的押金款项（DEPOSIT_OFFSET） */
-    @Column(name = "against_fund_id")
     private Long againstFundId;
 
     /** 由预约变更生成的款项（不可撤回，05 §3.4/§3.6）。 */
-    @Column(name = "source_change_id")
     private Long sourceChangeId;
 
-    @Column(nullable = false, columnDefinition = "text")
     private String note = "";
 
-    @Column(nullable = false)
     private Boolean disputed = false;
 
     /** 直接创建者（协商款项可撤回的前提） */
-    @Column(name = "created_by")
     private Long createdBy;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 }

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.infrastructure.audit.AuditLogRepository">
+    <sql id="filter">
+        FROM audit_log a JOIN app_user u ON u.id = a.actor_id
+        <where>
+            <if test="f.actorId != null">AND a.actor_id = #{f.actorId}</if>
+            <if test="f.action != null">AND a.action = #{f.action}</if>
+            <if test="f.from != null">AND a.created_at &gt;= #{f.from}</if>
+            <if test="f.to != null">AND a.created_at &lt;= #{f.to}</if>
+        </where>
+    </sql>
+
+    <select id="selectRows" resultType="com.educycle.infrastructure.audit.AuditLogRepository$AuditLogView">
+        SELECT a.id, a.action, a.target_type, a.target_id, a.reason,
+               a.created_at, a.actor_id, u.nickname AS actorNickname
+        <include refid="filter"/>
+        ORDER BY a.created_at DESC, a.id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+    <select id="countRows" resultType="long">
+        SELECT COUNT(*) <include refid="filter"/>
+    </select>
+</mapper>

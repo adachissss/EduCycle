@@ -1,52 +1,65 @@
 package com.educycle.demand.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.educycle.demand.domain.DemandStatus;
 import com.educycle.demand.domain.RentalDemand;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
-public interface RentalDemandRepository extends JpaRepository<RentalDemand, Long> {
+@Mapper
+public interface RentalDemandRepository extends CrudMapper<RentalDemand> {
 
-    /** 学生端列表（08 §2.1）：仅 ACTIVE 且未过期；品类/关键词过滤，按发布倒序。 */
-    @Query(value =
-            "select d.id from rental_demand d " +
-            "where d.status = 'ACTIVE' and d.expires_at > now() " +
-            "and (:categoryId is null or d.category_id = :categoryId) " +
-            "and (:keyword is null " +
-            "     or d.title collate utf8mb4_0900_as_ci like concat('%', :keyword, '%') " +
-            "     or d.purpose collate utf8mb4_0900_as_ci like concat('%', :keyword, '%')) " +
-            "order by d.created_at desc, d.id desc", nativeQuery = true)
-    Page<Long> listPage(@Param("categoryId") Long categoryId, @Param("keyword") String keyword,
-                        Pageable pageable);
+    default Page<Long> listPage(Long categoryId, String keyword, Pageable page) {
+        return PageableExecutionUtils.getPage(listIds(categoryId, keyword, page),
+                page, () -> countListed(categoryId, keyword));
+    }
 
-    /** 公开主页：某发布者 ACTIVE 且未过期的求租。 */
-    @Query("select d from RentalDemand d where d.publisherId = :publisherId "
-            + "and d.status = com.educycle.demand.domain.DemandStatus.ACTIVE "
-            + "and d.expiresAt > :now order by d.createdAt desc, d.id desc")
-    Page<RentalDemand> publicByPublisher(@Param("publisherId") long publisherId,
-                                         @Param("now") Instant now,
-                                         Pageable pageable);
+    List<Long> listIds(@Param("categoryId") Long categoryId, @Param("keyword") String keyword,
+                       @Param("page") Pageable page);
 
-    /** 我的需求（08 §2.1）：status 为 null 表示全部。 */
-    @Query("select d from RentalDemand d where d.publisherId = :me " +
-            "and (:status is null or d.status = :status) " +
-            "order by d.updatedAt desc, d.id desc")
-    Page<RentalDemand> publisherPage(@Param("me") long me, @Param("status") DemandStatus status,
-                                     Pageable pageable);
+    long countListed(@Param("categoryId") Long categoryId, @Param("keyword") String keyword);
 
-    /** 后台列表（08 §2.2）：含驳回原因。 */
-    @Query("select d from RentalDemand d where (:status is null or d.status = :status) " +
-            "order by d.updatedAt desc, d.id desc")
-    Page<RentalDemand> adminPage(@Param("status") DemandStatus status, Pageable pageable);
+    record DemandFilter(Long publisherId, DemandStatus status, Instant expiresAfter) {}
 
-    /** 定时任务：已过期的 ACTIVE 需求。 */
-    List<RentalDemand> findByStatusAndExpiresAtBefore(DemandStatus status, Instant now);
+    default Page<RentalDemand> publicByPublisher(long publisherId, Instant now, Pageable page) {
+        return demandPage(new DemandFilter(publisherId, DemandStatus.ACTIVE, now), true, page);
+    }
 
-    long countByStatus(DemandStatus status);
+    default Page<RentalDemand> publisherPage(long me, DemandStatus status, Pageable page) {
+        return demandPage(new DemandFilter(me, status, null), false, page);
+    }
+
+    default Page<RentalDemand> adminPage(DemandStatus status, Pageable page) {
+        return demandPage(new DemandFilter(null, status, null), false, page);
+    }
+
+    private Page<RentalDemand> demandPage(DemandFilter filter, boolean byCreation, Pageable page) {
+        return PageableExecutionUtils.getPage(demandRows(filter, byCreation, page),
+                page, () -> countDemandRows(filter));
+    }
+
+    List<RentalDemand> demandRows(@Param("f") DemandFilter filter, @Param("byCreation") boolean byCreation,
+                                  @Param("page") Pageable page);
+
+    long countDemandRows(@Param("f") DemandFilter filter);
+
+    default List<RentalDemand> findByStatusAndExpiresAtBefore(DemandStatus status, Instant now) {
+        return selectList(Wrappers.<RentalDemand>lambdaQuery().eq(RentalDemand::getStatus, status)
+                .lt(RentalDemand::getExpiresAt, now));
+    }
+
+    default long countByStatus(DemandStatus status) {
+        return selectCount(Wrappers.<RentalDemand>lambdaQuery().eq(RentalDemand::getStatus, status));
+    }
+
+    List<Long> matchCandidateIds(@Param("demandId") long demandId, @Param("rentDays") long rentDays,
+                                 @Param("required") Map<String, String> required, @Param("limit") int limit);
 }

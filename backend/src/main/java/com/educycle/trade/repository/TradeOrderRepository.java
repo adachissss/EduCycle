@@ -1,74 +1,84 @@
 package com.educycle.trade.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.trade.domain.OrderStage;
 import com.educycle.trade.domain.OrderType;
 import com.educycle.trade.domain.TradeOrder;
-import jakarta.persistence.LockModeType;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Lock;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.springframework.data.support.PageableExecutionUtils;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-public interface TradeOrderRepository extends JpaRepository<TradeOrder, Long> {
+@Mapper
+public interface TradeOrderRepository extends CrudMapper<TradeOrder> {
 
-    /** 悲观锁读取（05 §4.1 全局锁顺序：先订单行、后商品行）。 */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select o from TradeOrder o where o.id = :id")
+    /** 同一写事务，先锁订单，再锁商品；不可用普通快照读代替。 */
     Optional<TradeOrder> lockById(@Param("id") long id);
 
-    /** 幂等重放（约定由发起方发起）：(initiator_id, idempotency_key) 唯一。 */
-    Optional<TradeOrder> findByInitiatorIdAndIdempotencyKey(long initiatorId, String idempotencyKey);
+    default Optional<TradeOrder> findByInitiatorIdAndIdempotencyKey(long initiatorId, String idempotencyKey) {
+        return Optional.ofNullable(selectOne(Wrappers.lambdaQuery(TradeOrder.class)
+                .eq(TradeOrder::getInitiatorId, initiatorId).eq(TradeOrder::getIdempotencyKey, idempotencyKey)));
+    }
 
-    boolean existsByItemIdAndStageNotIn(long itemId, List<OrderStage> stages);
+    default boolean existsByItemIdAndStageNotIn(long itemId, List<OrderStage> stages) {
+        return exists(Wrappers.lambdaQuery(TradeOrder.class).eq(TradeOrder::getItemId, itemId)
+                .notIn(!stages.isEmpty(), TradeOrder::getStage, stages));
+    }
 
-    /** 后台订单查询（05 §3.7）。 */
-    @Query("select o from TradeOrder o where "
-            + "(:stage is null or o.stage = :stage) "
-            + "and (:orderType is null or o.orderType = :orderType) "
-            + "and (:dispute is null or o.disputeFlag = :dispute) "
-            + "and (:buyerId is null or o.buyerId = :buyerId) "
-            + "and (:ownerId is null or o.ownerId = :ownerId) "
-            + "and o.createdAt >= :from "
-            + "and o.createdAt <= :to")
-    Page<TradeOrder> adminPage(@Param("stage") OrderStage stage, @Param("orderType") OrderType orderType,
-                               @Param("dispute") Boolean dispute, @Param("buyerId") Long buyerId,
-                               @Param("ownerId") Long ownerId, @Param("from") Instant from,
-                               @Param("to") Instant to, Pageable pageable);
+    record AdminFilter(OrderStage stage, OrderType orderType, Boolean dispute, Long buyerId, Long ownerId,
+                       Instant from, Instant to) {}
 
-    /** 学生端订单列表：tab 映射 buyer/owner + 可选类型与阶段过滤。 */
-    @Query("select o from TradeOrder o where "
-            + "(:asBuyer = true and o.buyerId = :userId or :asBuyer = false and o.ownerId = :userId) "
-            + "and (:orderType is null or o.orderType = :orderType) "
-            + "and (:stage is null or o.stage = :stage)")
-    Page<TradeOrder> ownerPage(@Param("asBuyer") boolean asBuyer, @Param("userId") long userId,
-                               @Param("orderType") OrderType orderType, @Param("stage") OrderStage stage,
-                               Pageable pageable);
+    default Page<TradeOrder> adminPage(OrderStage stage, OrderType orderType, Boolean dispute, Long buyerId,
+                                       Long ownerId, Instant from, Instant to, Pageable pageable) {
+        AdminFilter filter = new AdminFilter(stage, orderType, dispute, buyerId, ownerId, from, to);
+        return PageableExecutionUtils.getPage(adminRows(filter, pageable), pageable, () -> adminCount(filter));
+    }
 
-    /** 超时扫描：到期的 PENDING_RESPONSE（FOR UPDATE SKIP LOCKED，05 §4.1）。 */
-    @Query(value = "select * from trade_order where stage = 'PENDING_RESPONSE' and response_deadline_at <= now() "
-            + "for update skip locked", nativeQuery = true)
+    List<TradeOrder> adminRows(@Param("f") AdminFilter filter, @Param("page") Pageable pageable);
+    long adminCount(@Param("f") AdminFilter filter);
+
+    record OwnerFilter(boolean asBuyer, long userId, OrderType orderType, OrderStage stage) {}
+
+    default Page<TradeOrder> ownerPage(boolean asBuyer, long userId, OrderType orderType, OrderStage stage,
+                                       Pageable pageable) {
+        OwnerFilter filter = new OwnerFilter(asBuyer, userId, orderType, stage);
+        return PageableExecutionUtils.getPage(ownerRows(filter, pageable), pageable, () -> ownerCount(filter));
+    }
+
+    List<TradeOrder> ownerRows(@Param("f") OwnerFilter filter, @Param("page") Pageable pageable);
+    long ownerCount(@Param("f") OwnerFilter filter);
+
+    /** 只扫描当前未被其他实例锁住的到期订单。 */
     List<TradeOrder> findExpiredPendingResponse();
 
-    /** 每会话至多一份待确认约定（出售/租赁共用；并发由 uk_order_pending_conv 兜底）。 */
-    boolean existsBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage);
+    default boolean existsBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage) {
+        return exists(Wrappers.lambdaQuery(TradeOrder.class).eq(TradeOrder::getSourceConversationId, sourceConversationId)
+                .eq(TradeOrder::getStage, stage));
+    }
 
-    /** 商品会话内的约定记录（出售与租赁，按 id 倒序）。 */
-    @Query("select o from TradeOrder o where o.sourceConversationId = :cid order by o.id desc")
-    Page<TradeOrder> agreementPage(@Param("cid") long cid, Pageable pageable);
+    default Page<TradeOrder> agreementPage(long conversationId, Pageable pageable) {
+        return PageableExecutionUtils.getPage(agreementRows(conversationId, pageable), pageable,
+                () -> selectCount(Wrappers.lambdaQuery(TradeOrder.class)
+                        .eq(TradeOrder::getSourceConversationId, conversationId)));
+    }
 
-    /** 会话内当前待双方确认的约定（每个商品会话至多一份）。 */
-    Optional<TradeOrder> findFirstBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage);
+    List<TradeOrder> agreementRows(@Param("cid") long conversationId, @Param("page") Pageable pageable);
 
-    /** 来源求租成交后：批量取其他会话中未终态的订单（待取消）。 */
-    @Query("select o from TradeOrder o where o.sourceConversationId in :conversationIds "
-            + "and o.stage not in :terminalStages")
-    List<TradeOrder> findActiveBySourceConversationIds(
-            @Param("conversationIds") List<Long> conversationIds,
-            @Param("terminalStages") List<OrderStage> terminalStages);
+    default Optional<TradeOrder> findFirstBySourceConversationIdAndStage(long sourceConversationId, OrderStage stage) {
+        return Optional.ofNullable(selectOne(Wrappers.lambdaQuery(TradeOrder.class)
+                .eq(TradeOrder::getSourceConversationId, sourceConversationId).eq(TradeOrder::getStage, stage)
+                .last("LIMIT 1")));
+    }
+
+    default List<TradeOrder> findActiveBySourceConversationIds(List<Long> conversationIds, List<OrderStage> terminalStages) {
+        return conversationIds.isEmpty() ? List.of() : selectList(Wrappers.lambdaQuery(TradeOrder.class)
+                .in(TradeOrder::getSourceConversationId, conversationIds)
+                .notIn(!terminalStages.isEmpty(), TradeOrder::getStage, terminalStages));
+    }
 }
