@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.ai.repository.AiTaskRepository">
+    <update id="markProcessing">
+        UPDATE ai_task SET status = 'PROCESSING' WHERE id = #{id} AND status = 'PENDING'
+    </update>
+    <update id="finish">
+        UPDATE ai_task
+        SET status = #{status}, output = #{output,typeHandler=com.educycle.infrastructure.persistence.JsonColumn$ObjectMap,jdbcType=VARCHAR},
+            error_message = #{errorMessage}, duration_ms = #{durationMs}, finished_at = #{finishedAt}
+        WHERE id = #{id} AND status IN ('PENDING', 'PROCESSING')
+    </update>
+    <update id="markUnfinishedFailed">
+        UPDATE ai_task SET status = 'FAILED', error_message = #{errorMessage}, finished_at = #{now}
+        WHERE status IN ('PENDING', 'PROCESSING')
+    </update>
+    <select id="findLatestSucceededHandoverChecklist" resultMap="mybatis-plus_AiTask">
+        SELECT * FROM ai_task
+        WHERE flow_type = 'HANDOVER_CHECKLIST' AND ref_type = 'ITEM' AND ref_id = #{itemId}
+          AND status = 'SUCCEEDED' AND input_summary -&gt;&gt; '$.handoverKind' = #{kind}
+        ORDER BY id DESC LIMIT 1
+    </select>
+    <sql id="adminFilter">
+        FROM ai_task
+        <where>
+            <if test="f.flowType != null">AND flow_type = #{f.flowType}</if>
+            <if test="f.status != null">AND status = #{f.status}</if>
+            <if test="f.from != null">AND created_at &gt;= #{f.from}</if>
+            <if test="f.to != null">AND created_at &lt; #{f.to}</if>
+        </where>
+    </sql>
+    <select id="adminRows" resultMap="mybatis-plus_AiTask">
+        SELECT * <include refid="adminFilter"/> ORDER BY id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+    <select id="adminCount" resultType="long">
+        SELECT COUNT(*) <include refid="adminFilter"/>
+    </select>
+</mapper>
