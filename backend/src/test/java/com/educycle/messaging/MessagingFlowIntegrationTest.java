@@ -52,7 +52,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-messaging",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.rate-limit.login-per-minute=100",
         "educycle.rate-limit.register-per-hour=100",
         "educycle.rate-limit.verification-per-day=50"
@@ -404,10 +403,22 @@ class MessagingFlowIntegrationTest {
         assertEquals("IMAGE", lastMessage.get("type"));
         assertFalse((Boolean) lastMessage.get("hidden"));
 
-        // A 已读最新消息 → unreadCount 归零
+        // 全局统计与列表采用同一口径，另一个会话的消息不会计入本会话。
+        Map<String, Object> before = getJson("/api/v1/conversations/unread-count", a.accessToken());
+        var history = messagesOf(a.accessToken(), convId, "");
+        long earlierId = Long.parseLong(String.valueOf(history.getFirst().get("id")));
+
+        // A 已读最新消息 → unreadCount 归零；稍后到达的旧游标不能让消息重新变成未读。
         String lastId = String.valueOf(lastMessage.get("id"));
+        assertTrue(earlierId < Long.parseLong(lastId));
         assertEquals(204, postStatus("/api/v1/conversations/" + convId + "/read",
                 Map.of("messageId", Long.valueOf(lastId)), a.accessToken()));
+        assertEquals(204, postStatus("/api/v1/conversations/" + convId + "/read",
+                Map.of("messageId", earlierId), a.accessToken()));
+        Map<String, Object> after = getJson("/api/v1/conversations/unread-count", a.accessToken());
+        assertEquals(((Number) before.get("count")).longValue() - 2, ((Number) after.get("count")).longValue());
+        assertEquals(((Number) before.get("conversationCount")).longValue() - 1,
+                ((Number) after.get("conversationCount")).longValue());
         aList = getJson("/api/v1/conversations", a.accessToken());
         conv = findConversation((List<?>) aList.get("items"), convId);
         assertEquals(0L, ((Number) conv.get("unreadCount")).longValue());
