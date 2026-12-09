@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.reporting.repository.ReviewRepository">
+    <sql id="filters">
+        FROM review
+        <where>
+            <if test="orderId != null">AND order_id = #{orderId}</if>
+            <if test="targetId != null">AND target_id = #{targetId}</if>
+            <if test="status != null">AND status = #{status}</if>
+        </where>
+    </sql>
+
+    <select id="reviewRows" resultMap="mybatis-plus_Review">
+        SELECT * <include refid="filters"/>
+        <choose>
+            <when test="orderId != null">ORDER BY id</when>
+            <otherwise>ORDER BY created_at DESC, id DESC</otherwise>
+        </choose>
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countReviews" resultType="long">
+        SELECT COUNT(*) <include refid="filters"/>
+    </select>
+</mapper>
