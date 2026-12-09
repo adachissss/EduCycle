@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.educycle.account.repository.AppUserRepository">
+    <sql id="searchPageFilter">
+        FROM app_user
+        <where>
+            <if test="keyword != null">
+                AND (username LIKE CONCAT('%', #{keyword}, '%') OR nickname LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <if test="authStatus != null">AND auth_status = #{authStatus}</if>
+            <if test="role != null">AND role = #{role}</if>
+        </where>
+    </sql>
+
+    <select id="listMatchingUsers" resultMap="mybatis-plus_AppUser">
+        SELECT * <include refid="searchPageFilter"/>
+        ORDER BY id DESC
+        <if test="page.paged">LIMIT #{page.pageSize} OFFSET #{page.offset}</if>
+    </select>
+
+    <select id="countMatchingUsers" resultType="long">
+        SELECT COUNT(*) <include refid="searchPageFilter"/>
+    </select>
+</mapper>
