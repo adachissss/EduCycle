@@ -1,21 +1,27 @@
 package com.educycle.support.domain;
 
-import jakarta.persistence.*;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import lombok.Getter;
 import lombok.Setter;
 import java.time.Instant;
 
-@Getter @Setter @Entity @Table(name = "support_ticket")
+@Getter @Setter @TableName(value = "support_ticket", autoResultMap = true)
 public class SupportTicket {
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    @Column(nullable = false) private Long userId;
-    @Column(nullable = false, length = 64) private String clientRequestId;
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) private TicketCategory category;
-    @Column(nullable = false, length = 80) private String title;
-    @Column(length = 200) private String pagePath;
-    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16) private TicketStatus status = TicketStatus.OPEN;
-    @Column(nullable = false) private int version;
-    @Column(nullable = false) private int messageCount;
-    @Column(nullable = false, updatable = false) private Instant createdAt = Instant.now();
-    @Column(nullable = false) private Instant updatedAt = Instant.now();
+    @TableId(value = "id", type = IdType.AUTO)
+    private Long id;
+    private Long userId;
+    private String clientRequestId;
+    private TicketCategory category;
+    private String title;
+    private String pagePath;
+    private TicketStatus status = TicketStatus.OPEN;
+    private int version;
+    private int messageCount;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private Instant createdAt = Instant.now();
+    private Instant updatedAt = Instant.now();
 }
