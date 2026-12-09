@@ -1,25 +1,16 @@
 package com.educycle.messaging.repository;
 
 import com.educycle.messaging.domain.ConversationRead;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.Optional;
 
-public interface ConversationReadRepository extends JpaRepository<ConversationRead, ConversationRead.Key> {
-
-    @Query("select r from ConversationRead r where r.id.conversationId = :cid and r.id.userId = :uid")
+/** 复合主键 (conversation_id, user_id)，不使用单列主键的通用 CRUD。 */
+@Mapper
+public interface ConversationReadRepository {
     Optional<ConversationRead> findForUser(@Param("cid") long conversationId, @Param("uid") long userId);
 
-    /** 游标只进不退：last_read_message_id 取 max(现值, 上报值)，原子 upsert。 */
-    @Modifying
-    @Query(value =
-            "insert into conversation_read (conversation_id, user_id, last_read_message_id, updated_at) " +
-            "values (:cid, :uid, :msg, current_timestamp(6)) " +
-            "on duplicate key update last_read_message_id = greatest(conversation_read.last_read_message_id, :msg), " +
-            "updated_at = current_timestamp(6)",
-            nativeQuery = true)
+    /** 游标只进不退，单条 SQL 同时处理新游标及并发上报。 */
     int advanceCursor(@Param("cid") long conversationId, @Param("uid") long userId, @Param("msg") long messageId);
 }

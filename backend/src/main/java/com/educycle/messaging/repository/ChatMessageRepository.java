@@ -1,42 +1,45 @@
 package com.educycle.messaging.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
 import com.educycle.messaging.domain.ChatMessage;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 
-public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
+@Mapper
+public interface ChatMessageRepository extends CrudMapper<ChatMessage> {
 
-    /** 幂等键查询（04 §2.1 发送消息）。 */
-    Optional<ChatMessage> findByConversationIdAndClientMsgId(Long conversationId, String clientMsgId);
+    /** 消息幂等键只在同一会话内唯一。 */
+    default Optional<ChatMessage> findByConversationIdAndClientMsgId(Long conversationId, String clientMsgId) {
+        return Optional.ofNullable(selectOne(Wrappers.<ChatMessage>lambdaQuery()
+                .eq(ChatMessage::getConversationId, conversationId).eq(ChatMessage::getClientMsgId, clientMsgId)));
+    }
 
-    /** 交易卡片幂等：同一 order_event 仅一条卡片（uk_msg_trade_event）。 */
-    Optional<ChatMessage> findByTradeEventId(Long tradeEventId);
+    default Optional<ChatMessage> findByTradeEventId(Long tradeEventId) {
+        return Optional.ofNullable(selectOne(Wrappers.<ChatMessage>lambdaQuery()
+                .eq(ChatMessage::getTradeEventId, tradeEventId)));
+    }
 
-    /** 历史翻页：取 beforeId 更早的消息，ID 倒序（04 §2.1）。 */
-    @Query("select m from ChatMessage m where m.conversationId = :cid and m.id < :beforeId " +
-            "order by m.id desc")
-    List<ChatMessage> findOlder(@Param("cid") Long conversationId, @Param("beforeId") Long beforeId,
-                                Pageable pageable);
+    /** 图片消息读权限校验仍要读取消息状态。 */
+    default Optional<ChatMessage> findByFileId(Long fileId) {
+        return Optional.ofNullable(selectOne(Wrappers.<ChatMessage>lambdaQuery().eq(ChatMessage::getFileId, fileId)));
+    }
 
-    /** 拉新：取 afterId 更新的消息，ID 正序（04 §2.1 补读机制）。 */
-    @Query("select m from ChatMessage m where m.conversationId = :cid and m.id > :afterId " +
-            "order by m.id asc")
-    List<ChatMessage> findNewer(@Param("cid") Long conversationId, @Param("afterId") Long afterId,
-                                Pageable pageable);
+    default void updateStatus(long id, ChatMessage.Status status) {
+        update(Wrappers.<ChatMessage>lambdaUpdate().eq(ChatMessage::getId, id).set(ChatMessage::getStatus, status));
+    }
 
-    /** 默认：最新 limit 条（ID 倒序，Java 侧反转为正序）。 */
-    @Query("select m from ChatMessage m where m.conversationId = :cid order by m.id desc")
-    List<ChatMessage> findLatest(@Param("cid") Long conversationId, Pageable pageable);
+    List<ChatMessage> findOlder(@Param("cid") long conversationId, @Param("beforeId") long beforeId,
+                                @Param("page") Pageable pageable);
 
-    /** 是否还有更早消息（hasMoreOlder）。 */
-    @Query("select count(m) > 0 from ChatMessage m where m.conversationId = :cid and m.id < :id")
-    boolean existsOlderThan(@Param("cid") Long conversationId, @Param("id") Long id);
+    List<ChatMessage> findNewer(@Param("cid") long conversationId, @Param("afterId") long afterId,
+                                @Param("page") Pageable pageable);
 
-    /** 图片消息读权限：fileId → 消息（ChatImageFileRule 用，需校验 HIDDEN 状态）。 */
-    Optional<ChatMessage> findByFileId(Long fileId);
+    List<ChatMessage> findLatest(@Param("cid") long conversationId, @Param("page") Pageable pageable);
+
+    boolean existsOlderThan(@Param("cid") long conversationId, @Param("id") long id);
 }
