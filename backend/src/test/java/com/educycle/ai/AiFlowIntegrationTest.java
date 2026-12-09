@@ -65,7 +65,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-ai",
-        "spring.jpa.hibernate.ddl-auto=validate"
 })
 @Testcontainers
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -523,27 +522,19 @@ class AiFlowIntegrationTest {
         assertTrue(places != null && !places.isEmpty(), "面交点未初始化");
         long placeId = Long.parseLong(String.valueOf(places.get(0).get("id")));
 
-        // 报价 → 创建 RENTAL 订单 → 物主接受
-        Map<String, Object> quote = postJson("/api/v1/orders/quote", Map.of(
-                "itemId", itemId, "orderType", "RENTAL",
-                "startDate", LocalDate.now().plusDays(1).toString(),
-                "rentDays", 3, "meetingPlaceId", placeId), buyer.accessToken());
-        assertEquals(200, quote.get("httpStatus"), String.valueOf(quote));
-        Map<String, Object> created = postJson("/api/v1/orders", Map.of(
-                "itemId", itemId, "orderType", "RENTAL",
-                "startDate", LocalDate.now().plusDays(1).toString(),
-                "rentDays", 3, "meetingPlaceId", placeId,
-                "idempotencyKey", "ai-ho-order-1",
-                "expectedTotals", Map.of(
-                        "dueAtHandoverCents", ((Number) quote.get("dueAtHandoverCents")).longValue(),
-                        "dueAtReturnCents", ((Number) quote.get("dueAtReturnCents")).longValue(),
-                        "depositCents", ((Number) quote.get("depositCents")).longValue())),
-                buyer.accessToken());
-        assertEquals(200, created.get("httpStatus"), String.valueOf(created));
-        assertEquals(Boolean.TRUE, created.get("created"));
-        long orderId = Long.parseLong(String.valueOf(created.get("id")));
+        // 当前交易入口：买家创建商品会话，物主发送约定，买家确认相同的修订号。
+        Map<String, Object> conversation = postJson("/api/v1/conversations",
+                Map.of("kind", "ITEM", "itemId", itemId), buyer.accessToken());
+        assertEquals(200, conversation.get("httpStatus"), String.valueOf(conversation));
+        Map<String, Object> agreement = postJson("/api/v1/conversations/" + conversation.get("id") + "/agreements",
+                Map.of("orderType", "RENTAL", "startDate", LocalDate.now().plusDays(1).toString(),
+                        "rentDays", 3, "meetingPlaceId", placeId,
+                        "meetingTime", Instant.now().plusSeconds(7200).toString(), "idempotencyKey", "ai-ho-order-1"),
+                owner.accessToken());
+        assertEquals(200, agreement.get("httpStatus"), String.valueOf(agreement));
+        long orderId = Long.parseLong(String.valueOf(agreement.get("id")));
         Map<String, Object> accepted = postJson("/api/v1/orders/" + orderId + "/accept",
-                Map.of(), owner.accessToken());
+                Map.of("revision", agreement.get("agreementRevision")), buyer.accessToken());
         assertEquals(200, accepted.get("httpStatus"), String.valueOf(accepted));
 
         // 物主生成交接清单建议

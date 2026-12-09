@@ -1,6 +1,11 @@
 package com.educycle.ai;
 
 import com.educycle.testing.MySqlTestDatabase;
+import com.educycle.ai.domain.AiFlowType;
+import com.educycle.ai.domain.AiRefType;
+import com.educycle.ai.domain.AiTask;
+import com.educycle.ai.domain.AiTaskStatus;
+import com.educycle.ai.repository.AiTaskRepository;
 import com.educycle.account.domain.AppUser;
 import com.educycle.account.repository.AppUserRepository;
 import com.educycle.infrastructure.common.AuthStatus;
@@ -21,11 +26,14 @@ import org.springframework.web.client.RestTemplate;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.mysql.MySQLContainer;
 
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * AI 未配置（api-key 为空）与每日限额（10 §2.1/§3.2）。
@@ -35,7 +43,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @TestPropertySource(properties = {
         "educycle.captcha.enabled=false",
         "educycle.file.dir=./target/test-files-ai-guard",
-        "spring.jpa.hibernate.ddl-auto=validate",
         "educycle.ai.base-url=http://127.0.0.1:1",
         "educycle.ai.api-key=",
         "educycle.ai.model=deepseek-flash",
@@ -63,6 +70,9 @@ class AiTaskGuardIntegrationTest {
 
     @Autowired
     AppUserRepository userRepository;
+
+    @Autowired
+    AiTaskRepository taskRepository;
 
     final RestTemplate rest;
 
@@ -144,5 +154,48 @@ class AiTaskGuardIntegrationTest {
                 Map.of("flowType", "PUBLISH_ASSIST", "input", Map.of()), token);
         assertEquals(429, second.get("httpStatus"), String.valueOf(second));
         assertEquals("AI_TASK_LIMIT", second.get("code"));
+    }
+
+    /** 不调用模型：验证 MP 主键回填、JSON 路径、条件更新、UTC 微秒精度和可空字段写回。 */
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void mapperRetainsTheTaskContract() {
+        AppUser user = new AppUser();
+        user.setUsername("ai_mapper_contract");
+        user.setPasswordHash("not-used");
+        user.setNickname("映射回归");
+        userRepository.insert(user);
+
+        AiTask task = new AiTask();
+        task.setFlowType(AiFlowType.HANDOVER_CHECKLIST);
+        task.setRefType(AiRefType.ITEM);
+        task.setRefId(81000L);
+        task.setInitiatorId(user.getId());
+        task.setPromptConfigKey("handover-checklist.md");
+        task.setModelId("local-test-stub");
+        task.setInputSummary(Map.of("handoverKind", "LEND", "steps", List.of("验货", "签收")));
+        taskRepository.insert(task);
+        assertNotNull(task.getId());
+        Instant createdAt = taskRepository.findById(task.getId()).orElseThrow().getCreatedAt();
+        assertNotNull(createdAt);
+
+        assertEquals(1, taskRepository.markProcessing(task.getId()));
+        assertEquals(0, taskRepository.markProcessing(task.getId()));
+        Instant done = Instant.parse("2025-04-05T01:02:03.123456Z");
+        Map<String, Object> output = Map.of("checklist", List.of(Map.of("label", "配件")));
+        assertEquals(1, taskRepository.finish(task.getId(), AiTaskStatus.SUCCEEDED, output, null, 9, done));
+        assertEquals(0, taskRepository.finish(task.getId(), AiTaskStatus.FAILED, null, "late", 99, done));
+        AiTask loaded = taskRepository.findLatestSucceededHandoverChecklist(task.getRefId(), "LEND").orElseThrow();
+        assertEquals(task.getId(), loaded.getId());
+        assertEquals(task.getInputSummary(), loaded.getInputSummary());
+        assertEquals(output, loaded.getOutput());
+        assertEquals(done, loaded.getFinishedAt());
+
+        loaded.setOutput(null);
+        loaded.setCreatedAt(Instant.EPOCH); // 创建时间不可改，即使实体带了不同的值
+        taskRepository.updateById(loaded);
+        AiTask stored = taskRepository.findById(task.getId()).orElseThrow();
+        assertNull(stored.getOutput());
+        assertEquals(createdAt, stored.getCreatedAt());
     }
 }
