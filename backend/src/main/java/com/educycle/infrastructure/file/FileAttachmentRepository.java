@@ -1,41 +1,49 @@
 package com.educycle.infrastructure.file;
 
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Modifying;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import org.apache.ibatis.annotations.*;
 
 import java.util.List;
 
-public interface FileAttachmentRepository extends JpaRepository<FileAttachment, Long> {
+@Mapper
+public interface FileAttachmentRepository extends CrudMapper<FileAttachment> {
+    default List<FileAttachment> findByFileId(Long fileId) {
+        return selectList(Wrappers.<FileAttachment>lambdaQuery().eq(FileAttachment::getFileId, fileId));
+    }
 
-    List<FileAttachment> findByFileId(Long fileId);
+    @Select("SELECT EXISTS(SELECT 1 FROM file_attachment WHERE file_id = #{fileId} AND business_type = #{businessType} AND business_id = #{businessId})")
+    boolean existsByFileIdAndBusinessTypeAndBusinessId(@Param("fileId") Long fileId, @Param("businessType") String businessType,
+                                                       @Param("businessId") Long businessId);
 
-    boolean existsByFileIdAndBusinessTypeAndBusinessId(Long fileId, String businessType, Long businessId);
+    default long countByFileId(Long fileId) {
+        return selectCount(Wrappers.<FileAttachment>lambdaQuery().eq(FileAttachment::getFileId, fileId));
+    }
 
-    long countByFileId(Long fileId);
+    @Delete("DELETE FROM file_attachment WHERE file_id = #{fileId} AND business_type = #{businessType} AND business_id = #{businessId}")
+    void deleteByFileIdAndBusinessTypeAndBusinessId(@Param("fileId") Long fileId, @Param("businessType") String businessType,
+                                                     @Param("businessId") Long businessId);
 
-    void deleteByFileIdAndBusinessTypeAndBusinessId(Long fileId, String businessType, Long businessId);
+    @Select("SELECT business_id FROM file_attachment WHERE file_id = #{fileId} AND business_type = #{businessType}")
+    List<Long> findBusinessIdsByFileIdAndBusinessType(@Param("fileId") Long fileId, @Param("businessType") String businessType);
 
-    /** 文件绑定的业务对象 ID 列表（FileAccessRule 判定读权限用）。 */
-    @Query("select a.businessId from FileAttachment a where a.file.id = :fileId and a.businessType = :businessType")
-    List<Long> findBusinessIdsByFileIdAndBusinessType(@Param("fileId") Long fileId,
-                                                      @Param("businessType") String businessType);
+    record FileRef(long businessId, long fileId) {}
 
-    /** 批量取业务对象绑定的文件 ID（按 sort 排序；列表首图富化用）。行 = [businessId, fileId]。 */
-    @Query(value =
-            "select business_id, file_id from file_attachment " +
-            "where business_type = :businessType and business_id in :businessIds " +
-            "order by sort, file_id",
-            nativeQuery = true)
-    List<Object[]> findFileIdsByBusinessTypeAndBusinessIdIn(@Param("businessType") String businessType,
-                                                            @Param("businessIds") List<Long> businessIds);
+    List<FileRef> findFileRefs(@Param("businessType") String businessType, @Param("businessIds") List<Long> businessIds);
 
-    List<FileAttachment> findByBusinessTypeAndBusinessId(String businessType, Long businessId);
+    /** 保留调用方使用的 [businessId, fileId] 结构；数据库结果由具名类型接收。 */
+    default List<Object[]> findFileIdsByBusinessTypeAndBusinessIdIn(String businessType, List<Long> businessIds) {
+        if (businessIds.isEmpty()) return List.of();
+        return findFileRefs(businessType, businessIds).stream()
+                .map(row -> new Object[]{row.businessId(), row.fileId()}).toList();
+    }
 
-    @Modifying
-    @Query("update FileAttachment a set a.sort = :sort " +
-            "where a.file.id = :fileId and a.businessType = :businessType and a.businessId = :businessId")
+    default List<FileAttachment> findByBusinessTypeAndBusinessId(String businessType, Long businessId) {
+        return selectList(Wrappers.<FileAttachment>lambdaQuery().eq(FileAttachment::getBusinessType, businessType)
+                .eq(FileAttachment::getBusinessId, businessId));
+    }
+
+    @Update("UPDATE file_attachment SET sort = #{sort} WHERE file_id = #{fileId} AND business_type = #{businessType} AND business_id = #{businessId}")
     void updateSort(@Param("fileId") Long fileId, @Param("businessType") String businessType,
                     @Param("businessId") Long businessId, @Param("sort") int sort);
 }
