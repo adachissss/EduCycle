@@ -1,17 +1,14 @@
 package com.educycle.catalog.domain;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Table;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.educycle.infrastructure.persistence.JsonColumn;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.annotations.UpdateTimestamp;
-import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,49 +22,37 @@ import java.util.Map;
  */
 @Getter
 @Setter
-@Entity
-@Table(name = "category")
+@TableName(value = "category", autoResultMap = true)
 public class Category {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @TableId(value = "id", type = IdType.AUTO)
     private Long id;
 
-    @Column(nullable = false, length = 32)
     private String code;
 
-    @Column(nullable = false, length = 64)
     private String name;
 
-    @Column(name = "sale_enabled", nullable = false)
     private Boolean saleEnabled = true;
 
-    @Column(name = "rental_enabled", nullable = false)
     private Boolean rentalEnabled = true;
 
     /** 属性定义：[{key, label, type: text|select, options?, required}] */
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "attribute_schema", nullable = false, columnDefinition = "json")
+    @TableField(typeHandler = JsonColumn.Objects.class)
     private List<Map<String, Object>> attributeSchema = new ArrayList<>();
 
     /** 基础检查项文案（交接单模板，05 使用） */
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "handover_template", nullable = false, columnDefinition = "json")
+    @TableField(typeHandler = JsonColumn.Strings.class)
     private List<String> handoverTemplate = new ArrayList<>();
 
     /** 参考参数：{saleRange:[min,max], dailyRentRange:[min,max]}（分），非成交价 */
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "reference_price", columnDefinition = "json")
+    @TableField(typeHandler = JsonColumn.ObjectMap.class)
     private Map<String, Object> referencePrice = new HashMap<>();
 
-    @Column(nullable = false)
     private Integer sort = 0;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @TableField(fill = FieldFill.INSERT, updateStrategy = FieldStrategy.NEVER)
     private Instant createdAt;
 
-    @UpdateTimestamp
-    @Column(name = "updated_at", nullable = false)
+    @TableField(fill = FieldFill.INSERT_UPDATE)
     private Instant updatedAt;
 }
