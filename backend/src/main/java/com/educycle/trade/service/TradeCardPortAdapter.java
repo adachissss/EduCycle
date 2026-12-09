@@ -57,8 +57,8 @@ public class TradeCardPortAdapter implements TradeCardPort {
             return Optional.empty();
         }
         Map<String, Object> details = e.getDetails() == null ? Map.of() : e.getDetails();
-        Long handoverId = TradeOrderService.asLongOrNull(details.get("handoverId"));
-        Long changeId = TradeOrderService.asLongOrNull(details.get("changeId"));
+        Long handoverId = OrderValues.asLongOrNull(details.get("handoverId"));
+        Long changeId = OrderValues.asLongOrNull(details.get("changeId"));
         Long targetId = handoverId != null ? handoverId : changeId;
 
         HandoverView handover = null;
@@ -93,24 +93,24 @@ public class TradeCardPortAdapter implements TradeCardPort {
     private AgreementView frozenAgreement(Map<String, Object> a, Map<String, Object> details, String stage) {
         boolean pending = OrderStage.PENDING_RESPONSE.name().equals(stage);
         return new AgreementView(
-                TradeOrderService.asLongOrNull(a.get("listPriceCents")),
-                TradeOrderService.asLongOrNull(a.get("finalPriceCents")),
-                TradeOrderService.asLongOrNull(a.get("baseRentCents")),
-                TradeOrderService.asLongOrNull(a.get("depositCents")),
+                OrderValues.asLongOrNull(a.get("listPriceCents")),
+                OrderValues.asLongOrNull(a.get("finalPriceCents")),
+                OrderValues.asLongOrNull(a.get("baseRentCents")),
+                OrderValues.asLongOrNull(a.get("depositCents")),
                 a.get("rentDays") instanceof Number n ? n.intValue() : null,
                 a.get("startDate") instanceof String s ? s : null,
                 a.get("returnDueDate") instanceof String s ? s : null,
-                orderService.placeDisplay(TradeOrderService.asLongOrNull(a.get("meetingPlaceId")),
+                orderService.placeDisplay(OrderValues.asLongOrNull(a.get("meetingPlaceId")),
                         a.get("meetingPlaceText") instanceof String s ? s : null),
                 parseInstant(a.get("meetingTime")),
-                orderService.placeDisplay(TradeOrderService.asLongOrNull(a.get("returnMeetingPlaceId")),
+                orderService.placeDisplay(OrderValues.asLongOrNull(a.get("returnMeetingPlaceId")),
                         a.get("returnMeetingPlaceText") instanceof String s ? s : null),
                 parseInstant(a.get("returnMeetingTime")),
                 a.get("note") instanceof String s ? s : "",
-                TradeOrderService.asLong(a.get("dueAtHandoverCents"), 0L),
-                TradeOrderService.asLong(a.get("dueAtReturnCents"), 0L),
+                OrderValues.asLong(a.get("dueAtHandoverCents"), 0L),
+                OrderValues.asLong(a.get("dueAtReturnCents"), 0L),
                 pending ? parseInstant(a.get("responseDeadlineAt")) : null,
-                (int) TradeOrderService.asLong(details.get("agreementRevision"), 0L),
+                (int) OrderValues.asLong(details.get("agreementRevision"), 0L),
                 null,
                 null,
                 !pending);
@@ -130,7 +130,7 @@ public class TradeCardPortAdapter implements TradeCardPort {
                 ? (Map<String, Object>) m : Map.of();
         boolean locked = o.getStage() != OrderStage.PENDING_RESPONSE;
         return new AgreementView(
-                TradeOrderService.asLong(a.get("listPriceCents"), null),
+                OrderValues.asLong(a.get("listPriceCents"), null),
                 o.getUnitPriceCents(), o.getBaseRentCents(), o.getDepositCents(),
                 o.getRentDays(),
                 o.getStartDate() == null ? null : o.getStartDate().toString(),
@@ -140,8 +140,8 @@ public class TradeCardPortAdapter implements TradeCardPort {
                 orderService.placeDisplay(o.getReturnMeetingPlaceId(), o.getReturnMeetingPlaceText()),
                 o.getReturnMeetingTime(),
                 a.get("note") instanceof String s ? s : "",
-                TradeOrderService.asLong(a.get("dueAtHandoverCents"), o.getUnitPriceCents()),
-                TradeOrderService.asLong(a.get("dueAtReturnCents"), 0L),
+                OrderValues.asLong(a.get("dueAtHandoverCents"), o.getUnitPriceCents()),
+                OrderValues.asLong(a.get("dueAtReturnCents"), 0L),
                 o.getStage() == OrderStage.PENDING_RESPONSE ? o.getResponseDeadlineAt() : null,
                 o.getAgreementRevision(), o.getOwnerConfirmedAt(), o.getBuyerConfirmedAt(),
                 locked);
