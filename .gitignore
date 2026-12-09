@@ -8,3 +8,11 @@ frontend/.corepack-home/
 .corepack-home/
 .chrome-*/
 deploy/logs/
+材料/
+
+# 本地工具与运行产物
+.qwen/
+.vim/
+backend/bin/
+*.log
+deploy/.seed-demo-state.json
