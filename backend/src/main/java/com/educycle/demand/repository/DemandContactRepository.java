@@ -1,21 +1,39 @@
 package com.educycle.demand.repository;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.educycle.demand.domain.DemandContact;
 import com.educycle.demand.domain.DemandContactStatus;
-import org.springframework.data.jpa.repository.JpaRepository;
+import com.educycle.infrastructure.persistence.CrudMapper;
+import org.apache.ibatis.annotations.Mapper;
 
 import java.util.List;
 import java.util.Optional;
 
-public interface DemandContactRepository extends JpaRepository<DemandContact, Long> {
+@Mapper
+public interface DemandContactRepository extends CrudMapper<DemandContact> {
 
-    Optional<DemandContact> findByDemandIdAndOwnerId(long demandId, long ownerId);
+    default Optional<DemandContact> findByDemandIdAndOwnerId(long demandId, long ownerId) {
+        return Optional.ofNullable(selectOne(Wrappers.<DemandContact>lambdaQuery()
+                .eq(DemandContact::getDemandId, demandId).eq(DemandContact::getOwnerId, ownerId)));
+    }
 
-    Optional<DemandContact> findByConversationId(long conversationId);
+    default Optional<DemandContact> findByConversationId(long conversationId) {
+        return Optional.ofNullable(selectOne(Wrappers.<DemandContact>lambdaQuery()
+                .eq(DemandContact::getConversationId, conversationId)));
+    }
 
-    List<DemandContact> findByDemandIdOrderByCreatedAtDesc(long demandId);
+    default List<DemandContact> findByDemandIdOrderByCreatedAtDesc(long demandId) {
+        return selectList(Wrappers.<DemandContact>lambdaQuery().eq(DemandContact::getDemandId, demandId)
+                .orderByDesc(DemandContact::getCreatedAt));
+    }
 
-    List<DemandContact> findByDemandIdAndOwnerIdNot(long demandId, long ownerId);
+    default List<DemandContact> findByDemandIdAndOwnerIdNot(long demandId, long ownerId) {
+        return selectList(Wrappers.<DemandContact>lambdaQuery().eq(DemandContact::getDemandId, demandId)
+                .ne(DemandContact::getOwnerId, ownerId));
+    }
 
-    List<DemandContact> findByDemandIdAndStatus(long demandId, DemandContactStatus status);
+    default List<DemandContact> findByDemandIdAndStatus(long demandId, DemandContactStatus status) {
+        return selectList(Wrappers.<DemandContact>lambdaQuery().eq(DemandContact::getDemandId, demandId)
+                .eq(DemandContact::getStatus, status));
+    }
 }
