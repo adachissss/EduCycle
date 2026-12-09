@@ -36,8 +36,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-import static com.educycle.infrastructure.persistence.DatabaseTime.fromUtc;
-
 /**
  * AI 任务服务（10 §3/§4）：创建（流程白名单、对象归属、每日限额）→ 有界执行 →
  * 轮询与后台监控。任务错误只暴露稳定业务错误码；AI 建议与业务处置分开保存。
@@ -125,8 +123,7 @@ public class AiTaskServiceImpl implements AiTaskService {
         AiTaskStatus st = status == null || status.isBlank() ? null
                 : AiTaskStatus.from(status).orElseThrow(() ->
                 new BizException(ErrorCode.VALIDATION_ERROR, "status 取值非法"));
-        Page<AiTaskRepository.AdminRow> page = taskRepository.adminPage(
-                flow == null ? null : flow.name(), st == null ? null : st.name(), from, to, pageable);
+        Page<AiTask> page = taskRepository.adminPage(flow, st, from, to, pageable);
         List<AiTaskDto.AdminItem> items = page.getContent().stream().map(this::toAdminItem).toList();
         return PageResponse.of(items, page.getNumber(), page.getSize(), page.getTotalElements());
     }
@@ -210,25 +207,13 @@ public class AiTaskServiceImpl implements AiTaskService {
         return (int) ((System.nanoTime() - startNanos) / 1_000_000L);
     }
 
-    private AiTaskDto.AdminItem toAdminItem(AiTaskRepository.AdminRow row) {
+    private AiTaskDto.AdminItem toAdminItem(AiTask row) {
         return new AiTaskDto.AdminItem(
-                String.valueOf(row.getId()), row.getFlowType(),
+                String.valueOf(row.getId()), row.getFlowType().name(),
                 row.getInitiatorId() == null ? null : String.valueOf(row.getInitiatorId()),
-                row.getRefType(), row.getRefId() == null ? null : String.valueOf(row.getRefId()),
-                row.getPromptConfigKey(), row.getModelId(), row.getStatus(), row.getErrorMessage(),
-                row.getDurationMs(), jsonMap(row.getInputSummary()), jsonMap(row.getOutput()),
-                fromUtc(row.getCreatedAt()), fromUtc(row.getFinishedAt()));
-    }
-
-    private Map<String, Object> jsonMap(String json) {
-        if (json == null || json.isBlank()) {
-            return null;
-        }
-        try {
-            JsonNode node = mapper.readTree(json);
-            return node.isObject() ? mapper.convertValue(node, Map.class) : Map.of("value", node);
-        } catch (Exception e) {
-            return null;
-        }
+                row.getRefType() == null ? null : row.getRefType().name(),
+                row.getRefId() == null ? null : String.valueOf(row.getRefId()),
+                row.getPromptConfigKey(), row.getModelId(), row.getStatus().name(), row.getErrorMessage(),
+                row.getDurationMs(), row.getInputSummary(), row.getOutput(), row.getCreatedAt(), row.getFinishedAt());
     }
 }
